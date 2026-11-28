@@ -1,654 +1,654 @@
 {
- "type": "object",
- "additionalProperties": false,
- "properties": {
-  "wall_split_s": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "prefill": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "decode": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "tool": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "idle": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    }
-   },
-   "required": [
-    "decode",
-    "idle",
-    "prefill",
-    "tool"
-   ]
-  },
-  "busy_s": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "prefill": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "decode": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "tool": {
-     "type": [
-      "number",
-      "null"
-     ],
-     "minimum": 0
-    }
-   },
-   "required": [
-    "decode",
-    "prefill",
-    "tool"
-   ]
-  },
-  "split_version": {
-   "type": [
-    "string",
-    "null"
-   ]
-  },
-  "tokens": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "input": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "cache_read": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "cache_write": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "output": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "reasoning": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "prefill_computed": {
-     "type": [
-      "integer",
-      "null"
-     ]
-    },
-    "prefill_cached": {
-     "type": [
-      "integer",
-      "null"
-     ]
-    }
-   },
-   "required": [
-    "cache_read",
-    "cache_write",
-    "input",
-    "output",
-    "prefill_cached",
-    "prefill_computed",
-    "reasoning"
-   ]
-  },
-  "cache_hit_rate": {
-   "type": [
-    "number",
-    "null"
-   ],
-   "minimum": 0,
-   "maximum": 1
-  },
-  "requests": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "count": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "items": {
-     "type": [
-      "array",
-      "null"
-     ],
-     "items": {
-      "type": "object",
+  "$comment": "Copy of properties.telemetry of schemas/measurements-1.schema.json on feat/runner-go (W1) at 5a08350; checkBlock in helpers_test.go validates every block against it",
+  "additionalProperties": false,
+  "description": "Process and serving telemetry (RFC-0006 sections 2-7). Every field nullable; a null has a missing entry.",
+  "properties": {
+    "busy_s": {
       "additionalProperties": false,
       "properties": {
-       "start": {
-        "type": [
-         "string",
-         "null"
-        ],
-        "format": "date-time"
-       },
-       "first_token": {
-        "type": [
-         "string",
-         "null"
-        ],
-        "format": "date-time"
-       },
-       "end": {
-        "type": [
-         "string",
-         "null"
-        ],
-        "format": "date-time"
-       },
-       "prompt_tokens": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "output_tokens": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       }
+        "decode": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prefill": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tool": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
       },
       "required": [
-       "end",
-       "first_token",
-       "output_tokens",
-       "prompt_tokens",
-       "start"
-      ]
-     }
-    }
-   },
-   "required": [
-    "count",
-    "items"
-   ]
-  },
-  "turns": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "count": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "items": {
-     "type": [
-      "array",
-      "null"
-     ],
-     "items": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-       "ttft_s": {
-        "type": [
-         "number",
-         "null"
-        ]
-       },
-       "prefill_computed": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "prefill_cached": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "decode_tok_s": {
-        "type": [
-         "number",
-         "null"
-        ]
-       }
-      },
-      "required": [
-       "decode_tok_s",
-       "prefill_cached",
-       "prefill_computed",
-       "ttft_s"
-      ]
-     }
-    }
-   },
-   "required": [
-    "count",
-    "items"
-   ]
-  },
-  "peak_context_tokens": {
-   "type": [
-    "integer",
-    "null"
-   ]
-  },
-  "compactions": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "count": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "timestamps": {
-     "type": [
-      "array",
-      "null"
-     ],
-     "items": {
-      "type": [
-       "string",
-       "null"
+        "decode",
+        "prefill",
+        "tool"
       ],
-      "format": "date-time"
-     }
-    }
-   },
-   "required": [
-    "count",
-    "timestamps"
-   ]
-  },
-  "subagents": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "count": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "items": {
-     "type": [
-      "array",
-      "null"
-     ],
-     "items": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-       "role": {
-        "type": [
-         "string",
-         "null"
-        ]
-       },
-       "start": {
-        "type": [
-         "string",
-         "null"
-        ],
-        "format": "date-time"
-       },
-       "end": {
-        "type": [
-         "string",
-         "null"
-        ],
-        "format": "date-time"
-       },
-       "tokens": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       }
-      },
-      "required": [
-       "end",
-       "role",
-       "start",
-       "tokens"
-      ]
-     }
-    }
-   },
-   "required": [
-    "count",
-    "items"
-   ]
-  },
-  "preemptions": {
-   "type": [
-    "integer",
-    "null"
-   ],
-   "minimum": 0
-  },
-  "kv_peak_fraction": {
-   "type": [
-    "number",
-    "null"
-   ],
-   "minimum": 0,
-   "maximum": 1
-  },
-  "engine_restarts": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "count": {
-     "type": [
-      "integer",
-      "null"
-     ],
-     "minimum": 0
-    },
-    "timestamps": {
-     "type": [
-      "array",
-      "null"
-     ],
-     "items": {
       "type": [
-       "string",
-       "null"
-      ],
-      "format": "date-time"
-     }
-    }
-   },
-   "required": [
-    "count",
-    "timestamps"
-   ]
-  },
-  "oom_events": {
-   "type": [
-    "integer",
-    "null"
-   ],
-   "minimum": 0
-  },
-  "relay_drops": {
-   "type": [
-    "integer",
-    "null"
-   ],
-   "minimum": 0
-  },
-  "energy": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "additionalProperties": false,
-   "properties": {
-    "card_j": {
-     "type": [
-      "object",
-      "null"
-     ],
-     "additionalProperties": false,
-     "properties": {
-      "total": {
-       "type": [
+        "object",
+        "null"
+      ]
+    },
+    "cache_hit_rate": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": [
         "number",
         "null"
-       ]
-      },
-      "per_card": {
-       "type": [
-        "array",
-        "null"
-       ],
-       "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-         "index": {
-          "type": [
-           "integer",
-           "null"
-          ]
-         },
-         "j": {
-          "type": [
-           "number",
-           "null"
-          ]
-         }
-        },
-        "required": [
-         "index",
-         "j"
-        ]
-       }
-      }
-     },
-     "required": [
-      "per_card",
-      "total"
-     ]
+      ]
     },
-    "card_kwh": {
-     "type": [
-      "number",
-      "null"
-     ]
-    },
-    "idle_w": {
-     "type": [
-      "array",
-      "null"
-     ],
-     "items": {
-      "type": "object",
+    "compactions": {
       "additionalProperties": false,
       "properties": {
-       "index": {
-        "type": [
-         "integer",
-         "null"
-        ]
-       },
-       "w": {
-        "type": [
-         "number",
-         "null"
-        ]
-       }
+        "count": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timestamps": {
+          "items": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
       },
       "required": [
-       "index",
-       "w"
-      ]
-     }
-    },
-    "scope": {
-     "type": [
-      "string",
-      "null"
-     ]
-    }
-   },
-   "required": [
-    "card_j",
-    "card_kwh",
-    "idle_w",
-    "scope"
-   ]
-  },
-  "exclusive": {
-   "type": [
-    "boolean",
-    "null"
-   ]
-  },
-  "sources": {
-   "type": [
-    "object",
-    "null"
-   ],
-   "patternProperties": {
-    "^[a-z_][a-z0-9_.]*$": {
-     "type": "string"
-    }
-   },
-   "additionalProperties": false,
-   "description": "dotted telemetry field -> source, e.g. tokens.prefill_computed: vllm"
-  },
-  "cross_checks": {
-   "type": [
-    "array",
-    "null"
-   ],
-   "items": {
-    "type": "object",
-    "additionalProperties": false,
-    "properties": {
-     "field": {
-      "type": "string"
-     },
-     "values": {
-      "type": [
-       "object",
-       "null"
+        "count",
+        "timestamps"
       ],
-      "patternProperties": {
-       "^.+$": {
-        "type": [
-         "number",
-         "null"
-        ]
-       }
-      },
-      "additionalProperties": false
-     },
-     "difference": {
       "type": [
-       "number",
-       "null"
+        "object",
+        "null"
       ]
-     },
-     "note": {
-      "type": [
-       "string",
-       "null"
-      ]
-     }
     },
-    "required": [
-     "difference",
-     "field",
-     "note",
-     "values"
-    ]
-   }
-  }
- },
- "required": [
-  "busy_s",
-  "cache_hit_rate",
-  "compactions",
-  "cross_checks",
-  "energy",
-  "engine_restarts",
-  "exclusive",
-  "kv_peak_fraction",
-  "oom_events",
-  "peak_context_tokens",
-  "preemptions",
-  "relay_drops",
-  "requests",
-  "sources",
-  "split_version",
-  "subagents",
-  "tokens",
-  "turns",
-  "wall_split_s"
- ],
- "description": "Process and serving telemetry (RFC-0006 sections 2-7). Every field nullable; a null has a missing entry.",
- "$comment": "Copy of properties.telemetry of schemas/measurements-1.schema.json on feat/runner-core (W1, Python era); used by schema_test.go"
+    "cross_checks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "difference": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "field": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "additionalProperties": false,
+            "patternProperties": {
+              "^.+$": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "difference",
+          "field",
+          "note",
+          "values"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "energy": {
+      "additionalProperties": false,
+      "properties": {
+        "card_j": {
+          "additionalProperties": false,
+          "properties": {
+            "per_card": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "index": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "j": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "index",
+                  "j"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "total": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "per_card",
+            "total"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "card_kwh": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "idle_w": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "index": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "w": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "index",
+              "w"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "card_j",
+        "card_kwh",
+        "idle_w",
+        "scope"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "engine_restarts": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "timestamps": {
+          "items": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "timestamps"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "exclusive": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "kv_peak_fraction": {
+      "maximum": 1,
+      "minimum": 0,
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "oom_events": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "peak_context_tokens": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "preemptions": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "relay_drops": {
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "requests": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "first_token": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "prompt_tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "start": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "end",
+              "first_token",
+              "output_tokens",
+              "prompt_tokens",
+              "start"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "sources": {
+      "additionalProperties": false,
+      "description": "dotted telemetry field -> source, for example tokens.prefill_computed: vllm",
+      "patternProperties": {
+        "^[a-z_][a-z0-9_.\\[\\]]*$": {
+          "type": "string"
+        }
+      },
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "split_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "subagents": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "start": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "end",
+              "role",
+              "start",
+              "tokens"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "tokens": {
+      "additionalProperties": false,
+      "properties": {
+        "cache_read": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cache_write": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "input": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "output": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "prefill_cached": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "prefill_computed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reasoning": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cache_read",
+        "cache_write",
+        "input",
+        "output",
+        "prefill_cached",
+        "prefill_computed",
+        "reasoning"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "turns": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "decode_tok_s": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "prefill_cached": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "prefill_computed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "ttft_s": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "decode_tok_s",
+              "prefill_cached",
+              "prefill_computed",
+              "ttft_s"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "items"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "wall_split_s": {
+      "additionalProperties": false,
+      "properties": {
+        "decode": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "idle": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prefill": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tool": {
+          "minimum": 0,
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "decode",
+        "idle",
+        "prefill",
+        "tool"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "busy_s",
+    "cache_hit_rate",
+    "compactions",
+    "cross_checks",
+    "energy",
+    "engine_restarts",
+    "exclusive",
+    "kv_peak_fraction",
+    "oom_events",
+    "peak_context_tokens",
+    "preemptions",
+    "relay_drops",
+    "requests",
+    "sources",
+    "split_version",
+    "subagents",
+    "tokens",
+    "turns",
+    "wall_split_s"
+  ],
+  "type": "object"
 }

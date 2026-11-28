@@ -63,7 +63,7 @@ are off). No key changes when nothing happens: there is no timestamp or sample-a
 ## The block
 
 Field names and shapes follow the telemetry part of `schemas/measurements-1.schema.json` as W1 wrote it on
-`feat/runner-core` (copy in `testdata/telemetry.schema.json`; every test validates the block against it).
+`feat/runner-go` (copy at 5a08350 in `testdata/telemetry.schema.json`; every test validates the block against it).
 **No field is added to the block.** Extra detail goes to `telemetry-detail.json` or into the `sources` strings.
 
 | Field | Content | Source |
