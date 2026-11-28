@@ -1,0 +1,3194 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "https://lmark.automagik.si/schemas/measurements-1.schema.json",
+ "title": "lmark run record, measurements/1 (RFC-0002)",
+ "description": "Raw measurements of one run. Written once, then read-only. Null rule: a value that could not be measured is null and has a `missing` entry {field, reason}; unknown is never 0.",
+ "type": "object",
+ "additionalProperties": false,
+ "properties": {
+  "versions": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "spec": {
+     "type": "string",
+     "pattern": "^lmark/\\d+\\.\\d+(\\.\\d+)?$"
+    },
+    "record_schema": {
+     "const": "measurements/1"
+    },
+    "task": {
+     "type": "string"
+    },
+    "task_version": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "runner_commit": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "git commit of the lmark repo the runner ran from"
+    },
+    "runner_dirty": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "description": "true when the runner's tree had uncommitted changes"
+    }
+   },
+   "required": [
+    "record_schema",
+    "runner_commit",
+    "runner_dirty",
+    "spec",
+    "task",
+    "task_version"
+   ]
+  },
+  "run": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[^/]+/[^/]+/[1-9][0-9]*$"
+    },
+    "n": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "uid": {
+     "type": "string",
+     "description": "short run id used in the jail and terminal names"
+    },
+    "system_id": {
+     "type": "string"
+    },
+    "model": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "model id the system is scored as; null for the null agent"
+    },
+    "system_key": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "config_key": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "time_key": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "rerun_of": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "official": {
+     "type": "boolean"
+    },
+    "labels": {
+     "type": "object",
+     "patternProperties": {
+      "^[a-z0-9_.-]+$": {
+       "type": "string"
+      }
+     },
+     "additionalProperties": false
+    },
+    "terminal": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "herdr terminal name of the timed run (lm-<uid>)"
+    },
+    "recorded_at": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    }
+   },
+   "required": [
+    "config_key",
+    "id",
+    "labels",
+    "model",
+    "n",
+    "official",
+    "recorded_at",
+    "rerun_of",
+    "system_id",
+    "system_key",
+    "terminal",
+    "time_key",
+    "uid"
+   ]
+  },
+  "harness": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "version": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "from the binary (omp --version), never from the package"
+    },
+    "binary_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "profile_template": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "description": "<template-id>@<git commit>"
+    },
+    "profile_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$",
+     "description": "sha256 over models.yml, config.yml and the resolved role map, after warm-up"
+    },
+    "profile_files": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "path": {
+        "type": "string"
+       },
+       "sha256": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       "bytes": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       }
+      },
+      "required": [
+       "bytes",
+       "path",
+       "sha256"
+      ]
+     }
+    },
+    "roles": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "default": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "smol": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "slow": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "plan": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "commit": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "tiny": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "memory": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "task": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "advisor": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "widget": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "vision": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "judge": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "advisor",
+      "commit",
+      "default",
+      "judge",
+      "memory",
+      "plan",
+      "slow",
+      "smol",
+      "task",
+      "tiny",
+      "vision",
+      "widget"
+     ]
+    },
+    "thinking": {
+     "enum": [
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "auto",
+      null
+     ]
+    },
+    "approval_mode": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "auto_approve": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "argv": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string"
+     },
+     "description": "exact argv that started the agent inside the jail"
+    },
+    "switches": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "offline": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "spotlight": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "judge_restricted": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "web_search": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "otlp_export": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "skills": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "context_files": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "extensions": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "rules": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "title": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "advisor": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "prewalk": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "lsp": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "mcp": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "advisor",
+      "context_files",
+      "extensions",
+      "judge_restricted",
+      "lsp",
+      "mcp",
+      "offline",
+      "otlp_export",
+      "prewalk",
+      "rules",
+      "skills",
+      "spotlight",
+      "title",
+      "web_search"
+     ],
+     "description": "read back from the effective config where omp has a key; else from argv (switches_source)"
+    },
+    "switches_source": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "offline": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "spotlight": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "judge_restricted": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "web_search": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "otlp_export": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "skills": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "context_files": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "extensions": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "rules": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "title": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "advisor": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "prewalk": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "lsp": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "mcp": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "advisor",
+      "context_files",
+      "extensions",
+      "judge_restricted",
+      "lsp",
+      "mcp",
+      "offline",
+      "otlp_export",
+      "prewalk",
+      "rules",
+      "skills",
+      "spotlight",
+      "title",
+      "web_search"
+     ]
+    },
+    "skills_loaded": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string"
+     }
+    },
+    "context_files_loaded": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string"
+     }
+    },
+    "vision_input": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "hc": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "version": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "notes": {
+       "enum": [
+        "on",
+        "off",
+        null
+       ]
+      },
+      "wrapper_seen": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "notes",
+      "version",
+      "wrapper_seen"
+     ]
+    }
+   },
+   "required": [
+    "approval_mode",
+    "argv",
+    "auto_approve",
+    "binary_sha256",
+    "context_files_loaded",
+    "hc",
+    "name",
+    "profile_files",
+    "profile_sha256",
+    "profile_template",
+    "roles",
+    "skills_loaded",
+    "switches",
+    "switches_source",
+    "thinking",
+    "version",
+    "vision_input"
+   ],
+   "description": "The agent CLI as configured (RFC-0002 section 3, RFC-0003)."
+  },
+  "serving": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "enum": [
+      "local",
+      "api",
+      null
+     ]
+    },
+    "engine": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "engine_version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "engine_commit": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "patches": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "sha256": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "pattern": "^[0-9a-f]{64}$"
+       }
+      },
+      "required": [
+       "name",
+       "sha256"
+      ]
+     }
+    },
+    "patch_set_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "launch_script_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "launch_argv": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "string"
+     },
+     "description": "effective argv of the engine process"
+    },
+    "checkpoint": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "checkpoint_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "quantisation": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "tensor_parallel": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "expert_parallel": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "pipeline_parallel": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "kv_dtype": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "kv_cache_bytes": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "kv_cache_tokens": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "max_model_len": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "max_num_seqs": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "max_num_batched_tokens": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "$comment": "output-identical"
+    },
+    "async_scheduling": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "$comment": "output-identical"
+    },
+    "cuda_graphs": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "$comment": "output-identical"
+    },
+    "prefix_caching": {
+     "type": [
+      "boolean",
+      "null"
+     ],
+     "$comment": "output-identical"
+    },
+    "speculative_decoding": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "method": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "draft": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "num_tokens": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "lossless_shown": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "draft",
+      "lossless_shown",
+      "method",
+      "num_tokens"
+     ]
+    },
+    "language_model_only": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "sampling": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "sent": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "temperature": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "top_p": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "top_k": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "min_p": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "max_tokens": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "max_tokens",
+        "min_p",
+        "temperature",
+        "top_k",
+        "top_p"
+       ]
+      },
+      "server_default": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "temperature": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "top_p": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "top_k": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "min_p": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "max_tokens": {
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "max_tokens",
+        "min_p",
+        "temperature",
+        "top_k",
+        "top_p"
+       ]
+      },
+      "source": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "sent",
+      "server_default",
+      "source"
+     ]
+    },
+    "reasoning_effort_map": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "parameter": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "levels": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "patternProperties": {
+        "^.+$": {
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       },
+       "additionalProperties": false
+      },
+      "source": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "levels",
+      "parameter",
+      "source"
+     ]
+    },
+    "relay": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "route": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "auth": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "hops": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "auth",
+      "hops",
+      "route"
+     ],
+     "$comment": "output-identical"
+    },
+    "gpus": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "index": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "model": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "vram_gib": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "driver": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "driver",
+       "index",
+       "model",
+       "vram_gib"
+      ]
+     }
+    },
+    "models_endpoint": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "url": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "ids": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
+      "max_model_len": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "ids",
+      "max_model_len",
+      "url"
+     ],
+     "description": "GET /v1/models through the relay"
+    },
+    "api": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "provider": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "endpoint_host": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "model_id_requested": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "model_ids_returned": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "endpoint_host",
+      "model_id_requested",
+      "model_ids_returned",
+      "provider"
+     ]
+    }
+   },
+   "required": [
+    "api",
+    "async_scheduling",
+    "checkpoint",
+    "checkpoint_sha256",
+    "cuda_graphs",
+    "engine",
+    "engine_commit",
+    "engine_version",
+    "expert_parallel",
+    "gpus",
+    "kind",
+    "kv_cache_bytes",
+    "kv_cache_tokens",
+    "kv_dtype",
+    "language_model_only",
+    "launch_argv",
+    "launch_script_sha256",
+    "max_model_len",
+    "max_num_batched_tokens",
+    "max_num_seqs",
+    "models_endpoint",
+    "patch_set_sha256",
+    "patches",
+    "pipeline_parallel",
+    "prefix_caching",
+    "quantisation",
+    "reasoning_effort_map",
+    "relay",
+    "sampling",
+    "speculative_decoding",
+    "tensor_parallel"
+   ],
+   "description": "The model server (RFC-0002 section 3). $comment marks output-identical fields (RFC-0002 section 4); every other field counts as output-changing."
+  },
+  "hosts": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "build": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "alias": {
+       "type": "string",
+       "pattern": "^[a-z]+-[0-9]{2}$"
+      },
+      "cpu": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "cpu_threads": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "ram_gib": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "software": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "os": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "kernel": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "kernel",
+        "os"
+       ]
+      }
+     },
+     "required": [
+      "alias",
+      "cpu",
+      "cpu_threads",
+      "ram_gib",
+      "software"
+     ]
+    },
+    "inference": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "alias": {
+       "type": "string",
+       "pattern": "^[a-z]+-[0-9]{2}$"
+      },
+      "cpu": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "cpu_threads": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "ram_gib": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "software": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "os": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "kernel": {
+         "type": [
+          "string",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "kernel",
+        "os"
+       ]
+      },
+      "gpus": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "index": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "model": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "vram_gib": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "driver": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "driver",
+         "index",
+         "model",
+         "vram_gib"
+        ]
+       }
+      }
+     },
+     "required": [
+      "alias",
+      "cpu",
+      "cpu_threads",
+      "gpus",
+      "ram_gib",
+      "software"
+     ]
+    }
+   },
+   "required": [
+    "build",
+    "inference"
+   ],
+   "description": "Hardware-role aliases (decision 8); the alias-to-hostname map stays private at the run store root."
+  },
+  "environment": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "isolation": {
+     "enum": [
+      "bubblewrap",
+      "sandbox",
+      "none"
+     ]
+    },
+    "official": {
+     "type": "boolean"
+    },
+    "label": {
+     "type": "string"
+    },
+    "bubblewrap_version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "image_digest": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "toolchain": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "omp": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "version": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "path": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "sha256": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "required": [
+        "path",
+        "sha256",
+        "version"
+       ]
+      },
+      "node": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "version": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "path": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "sha256": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "required": [
+        "path",
+        "sha256",
+        "version"
+       ]
+      },
+      "chromium": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "version": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "path": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "sha256": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "required": [
+        "path",
+        "sha256",
+        "version"
+       ]
+      },
+      "python3": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "version": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "path": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "sha256": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "required": [
+        "path",
+        "sha256",
+        "version"
+       ]
+      },
+      "git": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "version": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "path": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "sha256": {
+         "type": [
+          "string",
+          "null"
+         ],
+         "pattern": "^[0-9a-f]{64}$"
+        }
+       },
+       "required": [
+        "path",
+        "sha256",
+        "version"
+       ]
+      }
+     },
+     "required": [
+      "chromium",
+      "git",
+      "node",
+      "omp",
+      "python3"
+     ]
+    },
+    "toolchain_digest": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^sha256:[0-9a-f]{64}$",
+     "description": "runtime digest of the task environment (environment.lock.json)"
+    },
+    "limits": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "cpu": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "memory": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "disk": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "processes": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "cpu",
+      "disk",
+      "memory",
+      "processes"
+     ]
+    },
+    "network": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "mode": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "egress": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "listen": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "connect": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "connect",
+         "listen",
+         "name"
+        ]
+       }
+      }
+     },
+     "required": [
+      "egress",
+      "mode"
+     ]
+    },
+    "jail": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "namespaces": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "user": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "pid": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "ipc": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "uts": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "cgroup": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "net": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        },
+        "mount": {
+         "type": [
+          "boolean",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "cgroup",
+        "ipc",
+        "mount",
+        "net",
+        "pid",
+        "user",
+        "uts"
+       ]
+      },
+      "new_session": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "new_session_tested": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "die_with_parent": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "clearenv": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "env_names": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      },
+      "root": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "writable": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "clearenv",
+      "die_with_parent",
+      "env_names",
+      "namespaces",
+      "new_session",
+      "new_session_tested",
+      "root",
+      "writable"
+     ]
+    },
+    "mounts": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "kind": {
+        "type": "string"
+       },
+       "source": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "target": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "source",
+       "target"
+      ]
+     }
+    },
+    "sandbox_check": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "passed": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "ran_at": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "format": "date-time"
+      },
+      "checks": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "ok": {
+          "type": "boolean"
+         },
+         "detail": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "detail",
+         "name",
+         "ok"
+        ]
+       }
+      }
+     },
+     "required": [
+      "checks",
+      "passed",
+      "ran_at"
+     ]
+    }
+   },
+   "required": [
+    "bubblewrap_version",
+    "image_digest",
+    "isolation",
+    "jail",
+    "label",
+    "limits",
+    "mounts",
+    "network",
+    "official",
+    "sandbox_check",
+    "toolchain",
+    "toolchain_digest"
+   ],
+   "description": "Isolation (RFC-0005)."
+  },
+  "prompt": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "source_path": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "source_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "source_bytes": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "delivered_sha256": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "delivered_bytes": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "delivery": {
+     "enum": [
+      "initial-message",
+      "hc-send-notes-off",
+      null
+     ]
+    },
+    "match": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "delivered_bytes",
+    "delivered_sha256",
+    "delivery",
+    "match",
+    "source_bytes",
+    "source_path",
+    "source_sha256"
+   ]
+  },
+  "times": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "t_prepare_start": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "t_warmup_start": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "t_warmup_end": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "t_delivery_runner": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "delivery_to_t0_s": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "clock_skew_s": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "clock_source": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "t0": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "t_end": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "t_end_seen": {
+     "type": [
+      "string",
+      "null"
+     ],
+     "format": "date-time"
+    },
+    "wall_s": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "end_state": {
+     "enum": [
+      "done",
+      "blocked",
+      "error",
+      "exited",
+      "stalled",
+      "infra-fail",
+      null
+     ]
+    },
+    "end_reason": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "charged_to": {
+     "enum": [
+      "system",
+      "infra",
+      null
+     ]
+    },
+    "watchdog": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "stall_window_s": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "fired": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "fired_at": {
+       "type": [
+        "string",
+        "null"
+       ],
+       "format": "date-time"
+      },
+      "longest_gap_s": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "progress_sources": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "fired",
+      "fired_at",
+      "longest_gap_s",
+      "progress_sources",
+      "stall_window_s"
+     ]
+    }
+   },
+   "required": [
+    "charged_to",
+    "clock_skew_s",
+    "clock_source",
+    "delivery_to_t0_s",
+    "end_reason",
+    "end_state",
+    "t0",
+    "t_delivery_runner",
+    "t_end",
+    "t_end_seen",
+    "t_prepare_start",
+    "t_warmup_end",
+    "t_warmup_start",
+    "wall_s",
+    "watchdog"
+   ]
+  },
+  "usage": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "input": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "cache_read": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "cache_write": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "output": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "reasoning": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "turns": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "tool_calls": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "compactions": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "subagents": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "cost_usd": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "cost_source": {
+     "enum": [
+      "provider",
+      "omp",
+      "local",
+      null
+     ]
+    },
+    "requests": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "per_model": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "model": {
+        "type": "string"
+       },
+       "requests": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "input": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "cache_read": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "cache_write": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "output": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "reasoning": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       }
+      },
+      "required": [
+       "cache_read",
+       "cache_write",
+       "input",
+       "model",
+       "output",
+       "reasoning",
+       "requests"
+      ]
+     }
+    },
+    "auxiliary": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "purpose": {
+        "type": "string"
+       },
+       "model": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "requests": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "input": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "cache_read": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "cache_write": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "output": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       },
+       "reasoning": {
+        "type": [
+         "integer",
+         "null"
+        ],
+        "minimum": 0
+       }
+      },
+      "required": [
+       "cache_read",
+       "cache_write",
+       "input",
+       "model",
+       "output",
+       "purpose",
+       "reasoning",
+       "requests"
+      ]
+     },
+     "description": "model calls omp made for its own purposes (title, ...)"
+    },
+    "prepare_usage": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "requests": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "input": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "cache_read": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "cache_write": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "output": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "reasoning": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "purposes": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output",
+      "purposes",
+      "reasoning",
+      "requests"
+     ],
+     "description": "model calls before t0 (warm-up); excluded from every other usage field"
+    },
+    "warmup_requests_in_run": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "description": "model requests inside [t0, t_end] seen in the warm-up session; must be 0"
+    }
+   },
+   "required": [
+    "auxiliary",
+    "cache_read",
+    "cache_write",
+    "compactions",
+    "cost_source",
+    "cost_usd",
+    "input",
+    "output",
+    "per_model",
+    "prepare_usage",
+    "reasoning",
+    "requests",
+    "subagents",
+    "tool_calls",
+    "turns",
+    "warmup_requests_in_run"
+   ],
+   "description": "From session.jsonl of the main session and every subagent session."
+  },
+  "served_by": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "model": {
+      "type": "string"
+     },
+     "requests": {
+      "type": [
+       "integer",
+       "null"
+      ]
+     },
+     "source": {
+      "type": [
+       "string",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "model",
+     "requests",
+     "source"
+    ]
+   }
+  },
+  "telemetry": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "wall_split_s": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "prefill": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "decode": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "tool": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "idle": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      }
+     },
+     "required": [
+      "decode",
+      "idle",
+      "prefill",
+      "tool"
+     ]
+    },
+    "busy_s": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "prefill": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "decode": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "tool": {
+       "type": [
+        "number",
+        "null"
+       ],
+       "minimum": 0
+      }
+     },
+     "required": [
+      "decode",
+      "prefill",
+      "tool"
+     ]
+    },
+    "split_version": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "tokens": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "input": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "cache_read": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "cache_write": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "output": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "reasoning": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "prefill_computed": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "prefill_cached": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output",
+      "prefill_cached",
+      "prefill_computed",
+      "reasoning"
+     ]
+    },
+    "cache_hit_rate": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 1
+    },
+    "requests": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "items": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "start": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time"
+         },
+         "first_token": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time"
+         },
+         "end": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time"
+         },
+         "prompt_tokens": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "output_tokens": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "end",
+         "first_token",
+         "output_tokens",
+         "prompt_tokens",
+         "start"
+        ]
+       }
+      }
+     },
+     "required": [
+      "count",
+      "items"
+     ]
+    },
+    "turns": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "items": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "ttft_s": {
+          "type": [
+           "number",
+           "null"
+          ]
+         },
+         "prefill_computed": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "prefill_cached": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "decode_tok_s": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "decode_tok_s",
+         "prefill_cached",
+         "prefill_computed",
+         "ttft_s"
+        ]
+       }
+      }
+     },
+     "required": [
+      "count",
+      "items"
+     ]
+    },
+    "peak_context_tokens": {
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "compactions": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "timestamps": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       }
+      }
+     },
+     "required": [
+      "count",
+      "timestamps"
+     ]
+    },
+    "subagents": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "items": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "role": {
+          "type": [
+           "string",
+           "null"
+          ]
+         },
+         "start": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time"
+         },
+         "end": {
+          "type": [
+           "string",
+           "null"
+          ],
+          "format": "date-time"
+         },
+         "tokens": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "end",
+         "role",
+         "start",
+         "tokens"
+        ]
+       }
+      }
+     },
+     "required": [
+      "count",
+      "items"
+     ]
+    },
+    "preemptions": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "kv_peak_fraction": {
+     "type": [
+      "number",
+      "null"
+     ],
+     "minimum": 0,
+     "maximum": 1
+    },
+    "engine_restarts": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "count": {
+       "type": [
+        "integer",
+        "null"
+       ],
+       "minimum": 0
+      },
+      "timestamps": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "format": "date-time"
+       }
+      }
+     },
+     "required": [
+      "count",
+      "timestamps"
+     ]
+    },
+    "oom_events": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "relay_drops": {
+     "type": [
+      "integer",
+      "null"
+     ],
+     "minimum": 0
+    },
+    "energy": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "card_j": {
+       "type": [
+        "object",
+        "null"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "total": {
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "per_card": {
+         "type": [
+          "array",
+          "null"
+         ],
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+           "index": {
+            "type": [
+             "integer",
+             "null"
+            ]
+           },
+           "j": {
+            "type": [
+             "number",
+             "null"
+            ]
+           }
+          },
+          "required": [
+           "index",
+           "j"
+          ]
+         }
+        }
+       },
+       "required": [
+        "per_card",
+        "total"
+       ]
+      },
+      "card_kwh": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "idle_w": {
+       "type": [
+        "array",
+        "null"
+       ],
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+         "index": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "w": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "index",
+         "w"
+        ]
+       }
+      },
+      "scope": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "card_j",
+      "card_kwh",
+      "idle_w",
+      "scope"
+     ]
+    },
+    "exclusive": {
+     "type": [
+      "boolean",
+      "null"
+     ]
+    },
+    "sources": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "patternProperties": {
+      "^[a-z_][a-z0-9_.]*$": {
+       "type": "string"
+      }
+     },
+     "additionalProperties": false,
+     "description": "dotted telemetry field -> source, e.g. tokens.prefill_computed: vllm"
+    },
+    "cross_checks": {
+     "type": [
+      "array",
+      "null"
+     ],
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+       "field": {
+        "type": "string"
+       },
+       "values": {
+        "type": [
+         "object",
+         "null"
+        ],
+        "patternProperties": {
+         "^.+$": {
+          "type": [
+           "number",
+           "null"
+          ]
+         }
+        },
+        "additionalProperties": false
+       },
+       "difference": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "note": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "difference",
+       "field",
+       "note",
+       "values"
+      ]
+     }
+    }
+   },
+   "required": [
+    "busy_s",
+    "cache_hit_rate",
+    "compactions",
+    "cross_checks",
+    "energy",
+    "engine_restarts",
+    "exclusive",
+    "kv_peak_fraction",
+    "oom_events",
+    "peak_context_tokens",
+    "preemptions",
+    "relay_drops",
+    "requests",
+    "sources",
+    "split_version",
+    "subagents",
+    "tokens",
+    "turns",
+    "wall_split_s"
+   ],
+   "description": "Process and serving telemetry (RFC-0006 sections 2-7). Every field nullable; a null has a missing entry."
+  },
+  "preview": {
+   "type": "null",
+   "description": "owner preview result (RFC-0007); defined by an additive change"
+  },
+  "gate": {
+   "type": "null",
+   "description": "null until RFC-0008"
+  },
+  "manifest_sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "missing": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "field",
+     "reason"
+    ]
+   }
+  }
+ },
+ "required": [
+  "environment",
+  "gate",
+  "harness",
+  "hosts",
+  "manifest_sha256",
+  "missing",
+  "preview",
+  "prompt",
+  "run",
+  "served_by",
+  "serving",
+  "telemetry",
+  "times",
+  "usage",
+  "versions"
+ ]
+}
