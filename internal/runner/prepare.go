@@ -331,8 +331,13 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 		psha, files, roles := profileHash(j, cfg)
 		psha2, _, _ := profileHash(j, cfg)
 		st.ProfileSHA256, st.ProfileSHA256Again, st.ProfileFiles, st.Roles = psha, psha2, files, roles
+		if err := os.MkdirAll(filepath.Join(dir, "artifacts/profile"), 0o755); err != nil {
+			return fail(err)
+		}
 		for _, f := range []string{"models.yml", "config.yml"} {
-			_ = copyTree(filepath.Join(j.ProfileDir(), f), filepath.Join(dir, "artifacts/profile", f))
+			if err := copyTree(filepath.Join(j.ProfileDir(), f), filepath.Join(dir, "artifacts/profile", f)); err != nil {
+				return fail(fmt.Errorf("profile artifact: %w", err))
+			}
 		}
 		r.Log.Printf("warm-up %s in %.1f s; profile_sha256 %s (second computation %s)", st.WarmupOutcome,
 			st.TWarmupEnd.Sub(st.TWarmupStart.Time).Seconds(), psha, psha2)
