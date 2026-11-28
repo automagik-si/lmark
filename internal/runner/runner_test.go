@@ -2,6 +2,9 @@ package runner
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,5 +148,60 @@ func TestTelemetryProgressRule(t *testing.T) {
 	}
 	if _, live, _ := TelemetryProgress(map[string]*int64{"relay_bytes": nil}, map[string]int64{}, false); live {
 		t.Fatal("all nil is not live")
+	}
+}
+
+func TestPointAtRelayAndStableProfileHash(t *testing.T) {
+	d := t.TempDir()
+	src, err := os.ReadFile("../../profiles/inkling-bench/models.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(d, "a.yml"), filepath.Join(d, "b.yml")
+	for _, p := range []string{a, b} {
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pointAtRelay(a, 18010); err != nil {
+		t.Fatal(err)
+	}
+	if err := pointAtRelay(b, 18023); err != nil {
+		t.Fatal(err)
+	}
+	ga, _ := os.ReadFile(a)
+	if !strings.Contains(string(ga), "baseUrl: http://127.0.0.1:18010/v1") || strings.Contains(string(ga), "baseUrl: http://127.0.0.1:18000") {
+		t.Fatalf("baseUrl not rewritten:\n%s", ga)
+	}
+	if normalizedSHA256(a) != normalizedSHA256(b) || normalizedSHA256(a) == "" {
+		t.Error("profile hash depends on the relay port")
+	}
+	if sha256File(a) == sha256File(b) {
+		t.Error("the files themselves should differ")
+	}
+	if err := pointAtRelay(filepath.Join(d, "missing.yml"), 1); err == nil {
+		t.Error("missing file accepted")
+	}
+}
+
+func TestGuards(t *testing.T) {
+	t.Setenv("LMARK_GUARD_TERMINALS", "")
+	if g := Guards(""); len(g) != 2 || g[0] != "seat-235ed3" || g[1] != "seat-0e3257" {
+		t.Errorf("default %v", g)
+	}
+	if g := Guards(" t1 , t2,,"); len(g) != 2 || g[1] != "t2" {
+		t.Errorf("list %v", g)
+	}
+	if g := Guards("none"); g != nil {
+		t.Errorf("none %v", g)
+	}
+	t.Setenv("LMARK_GUARD_TERMINALS", "tx")
+	if g := Guards(""); len(g) != 1 || g[0] != "tx" {
+		t.Errorf("env %v", g)
+	}
+	for s, free := range map[string]bool{"idle": true, "done": true, "blocked": true, "finished": true, "absent": true, "working": false} {
+		if GuardFree(s) != free {
+			t.Errorf("GuardFree(%s) = %v", s, !free)
+		}
 	}
 }

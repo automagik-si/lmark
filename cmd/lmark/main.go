@@ -22,8 +22,13 @@ import (
 	"automagik.si/lmark/internal/validate"
 )
 
-// tel is the telemetry the runner calls (RFC-0006, internal/telemetry). runner.NoopTelemetry{} turns it off.
-var tel runner.Telemetry = telemetry.Bind[runner.TelemetryRun](telemetry.New(telemetry.DefaultConfig()))
+// newTel is the telemetry the runner calls (RFC-0006, internal/telemetry), one per run: it reads that run's own
+// relay log and stats. Return runner.NoopTelemetry{} to turn it off.
+func newTel(relayLog, relayStats string) runner.Telemetry {
+	cfg := telemetry.DefaultConfig()
+	cfg.RelayLog, cfg.RelayStats = relayLog, relayStats
+	return telemetry.Bind[runner.TelemetryRun](telemetry.New(cfg))
+}
 
 const usage = `lmark: the lmark runner (lmark 0.1, first light)
 
@@ -66,11 +71,10 @@ func die(err error) {
 }
 
 type prepFlags struct {
-	task, system, rerunOf, delivery string
-	stall                           float64
-	newSession, allowDrift, sigstop bool
-	relayDropPID                    int
-	labels                          list
+	task, system, rerunOf, delivery, guard     string
+	stall                                      float64
+	newSession, allowDrift, sigstop, relayDrop bool
+	labels                                     list
 }
 
 func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
@@ -81,10 +85,11 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.BoolVar(&p.newSession, "new-session", false, "run the agent under bwrap --new-session")
 	fs.BoolVar(&p.allowDrift, "allow-env-drift", false, "prepare although the live environment differs from the lock")
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
+	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")
 	if withRun {
 		fs.StringVar(&p.delivery, "delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		fs.BoolVar(&p.sigstop, "test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
-		fs.IntVar(&p.relayDropPID, "test-relay-drop-pid", 0, "infra test: SIGTERM this test relay once a request is in flight")
+		fs.BoolVar(&p.relayDrop, "test-relay-drop", false, "infra test: SIGTERM the run's own relay once a request is in flight")
 	}
 }
 
@@ -100,18 +105,18 @@ func (p *prepFlags) options() runner.PrepareOptions {
 	if p.sigstop {
 		labels["test"] = "sigstop"
 	}
-	if p.relayDropPID > 0 {
+	if p.relayDrop {
 		labels["test"] = "relay-drop"
 	}
 	if p.task == "" || p.system == "" {
 		die(fmt.Errorf("--task and --system are required"))
 	}
 	return runner.PrepareOptions{Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
-		NewSession: p.newSession, AllowEnvDrift: p.allowDrift, Labels: labels}
+		NewSession: p.newSession, AllowEnvDrift: p.allowDrift, Labels: labels, Guards: runner.Guards(p.guard)}
 }
 
 func newRunner() *runner.Runner {
-	r, err := runner.New(tel)
+	r, err := runner.New(newTel)
 	if err != nil {
 		die(err)
 	}
@@ -251,11 +256,18 @@ func main() {
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 		delivery := fs.String("delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		sigstop := fs.Bool("test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
+		relayDrop := fs.Bool("test-relay-drop", false, "infra test: SIGTERM the run's own relay once a request is in flight")
+		guard := fs.String("guard", "", "terminals that must not be working (default: the prepare's guards)")
 		pos := parse(fs, args)
 		if len(pos) != 1 {
 			die(fmt.Errorf("usage: lmark run <run-id>"))
 		}
-		if err := newRunner().Run(pos[0], runner.RunOptions{Delivery: *delivery, TestSigstop: *sigstop}); err != nil {
+		var guards []string
+		if *guard != "" {
+			guards = runner.Guards(*guard)
+		}
+		if err := newRunner().Run(pos[0], runner.RunOptions{Delivery: *delivery, TestSigstop: *sigstop,
+			TestRelayDrop: *relayDrop, Guards: guards}); err != nil {
 			die(err)
 		}
 
@@ -288,7 +300,8 @@ func main() {
 			}
 			die(err)
 		}
-		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDropPID: p.relayDropPID}); err != nil {
+		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDrop: p.relayDrop,
+			Guards: runner.Guards(p.guard)}); err != nil {
 			die(fmt.Errorf("run %s: %w", id, err))
 		}
 		res, err := r.Record(id, false)

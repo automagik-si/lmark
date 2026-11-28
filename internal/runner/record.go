@@ -623,12 +623,16 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 			}
 			f = fr
 		}
-		models, err := serving.Models(30 * time.Second)
-		if err != nil {
-			st.Errors = append(st.Errors, "GET /v1/models at record: "+err.Error())
+		var models map[string]any
+		if err := readJSON(filepath.Join(dir, "artifacts/serving/models.json"), &models); err != nil {
+			miss.Add("serving.models_endpoint", "GET /v1/models through the run relay failed at the end of the run")
+			models = nil
 		}
-		_ = writeJSON(filepath.Join(dir, "artifacts/serving/models.json"), models)
+		UseRelay(st.Relay)
 		servingBlock = serving.Block(f, models, miss)
+		if st.Relay != nil {
+			servingBlock["relay"] = map[string]any{"route": st.Relay.Route(), "auth": "none", "hops": int64(2)}
+		}
 		inference = serving.Hardware(f, servingBlock["gpus"], miss)
 		for k, v := range servingBlock {
 			if v == nil && !covered("serving."+k, miss) {
@@ -859,7 +863,7 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		for _, p := range files.All() {
 			paths = append(paths, p)
 		}
-		b, m, err := r.Tel.Summarize(dir, t0, tEnd, paths)
+		b, m, err := r.tel(dir, st).Summarize(dir, t0, tEnd, paths)
 		if err != nil {
 			tblock, tmiss = NullTelemetry("telemetry summarize failed: " + err.Error())
 		} else {
@@ -869,6 +873,25 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 				_ = json.Unmarshal(m, &tmiss)
 			}
 		}
+	}
+	if len(st.GuardBusy) > 0 && tblock != nil {
+		// a guard terminal worked during the run: not exclusive, whatever the engine counts said (lead, 2026-11-28)
+		tblock["exclusive"] = false
+		src, _ := tblock["sources"].(map[string]any)
+		if src == nil {
+			src = map[string]any{}
+		}
+		src["exclusive"] = "runner guard: " + strings.Join(st.GuardBusy, ", ") +
+			" working during the run, so the run is not exclusive"
+		tblock["sources"] = src
+		var keep []any
+		for _, x := range tmiss {
+			if e, ok := x.(map[string]any); ok && (e["field"] == "telemetry.exclusive" || e["field"] == "telemetry.sources") {
+				continue
+			}
+			keep = append(keep, x)
+		}
+		tmiss = keep
 	}
 	for _, x := range tmiss {
 		if e, ok := x.(map[string]any); ok {

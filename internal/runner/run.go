@@ -31,9 +31,10 @@ type RunOptions struct {
 	Delivery string // "initial-message" (path A, default) or "hc-send-notes-off" (path B)
 	// TestSigstop stops the agent's processes once the prompt has arrived (watchdog test, hidden flag).
 	TestSigstop bool
-	// TestRelayDropPID is a relay process (a test instance, never the shared relay) to SIGTERM once the run's
-	// first request is in flight (infra-fail test, hidden flag).
-	TestRelayDropPID int
+	// TestRelayDrop SIGTERMs the run's own relay once the run's first request is in flight (infra-fail test,
+	// hidden flag). The shared relay is never touched.
+	TestRelayDrop bool
+	Guards        []string
 }
 
 func execOut(timeout time.Duration, argv ...string) (string, error) {
@@ -276,7 +277,38 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	srcSum := sha256.Sum256(promptBytes)
 	srcSHA := hex.EncodeToString(srcSum[:])
 	name := "lm-" + st.UID
+	if err := lmarkLive(name); err != nil {
+		return err
+	}
+	if st.Relay == nil || !st.Relay.Alive() {
+		port := 0
+		if st.Relay != nil {
+			port = st.Relay.Port // the jailed models.yml points at this port
+		}
+		rr, err := StartRelay(dir, port)
+		if err != nil {
+			return fmt.Errorf("run relay: %w", err)
+		}
+		st.Errors = append(st.Errors, fmt.Sprintf("the run relay was not running at lmark run; started again (pid %d, port %d)", rr.PID, rr.Port))
+		st.Relay = rr
+	}
+	UseRelay(st.Relay)
+	defer func() {
+		if st.Relay != nil && st.Relay.StoppedAt.IsZero() {
+			st.Relay.Stop()
+			_ = st.Save(dir)
+		}
+	}()
+	guards := o.Guards
+	if guards == nil {
+		guards = st.Guards
+	}
 	if !sys.IsNull() {
+		waits, err := WaitGuards(guards, r.Log)
+		st.GuardWaits = append(st.GuardWaits, waits...)
+		if err != nil {
+			return err
+		}
 		f, err := CheckExclusive(name)
 		if err != nil {
 			return err
@@ -303,7 +335,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	}
 	var tr TelemetryRun = noopRun{}
 	if !sys.IsNull() {
-		if x, err := r.Tel.Start(dir, runID); err != nil {
+		if x, err := r.tel(dir, st).Start(dir, runID); err != nil {
 			st.Errors = append(st.Errors, "telemetry start: "+err.Error())
 		} else if x != nil {
 			tr = x
@@ -337,8 +369,9 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	t := a.Str("address")
 	st.Terminal = &Terminal{Name: name, Address: t}
 	dropped := make(chan string, 1)
-	if o.TestRelayDropPID > 0 {
-		go relayDrop(tr, o.TestRelayDropPID, dropped)
+	if o.TestRelayDrop {
+		st.TestActions = append(st.TestActions, "test-relay-drop requested")
+		go relayDrop(tr, st.Relay.PID, dropped)
 	}
 	_ = st.Save(dir)
 	r.Log.Printf("run %s: started %s (%s), delivery %s", runID, name, t, o.Delivery)
@@ -481,6 +514,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		now := time.Now()
 		if !sys.IsNull() {
 			r.noteForeign(st, name, turnsAt)
+			r.noteGuards(st, guards)
 		}
 		for l, at := range w.Last() {
 			p.mark(at, l)
@@ -545,7 +579,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	case act := <-dropped:
 		st.TestActions = append(st.TestActions, act)
 	default:
-		if o.TestRelayDropPID > 0 {
+		if o.TestRelayDrop {
 			st.TestActions = append(st.TestActions, "test-relay-drop: the relay was not stopped before the end")
 		}
 	}
@@ -554,6 +588,10 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	}
 	if !sys.IsNull() {
 		r.noteForeign(st, name, turnsAt)
+		r.noteGuards(st, guards)
+		if len(st.GuardBusy) > 0 {
+			st.Labels["guard_busy"] = strings.Join(st.GuardBusy, ",")
+		}
 		st.ForeignEnd, _, _ = ForeignTerminals(name)
 		if st.EngineMaxRunning > 1 {
 			st.ForeignLoad = append(st.ForeignLoad, fmt.Sprintf("engine had %.0f requests running at once (the agent sends one at a time unless it runs subagents)", st.EngineMaxRunning))
@@ -607,7 +645,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 
 	var evidence []string
 	if !sys.IsNull() && runnerInfra == "" {
-		ev, err := r.Tel.InfraEvidence(dir, tEnd, InfraWindow)
+		ev, err := r.tel(dir, st).InfraEvidence(dir, tEnd, InfraWindow)
 		if err != nil {
 			st.Errors = append(st.Errors, "telemetry infra evidence: "+err.Error())
 		}
@@ -615,6 +653,15 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		evidence = append(evidence, r.runnerInfraEvidence(dir, st)...)
 	}
 	st.EngineAtEnd = engineSnapshot()
+	if !sys.IsNull() {
+		if m, err := serving.Models(30 * time.Second); err == nil {
+			_ = writeJSON(filepath.Join(dir, "artifacts/serving/models.json"), m)
+		} else {
+			st.Errors = append(st.Errors, "GET /v1/models through the run relay at the end: "+err.Error())
+		}
+	}
+	st.Relay.Stop()
+	r.Log.Printf("run relay stopped (%s)", st.Relay.StopHow)
 	out := endstate.Classify(observed, evidence, runnerInfra, exitCode, 0)
 	if observed == endstate.Done && pending > 0 {
 		out.Reason = "background jobs were seen during the run and ended before it"
@@ -648,7 +695,7 @@ func round3(f float64) float64 { return float64(int64(f*1000+0.5)) / 1000 }
 func (r *Runner) runnerInfraEvidence(dir string, st *State) []string {
 	var ev []string
 	if _, err := serving.Models(20 * time.Second); err != nil {
-		ev = append(ev, "engine health check failed at the end: "+err.Error())
+		ev = append(ev, "GET /v1/models through the run relay failed at the end: "+err.Error())
 	}
 	f, _, err := serving.RemoteFacts(2 * time.Minute)
 	if err != nil {
@@ -698,7 +745,7 @@ func (r *Runner) noteForeign(st *State, own string, turnsAt map[string]int64) {
 	}
 }
 
-// relayDrop SIGTERMs a test relay as soon as the run's first request shows: relay bytes rise (the request is being
+// relayDrop SIGTERMs the run's own relay as soon as the run's first request shows: relay bytes rise (the request is being
 // sent) or the engine runs a request. It reports what it did on out.
 func relayDrop(tr TelemetryRun, pid int, out chan<- string) {
 	deadline := time.Now().Add(3 * time.Minute)

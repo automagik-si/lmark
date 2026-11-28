@@ -1,7 +1,8 @@
 # lmark profile template inkling-bench (RFC-0003 section 2). Copied into each run's jail as the fresh profile
 # "bench" before the warm-up. Provider block from ~/.omp/profiles/inkling/agent/models.yml (omp 19.2.1):
-# Inkling-2-Mini served by vLLM in gpu-workbench on the inference host, reached through the relay on the build
-# host (127.0.0.1:18000 -> container 127.0.0.1:8000). No key: the server has none.
+# Inkling-2-Mini served by vLLM in gpu-workbench on the inference host (container 127.0.0.1:8000). The runner
+# rewrites baseUrl in the jailed copy to the run's own lmark-relay port; the shared relay is never used for runs.
+# No key: the server has none.
 providers:
   gpu-host:
     baseUrl: http://127.0.0.1:18000/v1

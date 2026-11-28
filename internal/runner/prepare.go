@@ -48,20 +48,21 @@ const (
 // Runner runs prepare, run and record.
 type Runner struct {
 	Repo string
-	Tel  Telemetry
-	Log  *Logger
+	// NewTel builds the telemetry of one run from its relay log and stats paths.
+	NewTel func(relayLog, relayStats string) Telemetry
+	Log    *Logger
 }
 
 // New finds the repo and returns a runner using the given telemetry.
-func New(tel Telemetry) (*Runner, error) {
+func New(newTel func(relayLog, relayStats string) Telemetry) (*Runner, error) {
 	repo, err := RepoRoot()
 	if err != nil {
 		return nil, err
 	}
-	if tel == nil {
-		tel = NoopTelemetry{}
+	if newTel == nil {
+		newTel = func(string, string) Telemetry { return NoopTelemetry{} }
 	}
-	return &Runner{Repo: repo, Tel: tel, Log: &Logger{}}, nil
+	return &Runner{Repo: repo, NewTel: newTel, Log: &Logger{}}, nil
 }
 
 // PrepareOptions are the options of `lmark prepare`.
@@ -73,6 +74,7 @@ type PrepareOptions struct {
 	NewSession    bool
 	AllowEnvDrift bool
 	Labels        map[string]string
+	Guards        []string
 }
 
 func allocate(task, system string) (int, string, error) {
@@ -172,8 +174,9 @@ func ForeignTerminals(own string) ([]Foreign, []string, error) {
 
 func statusOf(t hc.Answer) string { return endstate.TerminalState(t) }
 
-// CheckExclusive refuses to start while another lmark terminal is live or a foreign omp terminal on this host is
-// not idle (one GPU workload at a time). "done" (turn ended, waiting for input) counts as idle.
+// CheckExclusive refuses to start while another lmark terminal is live or the engine serves requests (one GPU
+// workload at a time); the owner's terminals are guards (guard.go), waited for before it. It returns the foreign
+// omp terminals seen, for the record.
 func CheckExclusive(own string) ([]Foreign, error) {
 	foreign, lm, err := ForeignTerminals(own)
 	if err != nil {
@@ -182,21 +185,7 @@ func CheckExclusive(own string) ([]Foreign, error) {
 	if len(lm) > 0 {
 		return foreign, fmt.Errorf("another lmark terminal is live (one GPU workload at a time): %s", strings.Join(lm, ", "))
 	}
-	var busy []string
-	for _, f := range foreign {
-		if f.State != "idle" && f.State != "done" {
-			busy = append(busy, fmt.Sprintf("%s (%s)", f.Address, f.State))
-		}
-	}
-	if len(busy) > 0 {
-		return foreign, fmt.Errorf("a foreign omp terminal is not idle (one GPU workload at a time): %s", strings.Join(busy, ", "))
-	}
-	if c := serving.EngineCounters(10 * time.Second); c != nil {
-		if n := c["vllm:num_requests_running"] + c["vllm:num_requests_waiting"]; n > 0 {
-			return foreign, fmt.Errorf("the engine is busy with %.0f request(s) from another client (one GPU workload at a time)", n)
-		}
-	}
-	return foreign, nil
+	return foreign, engineIdle()
 }
 
 // Prepare creates the run directory, the jail, the workspace and a fresh profile, runs the sandbox check and the
@@ -210,10 +199,8 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !sys.IsNull() {
-		if _, err := CheckExclusive(""); err != nil {
-			return "", err
-		}
+	if err := lmarkLive(""); err != nil {
+		return "", err
 	}
 	n, dir, err := allocate(o.Task, o.System)
 	if err != nil {
@@ -239,19 +226,41 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 		return "", err
 	}
 	r.Log.Printf("prepare %s uid %s (runner %s%s)", runID, uid, short(commit), map[bool]string{true: "+dirty"}[dirty])
-
-	baseline := make(chan error, 1)
-	if !sys.IsNull() {
-		go func() { baseline <- r.Tel.Baseline(dir) }()
-	} else {
-		baseline <- nil
-	}
 	fail := func(err error) (string, error) {
 		st.Phase = "prepare-failed"
 		st.Errors = append(st.Errors, "prepare: "+err.Error())
+		if st.Relay != nil {
+			st.Relay.Stop()
+		}
 		_ = st.Save(dir)
 		r.Log.Printf("prepare FAILED: %v", err)
 		return runID, err
+	}
+	rr, err := StartRelay(dir, 0)
+	if err != nil {
+		return fail(fmt.Errorf("run relay: %w", err))
+	}
+	st.Relay = rr
+	UseRelay(rr)
+	_ = st.Save(dir)
+	r.Log.Printf("run relay: lmark-relay pid %d on 127.0.0.1:%d, log %s", rr.PID, rr.Port, RelayLogPath)
+	st.Guards = o.Guards
+	if !sys.IsNull() {
+		waits, err := WaitGuards(o.Guards, r.Log)
+		st.GuardWaits = append(st.GuardWaits, waits...)
+		if err != nil {
+			return fail(err)
+		}
+		if _, err := CheckExclusive(""); err != nil {
+			return fail(err)
+		}
+	}
+	baseline := make(chan error, 1)
+	if !sys.IsNull() {
+		tel := r.tel(dir, st)
+		go func() { baseline <- tel.Baseline(dir) }()
+	} else {
+		baseline <- nil
 	}
 
 	live := taskmanifest.EnvironmentLock(tc)
@@ -281,6 +290,9 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 			}
 		}
 		st.ProfileTemplate = TemplateRef(r.Repo, *sys.ProfileTemplate)
+		if err := pointAtRelay(filepath.Join(j.ProfileDir(), "models.yml"), st.Relay.Port); err != nil {
+			return fail(err)
+		}
 		if v := ompVersion(tc.Omp); sys.HarnessVersion != "" && v != sys.HarnessVersion {
 			return fail(fmt.Errorf("omp binary reports %q, system %s names %s", v, sys.ID, sys.HarnessVersion))
 		}
@@ -350,6 +362,7 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 	}
 	st.Phase = "prepared"
 	st.TPrepareEnd = TS{time.Now()}
+	r.Log.Printf("prepared; the run relay keeps running for lmark run")
 	return runID, st.Save(dir)
 }
 
@@ -652,7 +665,7 @@ func profileHash(j jail.Jail, cfg map[string]any) (string, []any, map[string]any
 	}
 	files := map[string]any{}
 	for _, f := range []string{"models.yml", "config.yml"} {
-		files[f] = orNil(sha256File(filepath.Join(j.ProfileDir(), f)))
+		files[f] = orNil(normalizedSHA256(filepath.Join(j.ProfileDir(), f)))
 	}
 	c, _ := jcs.Canonicalize(map[string]any{"files": files, "roles": roles})
 	sum := sha256.Sum256(c)
@@ -728,4 +741,65 @@ func TemplateRef(repo, id string) string {
 		commit += "+dirty"
 	}
 	return id + "@" + commit
+}
+
+// tel is the telemetry of a run, reading the run relay's log and stats.
+func (r *Runner) tel(dir string, st *State) Telemetry {
+	log, stats := filepath.Join(dir, RelayLogPath), filepath.Join(dir, RelayStatsPath)
+	if st != nil && st.Relay != nil {
+		log, stats = st.Relay.Log, st.Relay.Stats
+	}
+	return r.NewTel(log, stats)
+}
+
+// lmarkLive refuses while another lmark run's terminal is live (one GPU workload at a time).
+func lmarkLive(own string) error {
+	_, lm, err := ForeignTerminals(own)
+	if err != nil {
+		return err
+	}
+	if len(lm) > 0 {
+		return fmt.Errorf("another lmark terminal is live (one GPU workload at a time): %s", strings.Join(lm, ", "))
+	}
+	return nil
+}
+
+// engineIdle refuses while the engine serves requests (read through the run relay's /metrics).
+func engineIdle() error {
+	c := serving.EngineCounters(10 * time.Second)
+	if c == nil {
+		return fmt.Errorf("engine /metrics unreadable through the run relay %s", serving.Relay)
+	}
+	if n := c["vllm:num_requests_running"] + c["vllm:num_requests_waiting"]; n > 0 {
+		return fmt.Errorf("the engine is busy with %.0f request(s) from another client (one GPU workload at a time)", n)
+	}
+	return nil
+}
+
+var baseURLLine = regexp.MustCompile(`(?m)^(\s*baseUrl:\s*)http://127\.0\.0\.1:[0-9]+/v1\s*$`)
+
+// pointAtRelay rewrites the provider baseUrl of the jailed profile copy to the run relay.
+func pointAtRelay(modelsYML string, port int) error {
+	data, err := os.ReadFile(modelsYML)
+	if err != nil {
+		return err
+	}
+	if !baseURLLine.Match(data) {
+		return fmt.Errorf("%s has no baseUrl: http://127.0.0.1:<port>/v1 line to point at the run relay", modelsYML)
+	}
+	out := baseURLLine.ReplaceAll(data, []byte("${1}http://127.0.0.1:"+strconv.Itoa(port)+"/v1"))
+	return os.WriteFile(modelsYML, out, 0o644)
+}
+
+// RelayPlaceholder stands for the run relay's port in profile_sha256, so the key does not change with the port.
+const RelayPlaceholder = "http://127.0.0.1:<run relay>/v1"
+
+func normalizedSHA256(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	data = baseURLLine.ReplaceAll(data, []byte("${1}"+RelayPlaceholder))
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
