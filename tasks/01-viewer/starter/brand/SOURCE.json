@@ -1,0 +1,11 @@
+{
+  "repo": "github.com/automagik-si/arca",
+  "commit": "f67724e0f2987f3e6c3b2c690f3c92e12d23c754",
+  "path": "docs/brand",
+  "copied": "2026-11-28",
+  "method": "cp -a (byte copy)",
+  "files": 129,
+  "tree_sha256": "e22d9ff66e359a44d7d949a71a7e752ae53547997d4dac7fc3b75b707c7c3ac8",
+  "tree_sha256_rule": "sha256 of the sorted '<sha256>  <relative path>\\n' lines of every file except SOURCE.json",
+  "clearance": "full copy: local runs only (decision 3); paid builds and external judging use a cleared subset, not yet selected"
+}
