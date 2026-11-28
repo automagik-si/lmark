@@ -127,3 +127,21 @@ serving block and hardware (the `time_key` of RFC-0001). The preview does not ch
 - Lenses: product (RFC-0008 Owner preview); delivery (0.1 ship test); dissent (v0.0 "first light"); security
   (untrusted-output serving, never on the Mac, never under `*.automagik.si`).
 - Prior art: §5 row 6 (watchable layer); §5 row 13 (result browser, permalink per run).
+
+## Clarifications (2026-11-29, lmark Lead, from the W3 build)
+
+- **Open question 1** is answered no: RFC-0008 ships in 0.2, so section 3's `preview-check/1` is the 0.1 gate.
+- **Open question 2:** the preview binds the build host's tailnet IPv4, read at run time from `tailscale ip -4`
+  (`--addr` overrides it; loopback is the fallback). Only loopback, private and tailnet addresses are accepted, never
+  a wildcard bind, and no address or host name is written to a repo file. Preview ports are 18100-18199.
+- **Record rule.** `lmark preview` replaces only the `preview` and `gate` blocks of `measurements.json`, their
+  null-rule entries and `manifest_sha256`; every measured value and comparability key stays as recorded. Preview
+  logs go under `artifacts/preview/` and enter the manifest when they close; `preview.json` stays outside the
+  manifest because `first_owner_open` is written into it on the first site request. This is the RFC-0002 additive
+  path for these two fields only.
+- **Network.** Install keeps the jail's shared network (registry access, section 1 step 4). Build and serve run in a
+  private network namespace; a unix-socket bridge carries only the serve port to the host proxy, so a wildcard bind
+  by the contestant's server stays inside its jail.
+- **Lifetime.** One open preview per system: a new preview of the same system stops the previous one. A repeat of
+  the same run moves its earlier preview logs under `superseded/`. The long-lived part runs as an hc terminal named
+  `lmp-*`.
