@@ -516,7 +516,7 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 			}
 		}
 	}
-	if reqSrc == "" && len(runReqs) > 0 {
+	if reqSrc == "" && len(sess) > 0 { // sessions read: no request in them is a measured 0
 		reqSrc = "session"
 		for _, r := range runReqs {
 			it := reqItem{start: r.Start, firstToken: r.FirstToken, end: r.End, cachedTokens: r.CacheRead,
@@ -579,7 +579,7 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 	var busy *Busy
 	if ivs != nil && wall > 0 {
 		ivs["tool"] = tools
-		ticks, bz := classify(t0, tEnd, ivs, TickS)
+		ticks, bz, bounds := classifyB(t0, tEnd, ivs, TickS)
 		ex := exactSplit(t0, tEnd, ivs)
 		wallSplit = &WallSplit{f64(r3(ticks["prefill"])), f64(r3(ticks["decode"])), f64(r3(ticks["tool"])), f64(r3(ticks["idle"]))}
 		busy = &Busy{f64(r3(bz["prefill"])), f64(r3(bz["decode"])), f64(r3(bz["tool"]))}
@@ -595,7 +595,8 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 		sum := ticks["prefill"] + ticks["decode"] + ticks["tool"] + ticks["idle"]
 		B.check("wall_split_s.sum", "the four classes sum to wall_s", nv{"ticks", &sum}, nv{"wall_s", &wall})
 		for _, k := range []string{"prefill", "decode", "tool", "idle"} {
-			B.check("wall_split_s."+k, "100 ms tick split vs the same split computed without ticks",
+			B.checkTol("wall_split_s."+k, "100 ms tick split vs the same split computed without ticks; each class "+
+				"change moves a class by at most half a tick", TickS/2*float64(bounds[k]),
 				nv{"ticks", f64(ticks[k])}, nv{"exact", f64(ex[k])})
 		}
 		exR := map[string]float64{}
@@ -606,7 +607,9 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 		if splitSrc != "engine-counters" && engUse {
 			alt := intervalsFromCounters(S, t0, tEnd)
 			altBusy := length(merge(clip(alt["decode"], t0, tEnd)))
-			B.check("busy_s.decode", "decode time vs seconds in which the engine generation counter rose (1 s resolution)",
+			nDec := len(merge(clip(ivs["decode"], t0, tEnd)))
+			B.checkTol("busy_s.decode", "decode time vs seconds in which the engine generation counter rose (1 s "+
+				"resolution: each decode stretch may gain or lose up to 1 s at each end)", 2*float64(nDec),
 				nv{splitSrc, f64(bz["decode"])}, nv{"vllm", &altBusy})
 		}
 		if splitSrc != "session" && len(runReqs) > 0 {
@@ -615,7 +618,8 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 				sp = append(sp, phaseReq{r.Start, r.FirstToken, r.End})
 			}
 			_, sb := classify(t0, tEnd, intervalsFromRequests(sp, tEnd), TickS)
-			B.check("busy_s.decode", "decode time vs the same from session.jsonl timing (omp's own report)",
+			B.checkTol("busy_s.decode", "decode time vs the same from session.jsonl timing (omp's own report; "+
+				"omp times each request from its side of the relay)", 0.05*float64(len(sp)),
 				nv{splitSrc, f64(bz["decode"])}, nv{"omp", f64(sb["decode"])})
 		}
 	} else {
@@ -643,7 +647,7 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 	}
 	tok := &Tokens{}
 	sessVal := func(v int64) *float64 {
-		if !haveSessions || !sesTot.usageSeen {
+		if !haveSessions || (!sesTot.usageSeen && sesTot.Requests > 0) { // read, no request: a measured 0
 			return nil
 		}
 		return f64(float64(v))

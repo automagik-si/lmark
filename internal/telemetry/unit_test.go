@@ -260,3 +260,56 @@ func TestDiscoverSubagentsAndAdvisor(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifySumAtEpochScale(t *testing.T) {
+	t0 := 1795887017.749738
+	tEnd := t0 + 150.001057
+	ivs := map[string][]interval{"decode": {{t0 + 3.33, t0 + 70.07}}, "tool": {{t0 + 80, t0 + 99.95}}}
+	ticks, _, bounds := classifyB(t0, tEnd, ivs, TickS)
+	sum := ticks["prefill"] + ticks["decode"] + ticks["tool"] + ticks["idle"]
+	if math.Abs(sum-(tEnd-t0)) > 1e-9 {
+		t.Errorf("ticks sum to %.9f, wall %.9f", sum, tEnd-t0)
+	}
+	ex := exactSplit(t0, tEnd, ivs)
+	for k, v := range ticks {
+		if math.Abs(v-ex[k]) > TickS/2*float64(bounds[k])+1e-9 {
+			t.Errorf("%s: ticks %.6f exact %.6f, %d boundaries", k, v, ex[k], bounds[k])
+		}
+	}
+	if bounds["decode"] != 2 || bounds["tool"] != 2 || bounds["idle"] != 4 {
+		t.Errorf("boundaries %v", bounds)
+	}
+}
+
+// TestRelayLogFromGoRelay parses a log written by cmd/lmark-relay itself (a fake SSE engine behind
+// --upstream-tcp: one refused upstream, one complete stream, one stream the server cut), so the relay's format
+// and this parser stay in step.
+func TestRelayLogFromGoRelay(t *testing.T) {
+	l := loadRelayLog(filepath.Join("testdata", "relay-go-1.jsonl"))
+	if l == nil {
+		t.Fatal("no relay log")
+	}
+	reqs := l.requests(0, 2e9)
+	if len(reqs) != 2 {
+		t.Fatalf("requests %+v", reqs)
+	}
+	a, b := reqs[0], reqs[1]
+	if !a.Complete || a.Dropped != "" || a.ID != "chatcmpl-fixture-1" || a.TFirstBody == nil || a.TResp == nil ||
+		*a.TFirstBody-*a.TResp < 0.2 || a.Usage == nil || *a.Usage.PromptTokens != 1200 ||
+		*a.Usage.CachedTokens != 1024 || *a.Usage.ReasoningTokens != 2 || *a.Usage.CompletionTokens != 4 {
+		t.Errorf("complete request %+v usage %+v", a, a.Usage)
+	}
+	if b.Complete || b.Dropped != "drop" || b.ID != "chatcmpl-fixture-drop" || b.TEnd != nil || b.TFirstBody == nil {
+		t.Errorf("dropped request %+v", b)
+	}
+	for kind, want := range map[string]int{"drop": 1, "pump_error": 2, "relay_start": 2, "relay_stop": 2, "close": 4, "abort": 0} {
+		if got := len(l.of(kind, 0, 2e9)); got != want {
+			t.Errorf("%s events: %d, want %d", kind, got, want)
+		}
+	}
+	// the split's phases from these records: prefill ends at the first body byte
+	ivs := intervalsFromRequests([]phaseReq{{a.TStart, a.TFirstBody, a.TEnd}}, *a.TEnd)
+	if len(ivs["prefill"]) != 1 || len(ivs["decode"]) != 1 || ivs["prefill"][0].b != *a.TFirstBody {
+		t.Errorf("intervals %v", ivs)
+	}
+}

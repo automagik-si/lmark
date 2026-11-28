@@ -159,8 +159,11 @@ type nv struct {
 }
 
 // check records a comparison of two or more numeric sources; the first value is the chosen one.
-// difference = chosen - the next one; the note starts with "agree" or "disagree".
-func (b *builder) check(field, note string, vals ...nv) {
+// difference = chosen - the next one; the note starts with "agree" or "disagree" (exact match).
+func (b *builder) check(field, note string, vals ...nv) { b.checkTol(field, note, 0, vals...) }
+
+// checkTol is check with a tolerance: |difference| <= tol agrees, and the note states the tolerance.
+func (b *builder) checkTol(field, note string, tol float64, vals ...nv) {
 	var have []nv
 	for _, x := range vals {
 		if x.v != nil && !math.IsNaN(*x.v) {
@@ -176,8 +179,11 @@ func (b *builder) check(field, note string, vals ...nv) {
 	}
 	diff := round(*have[0].v-*have[1].v, 6)
 	tag := "agree"
-	if math.Abs(diff) > 1e-9 {
+	if math.Abs(diff) > tol+1e-6 {
 		tag = "disagree"
+	}
+	if tol > 0 {
+		tag += " (tolerance " + fmtF(round(tol, 3)) + ")"
 	}
 	b.checks = append(b.checks, CrossCheck{Field: field, Values: m, Difference: &diff, Note: ptr(tag + ": " + note)})
 }

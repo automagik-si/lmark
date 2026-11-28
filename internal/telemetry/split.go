@@ -49,7 +49,15 @@ func intervalsFromRequests(reqs []phaseReq, tEnd float64) map[string][]interval 
 
 // classify returns the prioritised tick totals (prefill, decode, tool, idle) and busy totals per class.
 func classify(t0, tEnd float64, ivs map[string][]interval, tick float64) (map[string]float64, map[string]float64) {
+	totals, busy, _ := classifyB(t0, tEnd, ivs, tick)
+	return totals, busy
+}
+
+// classifyB is classify plus, per class, the number of class changes the class takes part in: each moves that
+// class's tick total by at most half a tick from the exact split.
+func classifyB(t0, tEnd float64, ivs map[string][]interval, tick float64) (map[string]float64, map[string]float64, map[string]int) {
 	totals := map[string]float64{"decode": 0, "prefill": 0, "tool": 0, "idle": 0}
+	bounds := map[string]int{}
 	busy := map[string]float64{}
 	merged := map[string][]interval{}
 	for _, c := range splitClasses {
@@ -58,17 +66,18 @@ func classify(t0, tEnd float64, ivs map[string][]interval, tick float64) (map[st
 	}
 	wall := tEnd - t0
 	if wall <= 0 {
-		return totals, busy
+		return totals, busy, bounds
 	}
 	n := int(math.Max(1, math.Ceil(wall/tick-1e-9)))
 	ptrs := map[string]int{}
+	prev := ""
 	for i := 0; i < n; i++ {
-		a := t0 + float64(i)*tick
-		b := math.Min(tEnd, a+tick)
+		// durations from offsets, not from absolute epoch floats: at 1.8e9 s each subtraction loses ~0.2 µs
+		d := tick
 		if i == n-1 {
-			b = tEnd
+			d = wall - float64(n-1)*tick
 		}
-		mid := (a + b) / 2
+		mid := t0 + float64(i)*tick + d/2
 		cls := "idle"
 		for _, c := range splitClasses {
 			iv := merged[c]
@@ -82,9 +91,14 @@ func classify(t0, tEnd float64, ivs map[string][]interval, tick float64) (map[st
 				break
 			}
 		}
-		totals[cls] += b - a
+		totals[cls] += d
+		if prev != "" && cls != prev {
+			bounds[cls]++
+			bounds[prev]++
+		}
+		prev = cls
 	}
-	return totals, busy
+	return totals, busy, bounds
 }
 
 func exactSplit(t0, tEnd float64, ivs map[string][]interval) map[string]float64 {

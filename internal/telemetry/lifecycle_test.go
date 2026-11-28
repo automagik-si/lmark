@@ -173,7 +173,7 @@ func TestLifecycleLocal(t *testing.T) {
 func fmtProgress(p map[string]*int64) string {
 	var parts []string
 	for _, k := range []string{"engine_prompt_tokens", "engine_generation_tokens", "engine_requests_running",
-		"engine_kv_usage_ppm", "relay_bytes", "relay_requests"} {
+		"engine_kv_usage_ppm", "engine_kv_rise_ppm", "relay_bytes", "relay_requests"} {
 		if v := p[k]; v != nil {
 			parts = append(parts, fmt.Sprintf("%s=%d", k, *v))
 		} else {
