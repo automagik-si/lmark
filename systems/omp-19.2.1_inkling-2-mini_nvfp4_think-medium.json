@@ -1,0 +1,13 @@
+{
+ "id": "omp-19.2.1_inkling-2-mini_nvfp4_think-medium",
+ "kind": "omp",
+ "description": "omp 19.2.1 with Inkling-2-Mini (NVFP4) served locally by vLLM on inference-01 through the loopback relay; thinking medium.",
+ "harness": "omp",
+ "harness_version": "19.2.1",
+ "model": "thinkingmachines/Inkling-2-Mini",
+ "model_arg": "gpu-host/thinkingmachines/Inkling-2-Mini",
+ "quantisation": "NVFP4",
+ "thinking": "medium",
+ "profile_template": "inkling-bench",
+ "serving": {"kind": "local", "relay": "http://127.0.0.1:18000/v1"}
+}

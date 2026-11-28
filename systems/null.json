@@ -1,0 +1,9 @@
+{
+ "id": "null",
+ "kind": "null-agent",
+ "description": "The null agent (RFC-0003 section 12): receives the prompt with omp's argv shape, writes nothing to the workspace, exits 0. It proves the pipeline and is scored as the floor.",
+ "model": null,
+ "thinking": null,
+ "profile_template": null,
+ "serving": null
+}
