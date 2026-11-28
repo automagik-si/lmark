@@ -171,7 +171,7 @@ channel (measured live: a few ms offset, ~1.5 ms round trip).
   8000 1 60`. Inside the container it keeps one HTTP connection to the engine and reads `/metrics` every second;
   its stdout streams into `vllm-metrics.jsonl` through a host goroutine that also feeds `Progress`. Each scrape adds
   one uvicorn access line to `serve-agent.log` (~60 B/s), the same kind of line the 5 s `agent-metrics` sampler
-  already causes. The file grows by about 40 B per idle second and ~1-2 kB per busy second.
+  already causes. A scrape takes ~6 ms in the container (the `d` field). Measured in two live runs: a 36 B line per idle second plus a ~5 KB full line every 60 s, ~200 B/s over a 156 s idle window counting the start and stop probe lines; ~410 B/s over 246 s while another client used the engine. `nvidia-smi.csv` grows by ~100 B/s and the live part of `engine-log-stream.txt` by ~90-115 B/s.
 - **GPU sampler**: nvidia-smi's own `-lms 1000` loop under a `sh` guard that stops it when stdin closes.
 - **Engine log watcher**: `tail -c +N -F serve-agent.log` behind the same guard; the host stamps each line with its
   receive time, because uvicorn access lines carry no timestamp and vLLM lines carry no year and only seconds.
