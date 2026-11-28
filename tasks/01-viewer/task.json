@@ -1,0 +1,19 @@
+{
+ "id": "01-viewer",
+ "prompt_path": "tasks/01-viewer/PROMPT.md",
+ "prompt_sha256": "97a43a49586c388fc3def4f54ee5e02ba60fc568a8851ec9c2b0a233390518c8",
+ "prompt_bytes": 5288,
+ "starter_tree_sha256": "22fe85e5f68f3251a5d59bad67f450cf9773c949fa29bc4657c27ca5e4b35101",
+ "starter_files": 476,
+ "starter_bytes": 19429765,
+ "fixtures_bytes": 13622922,
+ "fixtures_budget_bytes": 10000000,
+ "environment": {
+  "node": "22.23.1",
+  "chromium": "156.0.8078.4",
+  "runtime_digest": "sha256:f004dfbfb4c8a8a1d9acd48b98f2147be93c5b322809c454c8368ab2632a58cd"
+ },
+ "hidden_set_sha256": "8ab5797d41753e4f6e645bca7b27e5913aa09ffb1834f2559de24a2f6a88f663",
+ "tree_hash_rule": "sha256 of the sorted '<sha256>  <path>\\n' lines of every file",
+ "task_version": "sha256:4c98a1a0200e6467573d6b2f292ff074585caa9e0b47434658c0a8b6d11e4d29"
+}

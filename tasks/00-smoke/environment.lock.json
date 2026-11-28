@@ -1,0 +1,36 @@
+{
+ "schema": "lmark-environment-lock/1",
+ "isolation": "bubblewrap",
+ "node": {
+  "version": "22.23.1",
+  "path": "~/.hermes/node",
+  "binary_sha256": "93956de2e59480474a7b46571da1651180b1a050cdf32641ebec4ce6e478e068"
+ },
+ "chromium": {
+  "version": "156.0.8078.4",
+  "product": "Google Chrome for Testing",
+  "playwright_build": "chromium-1248",
+  "path": "~/.cache/ms-playwright/chromium-1248",
+  "binary_sha256": "377a9fc07b495c3b8d0ab8ec1fdfd153641759f9756fea34d8dfce4de82f5025",
+  "headless_shell": {
+   "version": "156.0.8078.4",
+   "path": "~/.cache/ms-playwright/chromium_headless_shell-1248",
+   "binary_sha256": "4fa61f0ba0b4f89b7bec242c32ca16d3bccf69dbfef0651924a9ba8fede5f9d6"
+  }
+ },
+ "python3": {
+  "version": "3.14.4",
+  "path": "/usr/bin/python3.14",
+  "binary_sha256": "52e0a13e60a981d8c4b6478be2ba5176f69da07948a056bf49cf6f077e30cb41"
+ },
+ "git": {
+  "version": "2.53.0",
+  "path": "/usr/bin/git",
+  "binary_sha256": "ed8b2df973b28c0fb773b9c0dc0816d3ee2b3835bb932d9153c21417bb51b362"
+ },
+ "jail": {
+  "kind": "bubblewrap",
+  "version": "0.11.1"
+ },
+ "runtime_digest": "sha256:f004dfbfb4c8a8a1d9acd48b98f2147be93c5b322809c454c8368ab2632a58cd"
+}
