@@ -1,0 +1,9 @@
+{
+ "id": "null",
+ "kind": "null-agent",
+ "description": "The null agent of RFC-0003 section 12: lmark null-agent runs in the jail with omp's argv shape, writes the message it received and a one-message session.jsonl, touches nothing in the workspace and exits 0. It tests the runner, not a model.",
+ "model": null,
+ "thinking": null,
+ "profile_template": null,
+ "serving": null
+}

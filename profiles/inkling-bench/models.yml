@@ -1,0 +1,29 @@
+# lmark profile template inkling-bench (RFC-0003 section 2). Copied into each run's jail as the fresh profile
+# "bench" before the warm-up. Provider block from ~/.omp/profiles/inkling/agent/models.yml (omp 19.2.1):
+# Inkling-2-Mini served by vLLM in gpu-workbench on the inference host, reached through the relay on the build
+# host (127.0.0.1:18000 -> container 127.0.0.1:8000). No key: the server has none.
+providers:
+  gpu-host:
+    baseUrl: http://127.0.0.1:18000/v1
+    api: openai-completions
+    auth: none
+    compat:
+      reasoningContentField: reasoning
+      supportsReasoningEffort: true
+      supportsUsageInStreaming: true
+      supportsDeveloperRole: false
+      supportsStore: false
+      maxTokensField: max_tokens
+    models:
+      - id: thinkingmachines/Inkling-2-Mini
+        name: Inkling 2 Mini (gpu-host vLLM)
+        contextWindow: 262144
+        maxTokens: 16384
+        reasoning: true
+        supportsTools: true
+        input: [text]
+        thinking:
+          mode: effort
+          efforts: [minimal, low, medium, high, xhigh]
+          defaultLevel: medium
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }

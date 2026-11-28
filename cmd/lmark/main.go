@@ -1,0 +1,292 @@
+// Command lmark is the lmark runner (RFC-0003): prepare, run, record, validate, go, sandbox-check, task-manifest,
+// schema. The same static binary runs inside the jail as the sandbox check and as the null agent.
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"automagik.si/lmark/internal/jail"
+	"automagik.si/lmark/internal/nullagent"
+	"automagik.si/lmark/internal/runner"
+	"automagik.si/lmark/internal/sandbox"
+	"automagik.si/lmark/internal/schema"
+	"automagik.si/lmark/internal/taskmanifest"
+	"automagik.si/lmark/internal/validate"
+)
+
+// tel is the telemetry the runner calls. The lead wires the RFC-0006 implementation here (one line).
+var tel runner.Telemetry = runner.NoopTelemetry{}
+
+const usage = `lmark: the lmark runner (lmark 0.1, first light)
+
+  lmark go --task T --system S [prepare and run flags]   prepare, run and record one run
+  lmark prepare --task T --system S [--stall-window S] [--new-session] [--rerun-of ID] [--label k=v]...
+  lmark run <run-id> [--delivery initial-message|hc-send-notes-off]
+  lmark record <run-id> [--redo]
+  lmark validate <run-id|run-dir>
+  lmark sandbox-check <run-id>                           rerun the in-jail check of a prepared run
+  lmark task-manifest --task T [--hidden DIR]            write tasks/T/task.json and environment.lock.json
+  lmark schema                                           print the measurements/1 JSON Schema
+
+Run store: LMARK_RUN_STORE (default ~/.local/share/lmark/runs).
+`
+
+type list []string
+
+func (l *list) String() string     { return strings.Join(*l, ",") }
+func (l *list) Set(v string) error { *l = append(*l, v); return nil }
+
+// parse lets flags come before or after the positional arguments.
+func parse(fs *flag.FlagSet, args []string) []string {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			os.Exit(2)
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func die(err error) {
+	fmt.Fprintln(os.Stderr, "lmark:", err)
+	os.Exit(1)
+}
+
+type prepFlags struct {
+	task, system, rerunOf, delivery string
+	stall                           float64
+	newSession, allowDrift, sigstop bool
+	labels                          list
+}
+
+func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
+	fs.StringVar(&p.task, "task", "", "task id (tasks/<id>)")
+	fs.StringVar(&p.system, "system", "", "system id (systems/<id>.json)")
+	fs.StringVar(&p.rerunOf, "rerun-of", "", "run id this run repeats")
+	fs.Float64Var(&p.stall, "stall-window", runner.DefaultStallWindowS, "stall watchdog window in seconds")
+	fs.BoolVar(&p.newSession, "new-session", false, "run the agent under bwrap --new-session")
+	fs.BoolVar(&p.allowDrift, "allow-env-drift", false, "prepare although the live environment differs from the lock")
+	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
+	if withRun {
+		fs.StringVar(&p.delivery, "delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
+		fs.BoolVar(&p.sigstop, "test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
+	}
+}
+
+func (p *prepFlags) options() runner.PrepareOptions {
+	labels := map[string]string{}
+	for _, l := range p.labels {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok {
+			die(fmt.Errorf("--label %q is not key=value", l))
+		}
+		labels[k] = v
+	}
+	if p.sigstop {
+		labels["test"] = "sigstop"
+	}
+	if p.task == "" || p.system == "" {
+		die(fmt.Errorf("--task and --system are required"))
+	}
+	return runner.PrepareOptions{Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
+		NewSession: p.newSession, AllowEnvDrift: p.allowDrift, Labels: labels}
+}
+
+func newRunner() *runner.Runner {
+	r, err := runner.New(tel)
+	if err != nil {
+		die(err)
+	}
+	return r
+}
+
+func runDirOf(arg string) string {
+	if st, err := os.Stat(arg); err == nil && st.IsDir() {
+		return arg
+	}
+	return runner.RunDir(arg)
+}
+
+func report(res validate.Result) {
+	fmt.Print(res.String())
+	if !res.OK() {
+		for _, c := range res {
+			for _, p := range c.Problems {
+				fmt.Printf("  check %d: %s\n", c.N, p)
+			}
+		}
+	}
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Print(usage)
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	switch cmd {
+	case "null-agent":
+		os.Exit(nullagent.Main(args))
+
+	case "sandbox-check":
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		inside := fs.Bool("inside", false, "run the checks here (inside the jail)")
+		out := fs.String("out", "", "write the result here")
+		home := fs.String("host-home", "", "the owner's home on the host")
+		var paths, gids, writable, ro list
+		fs.Var(&paths, "host-path", "host path that must be absent (repeatable)")
+		fs.Var(&gids, "deny-gid", "group id the jail must not hold (repeatable)")
+		fs.Var(&writable, "writable", "directory that must accept writes (repeatable)")
+		fs.Var(&ro, "readonly", "directory that must refuse writes (repeatable)")
+		env := fs.String("expect-env", "", "comma list of the environment variable names the jail sets")
+		relay := fs.String("relay", "http://127.0.0.1:18000/v1/models", "relay models URL")
+		registry := fs.String("registry", "https://registry.npmjs.org/-/ping", "npm registry ping URL")
+		pos := parse(fs, args)
+		if *inside {
+			o := sandbox.Options{Out: *out, HostHome: *home, HostPaths: paths, Relay: *relay, Registry: *registry,
+				Writable: writable, ReadOnly: ro}
+			for _, g := range gids {
+				n, err := strconv.Atoi(g)
+				if err != nil {
+					die(err)
+				}
+				o.DenyGIDs = append(o.DenyGIDs, n)
+			}
+			if *env != "" {
+				o.ExpectEnv = strings.Split(*env, ",")
+			}
+			os.Exit(sandbox.Main(o))
+		}
+		if len(pos) != 1 {
+			die(fmt.Errorf("usage: lmark sandbox-check <run-id>"))
+		}
+		res, err := newRunner().SandboxRecheck(pos[0])
+		if err != nil {
+			die(err)
+		}
+		data, _ := json.MarshalIndent(res, "", " ")
+		fmt.Println(string(data))
+		if !res.Passed {
+			os.Exit(1)
+		}
+
+	case "schema":
+		os.Stdout.Write(schema.JSON())
+
+	case "task-manifest":
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		task := fs.String("task", "", "task id")
+		hidden := fs.String("hidden", "", "hidden set directory (default: the main checkout's tasks/<id>/hidden)")
+		parse(fs, args)
+		if *task == "" {
+			die(fmt.Errorf("--task is required"))
+		}
+		repo, err := runner.RepoRoot()
+		if err != nil {
+			die(err)
+		}
+		m, lock, err := taskmanifest.Write(repo, *task, jail.DefaultToolchain(), *hidden)
+		if err != nil {
+			die(err)
+		}
+		fmt.Printf("tasks/%s/task.json: task_version %v\n", *task, m["task_version"])
+		fmt.Printf("tasks/%s/environment.lock.json: runtime_digest %v\n", *task, lock["runtime_digest"])
+		if m["missing"] != nil {
+			b, _ := json.Marshal(m["missing"])
+			fmt.Printf("missing: %s\n", b)
+		}
+
+	case "validate":
+		if len(args) != 1 {
+			die(fmt.Errorf("usage: lmark validate <run-id|run-dir>"))
+		}
+		res := validate.Dir(runDirOf(args[0]))
+		report(res)
+		if !res.OK() {
+			os.Exit(1)
+		}
+
+	case "prepare":
+		var p prepFlags
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		p.bind(fs, false)
+		parse(fs, args)
+		id, err := newRunner().Prepare(p.options())
+		if err != nil {
+			die(err)
+		}
+		fmt.Println(id)
+
+	case "run":
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		delivery := fs.String("delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
+		sigstop := fs.Bool("test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
+		pos := parse(fs, args)
+		if len(pos) != 1 {
+			die(fmt.Errorf("usage: lmark run <run-id>"))
+		}
+		if err := newRunner().Run(pos[0], runner.RunOptions{Delivery: *delivery, TestSigstop: *sigstop}); err != nil {
+			die(err)
+		}
+
+	case "record":
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		redo := fs.Bool("redo", false, "record again a run whose record fails validation")
+		pos := parse(fs, args)
+		if len(pos) != 1 {
+			die(fmt.Errorf("usage: lmark record <run-id> [--redo]"))
+		}
+		res, err := newRunner().Record(pos[0], *redo)
+		if err != nil {
+			die(err)
+		}
+		report(res)
+		if !res.OK() {
+			os.Exit(1)
+		}
+
+	case "go":
+		var p prepFlags
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		p.bind(fs, true)
+		parse(fs, args)
+		r := newRunner()
+		id, err := r.Prepare(p.options())
+		if err != nil {
+			if id != "" {
+				fmt.Fprintln(os.Stderr, "lmark: run", id, "failed in prepare (no record)")
+			}
+			die(err)
+		}
+		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop}); err != nil {
+			die(fmt.Errorf("run %s: %w", id, err))
+		}
+		res, err := r.Record(id, false)
+		if err != nil {
+			die(fmt.Errorf("record %s: %w", id, err))
+		}
+		report(res)
+		fmt.Println("run", id, "->", filepath.Join(runner.Store(), id))
+		if !res.OK() {
+			os.Exit(1)
+		}
+
+	case "-h", "--help", "help":
+		fmt.Print(usage)
+
+	default:
+		fmt.Fprintf(os.Stderr, "lmark: unknown command %q\n\n%s", cmd, usage)
+		os.Exit(2)
+	}
+}
