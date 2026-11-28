@@ -21,7 +21,10 @@ null agent. `gofmt -l .` is empty, `go vet ./...` and `go test ./...` pass.
 | Serving block and inference host from the engine (read-only `incus exec`, `/v1/models`, `/metrics`) | `internal/serving` |
 | `task.json`, `environment.lock.json` | `internal/taskmanifest`, `tasks/01-viewer/`, `tasks/00-smoke/` |
 | Prepare, warm-up, delivery A/B, t0/t_end, watchdog, infra evidence, record, registry, private hosts map | `internal/runner` |
-| Telemetry interface + `NoopTelemetry` | `internal/runner/telemetry.go`; wiring point `var tel runner.Telemetry = runner.NoopTelemetry{}` in `cmd/lmark/main.go` |
+| Telemetry interface; W2's RFC-0006 telemetry wired per run (`telemetry.Bind[runner.TelemetryRun](telemetry.New(cfg))`, `cfg` = `DefaultConfig()` with the run relay's log and stats) | `internal/runner/telemetry.go`, `newTel` in `cmd/lmark/main.go` |
+| Per-run relay: each run starts its own `lmark-relay` on a spare port (18010-18049, or `LMARK_RELAY_PORT`), log `artifacts/logs/relay.jsonl`, stats `artifacts/telemetry/relay.stats`; the jailed `models.yml` copy points at it; stopped after the run | `internal/runner/relay.go` |
+| Guard terminals (`--guard`, `LMARK_GUARD_TERMINALS`, default `seat-235ed3,seat-0e3257`): `hc wait` before the baseline and before t0, read at every wait slice, `guard_busy` label | `internal/runner/guard.go` |
+| Watchdog progress from telemetry (1 s sampler): rise of `engine_prompt_tokens`, `engine_generation_tokens`, `relay_bytes`, `engine_kv_rise_ppm`, or `engine_requests_running >= 1` | `TelemetryProgress` in `internal/runner/run.go` |
 | Profile template | `profiles/inkling-bench/{models.yml,config.yml}` |
 | Systems | `systems/null.json`, `systems/omp-19.2.1_inkling-2-mini_nvfp4_think-medium.json` |
 | Smoke task (runner fixture) | `tasks/00-smoke/` |
@@ -37,8 +40,10 @@ repo and the run store. Record files and directories are made read-only after wr
 - `github.com/santhosh-tekuri/jsonschema/v6 v6.0.3`: JSON Schema draft 2020-12 validation for check 1 (replaces
   writing a validator).
 - `golang.org/x/text v0.14.0` (indirect): required by jsonschema.
-- Nothing else; inotify comes from the `syscall` package. Shell-outs: `hc`, `bwrap`, `git`, `tar`/`zstd`, `incus`
-  (read-only exec), `omp`.
+- Nothing else (W2's `internal/telemetry` and `cmd/lmark-relay` are stdlib only); inotify comes from the `syscall`
+  package. Shell-outs: `hc`, `bwrap`, `git`, `tar`/`zstd`, `incus` (read-only exec), `omp`, and `bin/lmark-relay`
+  (next to `bin/lmark`, or `LMARK_RELAY_BIN`).
+- `github.com/dlclark/regexp2 v1.11.0` is listed in `go.sum` only (a test dependency of jsonschema); it is not built in.
 
 ## Evidence
 
@@ -161,20 +166,27 @@ readback, switches, argv flags, progress bookkeeping).
 
 ## Open issues
 
-1. **Telemetry not wired.** Every record's telemetry block is null with `telemetry not wired` (19 entries). The
-   lead wires W2's implementation with one line in `cmd/lmark/main.go` (`var tel runner.Telemetry = ...`).
-   `Baseline` runs at the start of prepare in parallel with the sandbox check and is awaited before the warm-up;
-   `Start` right before delivery; `Stop` right after `t_end` is seen; `InfraEvidence(runDir, tEnd, 120 s)` before
-   classification; `Summarize(runDir, t0, tEnd, sessionPaths)` at record. Missing entries from W2 are merged into
-   the record's `missing` as given. Null-agent runs call none of them (telemetry block null, reason "null agent").
-2. **Shared engine.** The owner uses the same engine (seat-235ed3, seat-0e3257), and once the engine served 4 requests while
-   seat-235ed3 showed `done` (client not identified). The runner now refuses a model run when another lmark terminal is
-   live, a foreign omp terminal on this host is `working` or `blocked`, or the engine has running or waiting
-   requests (`LMARK_WATCH_TERMINALS` adds terminals by address). During a run it records foreign omp activity
-   (`working`, turn counter moved) and the engine's peak `num_requests_running`; the label `foreign_load` says
-   `none seen` or `seen`. The watchdog's engine-counter fallback cannot tell another client's load from the
-   agent's: foreign load delays a stall verdict (never causes a false one). One SIGSTOP attempt
-   (`00-smoke/.../2`) was aborted for this reason and is left unrecorded with phase `run-aborted`.
+1. **Telemetry wiring, one deviation from the exact line.** The lead's line
+   `var tel runner.Telemetry = telemetry.Bind[runner.TelemetryRun](telemetry.New(telemetry.DefaultConfig()))` was
+   committed as given (e90f695), then replaced by a per-run factory when each run got its own relay (b656280):
+   `newTel(relayLog, relayStats)` builds the same expression from `DefaultConfig()` with `RelayLog` and `RelayStats`
+   set to that run's relay files, because `DefaultConfig()` reads the shared relay's log and stats. Order: `Baseline`
+   at prepare after the guards (in parallel with the sandbox check, awaited before the warm-up); `Start` right before
+   delivery; `Stop` right after `t_end` is seen; `InfraEvidence(runDir, tEnd, 120 s)` before classification;
+   `Summarize(runDir, t0, tEnd, sessionPaths)` at record. W2's missing entries merge into `missing` as given.
+   Null-agent runs call none of them (telemetry block null, reason "null agent"). When a guard worked during a run,
+   the record sets `telemetry.exclusive: false` with the reason in `telemetry.sources.exclusive`.
+2. **Shared engine.** The owner uses the same engine (seat-235ed3; a game build in seat-0e3257), and once the engine served 4
+   requests while seat-235ed3 showed `done` (client not identified). Before a model run the runner waits with
+   `hc wait <guard>` until no guard terminal is `working` (`idle`, `done`, `blocked`, finished or absent are fine;
+   nothing is ever sent to a guard), then refuses when another lmark terminal is live or the engine has running or
+   waiting requests (read through the run's own relay). During the run it reads each guard at every wait slice
+   (`guard_busy=<t>@<time>` label, telemetry not exclusive), records other omp terminals' activity
+   (`LMARK_WATCH_TERMINALS` adds terminals by address) and the engine's peak `num_requests_running`
+   (`foreign_load: none seen|seen`). Engine-wide counters cannot tell another client's load from the agent's:
+   foreign load delays a stall verdict (never causes a false one); W2's per-run relay counters (`relay_bytes`) are
+   the agent's own. One SIGSTOP attempt (`00-smoke/.../2`) was aborted for this reason and is left unrecorded with
+   phase `run-aborted`.
 3. **Registry.** `systems.json` keeps one `system_key` per system id. Development runs changed the key twice
    (a profile-artifact bug, then the template commit in `profile_template`); the dev registries were moved aside
    (`systems.json.aside-dev-*`) and the store's current registry starts from the final runs. The older records
@@ -184,7 +196,10 @@ readback, switches, argv flags, progress bookkeeping).
 5. **Session file flush.** omp creates the session file at once but the first user message becomes readable ~1-3 s
    after `t0` (its timestamp); t0 itself is read from the message timestamp, so this only delays the runner.
 6. **Path B** is implemented but unexercised (needs `notes = false` in the owner's global herdr config).
-7. **Relay-drop infra test** left for integration (see evidence 6).
+7. **Shared relay.** Runs never use the shared relay on 127.0.0.1:18000 any more (`serving.Relay` has no default;
+   nothing falls back to it). The records made before that rule (`00-smoke/.../1`, `/3`, `01-viewer/null/1`-`/3`)
+   went through it. After the rule I sent one `GET /metrics` to it by hand by mistake (shortly after 19:17Z, a read, no model
+   request).
 8. **Interrupting the runner**: SIGINT/SIGTERM/SIGHUP during the wait loop end the run as `infra-fail` ("runner
    interrupted") and clean up the terminal; a signal during prepare or delivery kills the process and leaves the
    terminal for `hc kill`.
@@ -215,11 +230,12 @@ readback, switches, argv flags, progress bookkeeping).
 7. **RFC-0003 section 7 end-state table vs its ship test**: error/exited/stalled with infra evidence end as
    `infra-fail` with the observed state in `end_reason` (lead decision 4). A stalled run's `t_end` is the last
    progress event; the watchdog's firing time is `times.watchdog.fired_at` (decision 8).
-8. **RFC-0003 section 8 progress sources**: besides session events, workspace changes and
-   `TelemetryRun.Progress`, the runner falls back to engine counters through the relay's `/metrics` when the
-   telemetry gives no counters (the no-op). vLLM's `prompt_tokens_total` does not rise during prefill (only at the
-   first output token), so `num_requests_running > 0` also counts. On a shared engine this source is polluted by
-   other clients (see open issues).
+8. **RFC-0003 section 8 progress sources**: progress is a session event, a workspace change, or (lead,
+   2026-11-28) a rise of `engine_prompt_tokens`, `engine_generation_tokens`, `relay_bytes` or `engine_kv_rise_ppm`,
+   or `engine_requests_running >= 1` in `TelemetryRun.Progress` (sampled each second; the first sample is the
+   baseline). This vLLM build moves no token counter during a long prefill. When the telemetry gives no values
+   (no-op), the runner falls back to the run relay's `/metrics`. Engine-wide sources count other clients' load
+   too (see open issues).
 9. **RFC-0004 section 9 vs RFC-0001 on `task_version`**: follows RFC-0004 (decision 2): JCS of `{prompt_sha256,
    starter_tree_sha256, environment}`; the hidden set hash is recorded, not hashed in.
 10. **RFC-0005 "only two directories writable"**: inside the jail `/work` and the run's home (`/home/bench`: profile
@@ -241,5 +257,10 @@ readback, switches, argv flags, progress bookkeeping).
     reasons. The hosts block is part of `time_key`.
 16. **RFC-0003 section 7, background jobs**: `omp --profile bench ps --all --json` in a sibling jail; its JSON shape
     with a running job was never seen (as for the Python worker).
-17. **Lead's GPU rule (seat-235ed3 idle)**: herdr shows an omp whose turn ended as `done`, not `idle`; the runner treats
-    `done` as idle and refuses `working` and `blocked`.
+17. **Lead's GPU rule (seat-235ed3 idle)**: herdr shows an omp whose turn ended as `done`, not `idle`; the guard treats
+    `done` as idle and waits only while a guard is `working` (the lead's rule allows `blocked`).
+18. **RFC-0003/RFC-0006 relay**: the RFCs describe one relay (127.0.0.1:18000). As built, each run has its own
+    lmark-relay, so `serving.relay.route` names the run's port and binary hash, and the jailed `models.yml` differs
+    from the template in `baseUrl`. `profile_sha256` hashes `models.yml` with that URL replaced by
+    `http://127.0.0.1:<run relay>/v1`, so `system_key` does not change with the port; `artifacts/profile/` keeps
+    the real file.

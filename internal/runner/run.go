@@ -304,7 +304,9 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		guards = st.Guards
 	}
 	if !sys.IsNull() {
+		undo := abortOnSignal(dir, st.Relay, "run-aborted", "lmark run interrupted while waiting for the guards (before t0)")
 		waits, err := WaitGuards(guards, r.Log)
+		undo()
 		st.GuardWaits = append(st.GuardWaits, waits...)
 		if err != nil {
 			return err
@@ -619,6 +621,11 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 
 	files := session.Find(sessHost)
 	summ := session.Summarize(files, time.Time{}, time.Time{})
+	if observed == endstate.Done && summ.StopReason == "error" {
+		// herdr shows the turn as ended, but omp ended it on a failed model request (RFC-0003 section 7 "error")
+		observed = endstate.Error
+		r.Log.Printf("the turn ended on an error: the last assistant message has stopReason error")
+	}
 	var tEnd time.Time
 	switch observed {
 	case endstate.Done, endstate.Blocked, endstate.Error:

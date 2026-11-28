@@ -14,8 +14,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -59,11 +61,16 @@ func run(timeout time.Duration, env []string, args ...string) ([]byte, []byte, e
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, Bin, args...)
+	// the hc client (a wait on a guard or on the agent) ends with lmark, however lmark ends; the runner locks the
+	// calling goroutine to its thread, since the kernel sends the signal when the forking thread exits
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	if env != nil {
 		cmd.Env = env
 	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	err := cmd.Run()
 	return out.Bytes(), errb.Bytes(), err
 }

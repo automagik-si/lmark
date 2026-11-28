@@ -3,7 +3,9 @@ package runner
 import (
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"automagik.si/lmark/internal/endstate"
@@ -100,5 +102,32 @@ func (r *Runner) noteGuards(st *State, guards []string) {
 				r.Log.Printf("guard %s is working during the run: the run is not exclusive", t)
 			}
 		}
+	}
+}
+
+// abortOnSignal ends the process on SIGINT, SIGTERM or SIGHUP before the run's wait loop (prepare, the guard waits):
+// it stops the run relay and marks the run's state on disk with the phase and reason. The returned func undoes it.
+func abortOnSignal(dir string, rr *RunRelay, phase, reason string) func() {
+	c := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(c, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		select {
+		case sig := <-c:
+			rr.Stop()
+			if st, err := LoadState(dir); err == nil {
+				st.Phase = phase
+				st.Errors = append(st.Errors, fmt.Sprintf("%s (%v); run relay stopped (%s)", reason, sig, rr.StopHow))
+				st.Relay = rr
+				_ = st.Save(dir)
+			}
+			fmt.Fprintf(os.Stderr, "%s: %v\n", reason, sig)
+			os.Exit(130)
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(c)
+		close(done)
 	}
 }

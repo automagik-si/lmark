@@ -243,6 +243,8 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 	st.Relay = rr
 	UseRelay(rr)
 	_ = st.Save(dir)
+	undo := abortOnSignal(dir, rr, "prepare-failed", "lmark prepare interrupted")
+	defer undo()
 	r.Log.Printf("run relay: lmark-relay pid %d on 127.0.0.1:%d, log %s", rr.PID, rr.Port, RelayLogPath)
 	st.Guards = o.Guards
 	if !sys.IsNull() {
