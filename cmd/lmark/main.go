@@ -3,17 +3,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/nullagent"
+	"automagik.si/lmark/internal/preview"
 	"automagik.si/lmark/internal/runner"
 	"automagik.si/lmark/internal/sandbox"
 	"automagik.si/lmark/internal/schema"
@@ -36,6 +40,8 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark prepare --task T --system S [--stall-window S] [--new-session] [--rerun-of ID] [--label k=v]...
   lmark run <run-id> [--delivery initial-message|hc-send-notes-off]
   lmark record <run-id> [--redo]
+  lmark preview [--addr IP] <run-id>                    start a private owner preview
+  lmark preview --stop <run-id>                         stop its preview
   lmark validate <run-id|run-dir>
   lmark sandbox-check <run-id>                           rerun the in-jail check of a prepared run
   lmark task-manifest --task T [--hidden DIR]            write tasks/T/task.json and environment.lock.json
@@ -239,6 +245,45 @@ func main() {
 		report(res)
 		if !res.OK() {
 			os.Exit(1)
+		}
+
+	case "preview":
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		addr := fs.String("addr", "", "private IP (default: Tailscale IPv4 or 127.0.0.1)")
+		stop := fs.Bool("stop", false, "stop the preview")
+		pos := parse(fs, args)
+		if len(pos) != 1 || (*stop && *addr != "") {
+			die(fmt.Errorf("usage: lmark preview [--addr IP | --stop] <run-id>"))
+		}
+		if *stop {
+			if err := preview.Stop(pos[0]); err != nil {
+				die(err)
+			}
+		} else if err := preview.Start(pos[0], *addr); err != nil {
+			die(err)
+		}
+
+	case "preview-worker": // hidden: the Herdr-owned preview service
+		if len(args) != 5 {
+			die(fmt.Errorf("invalid preview worker arguments"))
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer cancel()
+		if err := preview.Worker(ctx, args[0], args[1], args[2], args[3], args[4]); err != nil {
+			die(err)
+		}
+
+	case "preview-serve": // hidden: starts the app and the loopback bridge inside bubblewrap
+		if len(args) != 3 {
+			die(fmt.Errorf("invalid jailed preview arguments"))
+		}
+		port, portErr := strconv.Atoi(args[0])
+		setPort, boolErr := strconv.ParseBool(args[1])
+		if portErr != nil || port < 1 || port > 65535 || boolErr != nil {
+			die(fmt.Errorf("invalid jailed preview port"))
+		}
+		if err := preview.ServeJailed(port, setPort, args[2]); err != nil {
+			die(err)
 		}
 
 	case "prepare":

@@ -393,6 +393,36 @@ func Build() M {
 	missing := arr(obj(M{"field": str(), "reason": str()}, false, ""), false,
 		"null-rule entries: dotted path of a null (list items as [n]) and why it was not measured")
 
+	boolean := M{"type": "boolean"}
+	stage := obj(M{"exit": n("integer", "minimum", 0), "s": n("number", "minimum", 0)}, false, "")
+	preview := obj(M{
+		"run": str(),
+		"lmark_json": obj(M{
+			"present": boolean, "valid": boolean, "missing_keys": arr(str(), false, ""),
+		}, false, ""),
+		"install": stage,
+		"build":   stage,
+		"serve": obj(M{
+			"started": boolean, "entry_status": n("integer", "minimum", 100, "maximum", 999),
+			"s": n("number", "minimum", 0),
+		}, false, ""),
+		"site_url":         n("string", "format", "uri"),
+		"session_url":      n("string", "format", "uri"),
+		"session_reason":   str(),
+		"first_owner_open": ts(),
+		"logs":             arr(str(), false, ""),
+		"terminal":         str(),
+		"error":            str(),
+	}, true, "Owner preview result (RFC-0007).")
+	gate := obj(M{
+		"version": M{"const": "preview-check/1"},
+		"passed":  boolean,
+		"checks": obj(M{
+			"lmark_json.valid": boolean, "install.exit": boolean, "build.exit": boolean,
+			"serve.started": boolean, "serve.entry_status": boolean,
+		}, false, ""),
+	}, true, "First-light preview verdict (RFC-0007).")
+
 	root := obj(M{
 		"versions":        versions,
 		"run":             run,
@@ -405,8 +435,8 @@ func Build() M {
 		"usage":           usage,
 		"served_by":       servedBy,
 		"telemetry":       telemetry,
-		"preview":         M{"type": "null", "description": "owner preview result (RFC-0007); defined by an additive change"},
-		"gate":            M{"type": "null", "description": "null until RFC-0008"},
+		"preview":         preview,
+		"gate":            gate,
 		"manifest_sha256": M{"type": "string", "pattern": shaPattern},
 		"missing":         missing,
 	}, false, "")

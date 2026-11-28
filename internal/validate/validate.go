@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"automagik.si/lmark/internal/keys"
 	"automagik.si/lmark/schemas"
@@ -324,8 +325,30 @@ func Manifest(dir string, record map[string]any) Check {
 	return Check{N: 2, Name: "manifest", OK: len(probs) == 0, Problems: probs}
 }
 
+// LockDir locks a run directory while the manifest and measurements pair is being read or published.
+func LockDir(dir string, exclusive bool) (*os.File, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	mode := syscall.LOCK_SH
+	if exclusive {
+		mode = syscall.LOCK_EX
+	}
+	if err := syscall.Flock(int(f.Fd()), mode); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
 // Dir runs all six checks on a run directory.
 func Dir(dir string) Result {
+	lock, err := LockDir(dir, false)
+	if err != nil {
+		return Result{{N: 1, Name: "schema", Problems: []string{"run directory unavailable: " + err.Error()}}}
+	}
+	defer lock.Close()
 	data, err := os.ReadFile(filepath.Join(dir, "measurements.json"))
 	if err != nil {
 		return Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json unreadable: " + err.Error()}}}

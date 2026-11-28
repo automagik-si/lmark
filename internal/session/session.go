@@ -119,7 +119,7 @@ func hasHeader(path string) (Event, bool) {
 func Find(dir string) Files {
 	var out Files
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || !d.Type().IsRegular() {
 			return nil
 		}
 		name := d.Name()

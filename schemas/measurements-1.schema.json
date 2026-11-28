@@ -596,8 +596,53 @@
    "type": "object"
   },
   "gate": {
-   "description": "null until RFC-0008",
-   "type": "null"
+   "additionalProperties": false,
+   "description": "First-light preview verdict (RFC-0007).",
+   "properties": {
+    "checks": {
+     "additionalProperties": false,
+     "properties": {
+      "build.exit": {
+       "type": "boolean"
+      },
+      "install.exit": {
+       "type": "boolean"
+      },
+      "lmark_json.valid": {
+       "type": "boolean"
+      },
+      "serve.entry_status": {
+       "type": "boolean"
+      },
+      "serve.started": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "build.exit",
+      "install.exit",
+      "lmark_json.valid",
+      "serve.entry_status",
+      "serve.started"
+     ],
+     "type": "object"
+    },
+    "passed": {
+     "type": "boolean"
+    },
+    "version": {
+     "const": "preview-check/1"
+    }
+   },
+   "required": [
+    "checks",
+    "passed",
+    "version"
+   ],
+   "type": [
+    "object",
+    "null"
+   ]
   },
   "harness": {
    "additionalProperties": false,
@@ -1304,8 +1349,167 @@
    "type": "array"
   },
   "preview": {
-   "description": "owner preview result (RFC-0007); defined by an additive change",
-   "type": "null"
+   "additionalProperties": false,
+   "description": "Owner preview result (RFC-0007).",
+   "properties": {
+    "build": {
+     "additionalProperties": false,
+     "properties": {
+      "exit": {
+       "minimum": 0,
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "s": {
+       "minimum": 0,
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "exit",
+      "s"
+     ],
+     "type": "object"
+    },
+    "error": {
+     "type": "string"
+    },
+    "first_owner_open": {
+     "format": "date-time",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "install": {
+     "additionalProperties": false,
+     "properties": {
+      "exit": {
+       "minimum": 0,
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "s": {
+       "minimum": 0,
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     },
+     "required": [
+      "exit",
+      "s"
+     ],
+     "type": "object"
+    },
+    "lmark_json": {
+     "additionalProperties": false,
+     "properties": {
+      "missing_keys": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "present": {
+       "type": "boolean"
+      },
+      "valid": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "missing_keys",
+      "present",
+      "valid"
+     ],
+     "type": "object"
+    },
+    "logs": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "run": {
+     "type": "string"
+    },
+    "serve": {
+     "additionalProperties": false,
+     "properties": {
+      "entry_status": {
+       "maximum": 999,
+       "minimum": 100,
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "s": {
+       "minimum": 0,
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "started": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "entry_status",
+      "s",
+      "started"
+     ],
+     "type": "object"
+    },
+    "session_reason": {
+     "type": "string"
+    },
+    "session_url": {
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "site_url": {
+     "format": "uri",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "terminal": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "build",
+    "error",
+    "first_owner_open",
+    "install",
+    "lmark_json",
+    "logs",
+    "run",
+    "serve",
+    "session_reason",
+    "session_url",
+    "site_url",
+    "terminal"
+   ],
+   "type": [
+    "object",
+    "null"
+   ]
   },
   "prompt": {
    "additionalProperties": false,
