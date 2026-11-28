@@ -95,9 +95,10 @@ func DefaultToolchain() Toolchain {
 
 // Jail is one run's jail on the host: root/{work,home,etc}.
 type Jail struct {
-	Root       string
-	Toolchain  Toolchain
-	NewSession bool
+	Root           string
+	Toolchain      Toolchain
+	NewSession     bool
+	PrivateNetwork bool
 }
 
 // Work is the host directory mounted at /work.
@@ -255,7 +256,12 @@ func (j Jail) Mounts() []Mount {
 // Argv is the bwrap argv that runs program inside the jail.
 func (j Jail) Argv(program []string) []string {
 	a := []string{"bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
-		"--share-net", "--hostname", Hostname, "--clearenv"}
+		"--hostname", Hostname, "--clearenv"}
+	if j.PrivateNetwork {
+		a = append(a, "--unshare-net")
+	} else {
+		a = append(a, "--share-net")
+	}
 	if j.NewSession {
 		a = append(a, "--new-session")
 	}
@@ -319,7 +325,7 @@ func (j Jail) Describe() map[string]any {
 	}
 	return map[string]any{
 		"namespaces": map[string]any{"user": true, "pid": true, "ipc": true, "uts": true, "cgroup": true,
-			"net": false, "mount": true},
+			"net": j.PrivateNetwork, "mount": true},
 		"new_session":     j.NewSession,
 		"die_with_parent": true,
 		"clearenv":        true,

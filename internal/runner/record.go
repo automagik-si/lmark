@@ -176,12 +176,12 @@ func writeManifest(dir, runID string) error {
 		rel, _ := filepath.Rel(dir, p)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if rel == "superseded" {
+			if rel == "superseded" || rel == "artifacts/preview" {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if rel == "measurements.json" || rel == "manifest.json" || strings.HasSuffix(rel, ".tmp") || !d.Type().IsRegular() {
+		if rel == "measurements.json" || rel == "manifest.json" || rel == "preview.json" || strings.HasSuffix(rel, ".tmp") || !d.Type().IsRegular() {
 			return nil
 		}
 		h, n, err := taskmanifest.SHA256File(p)
@@ -906,8 +906,8 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 	record := map[string]any{"versions": versions, "run": run, "harness": harness, "serving": servingBlock,
 		"hosts": hosts, "environment": environment, "prompt": prompt, "times": times, "usage": usage,
 		"served_by": servedBy, "telemetry": tblock, "preview": nil, "gate": nil, "manifest_sha256": ""}
-	miss.Add("preview", "the preview of RFC-0007 is not part of lmark 0.1")
-	miss.Add("gate", "the gate is not part of lmark 0.1")
+	miss.Add("preview", "no owner preview has run")
+	miss.Add("gate", "no owner preview gate has run")
 
 	// every remaining null gets the generic reason, so the null rule holds and the gap is visible
 	norm, err := jcs.Normalize(record)
