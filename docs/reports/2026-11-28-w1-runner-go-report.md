@@ -161,7 +161,33 @@ readback, switches, argv flags, progress bookkeeping).
 
 ## Open issues
 
-OPEN_PLACEHOLDER
+1. **Telemetry not wired.** Every record's telemetry block is null with `telemetry not wired` (19 entries). The
+   lead wires W2's implementation with one line in `cmd/lmark/main.go` (`var tel runner.Telemetry = ...`).
+   `Baseline` runs at the start of prepare in parallel with the sandbox check and is awaited before the warm-up;
+   `Start` right before delivery; `Stop` right after `t_end` is seen; `InfraEvidence(runDir, tEnd, 120 s)` before
+   classification; `Summarize(runDir, t0, tEnd, sessionPaths)` at record. Missing entries from W2 are merged into
+   the record's `missing` as given. Null-agent runs call none of them (telemetry block null, reason "null agent").
+2. **Shared engine.** The owner uses the same engine (seat-235ed3, seat-0e3257), and once the engine served 4 requests while
+   seat-235ed3 showed `done` (client not identified). The runner now refuses a model run when another lmark terminal is
+   live, a foreign omp terminal on this host is `working` or `blocked`, or the engine has running or waiting
+   requests (`LMARK_WATCH_TERMINALS` adds terminals by address). During a run it records foreign omp activity
+   (`working`, turn counter moved) and the engine's peak `num_requests_running`; the label `foreign_load` says
+   `none seen` or `seen`. The watchdog's engine-counter fallback cannot tell another client's load from the
+   agent's: foreign load delays a stall verdict (never causes a false one). One SIGSTOP attempt
+   (`00-smoke/.../2`) was aborted for this reason and is left unrecorded with phase `run-aborted`.
+3. **Registry.** `systems.json` keeps one `system_key` per system id. Development runs changed the key twice
+   (a profile-artifact bug, then the template commit in `profile_template`); the dev registries were moved aside
+   (`systems.json.aside-dev-*`) and the store's current registry starts from the final runs. The older records
+   (`00-smoke/.../1`, `/3`, `01-viewer/null/1`, `/2`) stay valid but carry superseded system keys.
+4. **Jail directories** (`~/.local/share/lmark/jails/<uid>`, ~20 MB for 01-viewer) stay after record; nothing
+   deletes them (rule: no rm). A cleanup policy (move aside, or delete once the record validates) is the lead's call.
+5. **Session file flush.** omp creates the session file at once but the first user message becomes readable ~1-3 s
+   after `t0` (its timestamp); t0 itself is read from the message timestamp, so this only delays the runner.
+6. **Path B** is implemented but unexercised (needs `notes = false` in the owner's global herdr config).
+7. **Relay-drop infra test** left for integration (see evidence 6).
+8. **Interrupting the runner**: SIGINT/SIGTERM/SIGHUP during the wait loop end the run as `infra-fail` ("runner
+   interrupted") and clean up the terminal; a signal during prepare or delivery kills the process and leaves the
+   terminal for `hc kill`.
 
 ## RFC disagreements (reality followed; for the lead to amend)
 
