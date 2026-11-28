@@ -1,6 +1,6 @@
 # RFC-0009: Serving tuning protocol
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.2 "Fast and stable"
 - **Prerequisites:** RFC-0006, RFC-0008
 - **Decision:** 4 (real end-to-end runs in the first speed loop)
@@ -98,3 +98,11 @@ How many attempts does measured task-1 variance warrant? What happens to prefill
 
 - Single-run noise, real-run confirmation, knob candidates and the stricter repeat proposals. [Council, synthesis (k), conflicts 3 and 5 and lenses](../docs/council/2026-11-28-v0-council.md)
 - Experiment inputs and eligibility. [RFC-0003 §§6–7 and 11](0003-clean-room-run-protocol.md) · [RFC-0006](0006-process-and-serving-telemetry.md) · [RFC-0008](0008-app-gate-v1.md) · [Decision 4](README.md#decisions-2026-11-28)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **Section 3, output-token guard.** The guard is `o_C >= o_B - max(u_B, u_C)`, where `u` is the unscaled MAD of
+  output tokens over G, computed like `s`. A literal `o_C >= o_B` rejects about half of the genuine gains of an
+  output-identical knob by chance, given the token spread already measured (6.7x on small tasks, synthesis item k).
+  The guard exists to catch "faster because it wrote less", which a drop larger than the token spread still shows.
+  The gate pass-rate guard stays strict.

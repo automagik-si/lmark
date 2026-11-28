@@ -1,6 +1,6 @@
 # RFC-0008: App gate v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.2 "Fast and stable"
 - **Prerequisites:** RFC-0004, RFC-0005
 - **Decisions:** 2 (sandbox), 4 (real runs), 8 (public aliases). RFC-0007 open question 1 is answered **no**.
@@ -91,3 +91,14 @@ Will the 1% pixel rule admit the sparsest known-good mobile view and reject a bl
 
 - Gate placement, eligibility and disagreements. [Council synthesis, conflict resolution 4 and lenses](../docs/council/2026-11-28-v0-council.md) · [Prior art §§1c, 5 row 2, 6 pitfall 1](../docs/research/2026-11-28-prior-art.md)
 - Run record, sandbox modes and the existing shared-network finding. [RFC-0002](0002-run-record-v1.md) · [RFC-0005](0005-run-sandbox.md) · [W1 runner report](../docs/reports/2026-11-28-w1-runner-go-report.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **Section 3, data check v1 reads the entry page only.** At each width, after the 60 s observation, the rendered
+  text of the entry page (DOM text and accessible names) must contain at least one system label that exists only in
+  the fixture set that build loaded, and no label that exists only in the other set. The gate does not follow the
+  viewer's own links to a run page: a pass/fail gate must not depend on each contestant's navigation design. Run-page
+  values, routes and calculations are RFC-0013 probes. The rule that a hidden set without a distinguishing label is
+  an invalid verifier fixture stands.
+- **Timing.** The gate runs after RFC-0003's `t_end` and before the record is sealed; its time never enters
+  `times.wall_s`. RFC-0007's `preview` runs on the sealed record and is separate.

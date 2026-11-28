@@ -1,6 +1,6 @@
 # RFC-0010: Stability bar
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.2 "Fast and stable"
 - **Prerequisites:** RFC-0006. Ship evidence also uses the RFC-0008 app gate.
 - **Decisions:** 2 (sandbox), 4 (real runs), 8 (public aliases)
@@ -89,3 +89,16 @@ Can a real tool-using session sustain the required context and time on the patch
 
 - Stability, repeats, hardware headroom and host drift. [Council, 0.2 synthesis and lenses](../docs/council/2026-11-28-v0-council.md) · [STATE, First objective](../STATE.md#first-objective-the-owners)
 - Failure attribution, telemetry and the real-run gate. [RFC-0003](0003-clean-room-run-protocol.md) · [RFC-0006](0006-process-and-serving-telemetry.md) · [RFC-0008](0008-app-gate-v1.md) · [RFC-0009](0009-serving-tuning-protocol.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **Section 4, soak floors.** A qualifying request has at least **75%** of the configured model length in prompt
+  tokens (196,608 at 262,144). The window is **two hours** from the first qualifying request; qualifying in-flight
+  requests must cover at least **50%** of it (3,600 s); and at least one request must reach **90%** (235,930). Every
+  other section 4 rule stands. Reason: real tool time and harness compaction sit between requests, so the drafted
+  90%-context and 90%-coverage floors are not known to be reachable by any real omp session, and a soak no real
+  workload can meet would block the stability claim forever. The council's concern (a multi-hour run near full KV)
+  is still exercised. Log the context profile of the first soak attempts; a stricter floor is a later clarification
+  backed by those logs.
+- **Spread limits.** CV <= 0.10 and max/min <= 1.25 stand as proposed. RFC-0010 ships on a complete series log,
+  pass or fail; a failed series means the stability claim is not made, not that the RFC is unshipped.
