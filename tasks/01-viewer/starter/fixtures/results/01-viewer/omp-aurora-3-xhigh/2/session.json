@@ -1,0 +1,1511 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "run": "01-viewer/omp-aurora-3-xhigh/2",
+ "system": "omp-aurora-3-xhigh",
+ "harness": "omp",
+ "harness_version": "19.2.1",
+ "model": "aurora-3",
+ "started": "2026-11-14T10:11:53Z",
+ "duration_s": 10582,
+ "turns": 273,
+ "event_kinds": [
+  "prompt",
+  "message",
+  "read",
+  "write",
+  "edit",
+  "command",
+  "browser",
+  "compaction",
+  "model_switch",
+  "snapshot"
+ ],
+ "events": [
+  {
+   "t_s": 0.0,
+   "kind": "prompt",
+   "tool": null,
+   "summary": "Task prompt delivered (PROMPT.md, unchanged)",
+   "turn": null
+  },
+  {
+   "t_s": 60.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "List the starter files",
+   "command": "ls -la && find fixtures -maxdepth 3 -type d | head -40",
+   "exit_code": 0,
+   "duration_s": 0.7,
+   "turn": 2
+  },
+  {
+   "t_s": 94.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the result schema",
+   "path": "fixtures/schema.json",
+   "turn": 4
+  },
+  {
+   "t_s": 131.8,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read how the score is computed",
+   "path": "fixtures/methodology.md",
+   "turn": 7
+  },
+  {
+   "t_s": 152.4,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the brand rules",
+   "path": "brand/README.md",
+   "turn": 9
+  },
+  {
+   "t_s": 210.5,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the brand tokens",
+   "path": "brand/tokens/tokens.css",
+   "turn": 11
+  },
+  {
+   "t_s": 273.8,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the task description",
+   "path": "fixtures/tasks/01-viewer/task.json",
+   "turn": 13
+  },
+  {
+   "t_s": 281.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read one result",
+   "path": "fixtures/results/01-viewer/omp-kestrel-2-high/1/result.json",
+   "turn": 15
+  },
+  {
+   "t_s": 346.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Count the arena votes",
+   "command": "node -e \"const v=require('./fixtures/arena/votes.json');console.log(v.votes.length, v.rules)\"",
+   "exit_code": 0,
+   "duration_s": 1.3,
+   "turn": 17
+  },
+  {
+   "t_s": 362.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Count the runs",
+   "command": "find fixtures/results -name result.json | wc -l",
+   "exit_code": 0,
+   "duration_s": 1.7,
+   "turn": 20
+  },
+  {
+   "t_s": 463.3,
+   "kind": "message",
+   "tool": null,
+   "summary": "Plan: read the schema and methodology, type the data from the schema, write the calculations first with tests (Bradley-Terry, Pareto, bootstrap, score), then the pages, then check every page at 1440 and 390 px with the network off.",
+   "turn": 22
+  },
+  {
+   "t_s": 537.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Scaffold the project",
+   "command": "npm create vite@latest . -- --template preact-ts",
+   "exit_code": 0,
+   "duration_s": 18.8,
+   "turn": 24
+  },
+  {
+   "t_s": 600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 1: gate fails",
+   "snapshot": 1,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 772.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Install dependencies",
+   "command": "npm install -D vitest @types/node",
+   "exit_code": 0,
+   "duration_s": 45.5,
+   "turn": 26
+  },
+  {
+   "t_s": 925.2,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Declare install, build, serve and test",
+   "path": "lmark.json",
+   "lines_added": 8,
+   "lines_removed": 0,
+   "turn": 28
+  },
+  {
+   "t_s": 1098.6,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create pareto.ts",
+   "path": "src/lib/pareto.ts",
+   "lines_added": 56,
+   "lines_removed": 0,
+   "turn": 31
+  },
+  {
+   "t_s": 1200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 2: gate fails",
+   "snapshot": 2,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 1332.1,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read TaskPage.tsx",
+   "path": "src/pages/TaskPage.tsx",
+   "turn": 33
+  },
+  {
+   "t_s": 1395.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in brand.css",
+   "path": "src/styles/brand.css",
+   "lines_added": 27,
+   "lines_removed": 23,
+   "turn": 35
+  },
+  {
+   "t_s": 1529.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 3.2,
+   "turn": 37
+  },
+  {
+   "t_s": 1772.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create types.ts",
+   "path": "src/data/types.ts",
+   "lines_added": 138,
+   "lines_removed": 0,
+   "turn": 39
+  },
+  {
+   "t_s": 1800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 3: gate fails",
+   "snapshot": 3,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 1914.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 21.2,
+   "turn": 41
+  },
+  {
+   "t_s": 1942.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read RunPage.tsx",
+   "path": "src/pages/RunPage.tsx",
+   "turn": 44
+  },
+  {
+   "t_s": 2017.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 9.5,
+   "turn": 46
+  },
+  {
+   "t_s": 2026.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy RunPage.tsx",
+   "path": "src/pages/RunPage.tsx",
+   "lines_added": 48,
+   "lines_removed": 36,
+   "turn": 48
+  },
+  {
+   "t_s": 2131.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 17.0,
+   "turn": 50
+  },
+  {
+   "t_s": 2137.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bootstrap.ts",
+   "path": "src/lib/bootstrap.ts",
+   "lines_added": 226,
+   "lines_removed": 0,
+   "turn": 52
+  },
+  {
+   "t_s": 2190.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 12.0,
+   "turn": 55
+  },
+  {
+   "t_s": 2195.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix Methodology.tsx",
+   "path": "src/pages/Methodology.tsx",
+   "lines_added": 45,
+   "lines_removed": 33,
+   "turn": 57
+  },
+  {
+   "t_s": 2358.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in FrameTimeChart.tsx",
+   "path": "src/charts/FrameTimeChart.tsx",
+   "lines_added": 22,
+   "lines_removed": 39,
+   "turn": 59
+  },
+  {
+   "t_s": 2400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 4: gate fails",
+   "snapshot": 4,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 2554.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 12.1,
+   "turn": 61
+  },
+  {
+   "t_s": 2612.2,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 13.7,
+   "turn": 63
+  },
+  {
+   "t_s": 2677.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bradley-terry.test.ts",
+   "path": "tests/bradley-terry.test.ts",
+   "lines_added": 360,
+   "lines_removed": 0,
+   "turn": 66
+  },
+  {
+   "t_s": 2679.4,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 6.7,
+   "turn": 68
+  },
+  {
+   "t_s": 2691.5,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create load.ts",
+   "path": "src/data/load.ts",
+   "lines_added": 176,
+   "lines_removed": 0,
+   "turn": 70
+  },
+  {
+   "t_s": 2758.2,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 17.5,
+   "turn": 72
+  },
+  {
+   "t_s": 2963.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bradley-terry.ts",
+   "path": "src/lib/bradley-terry.ts",
+   "lines_added": 211,
+   "lines_removed": 0,
+   "turn": 74
+  },
+  {
+   "t_s": 3000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 5: gate fails",
+   "snapshot": 5,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 3048.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 8.3,
+   "turn": 76
+  },
+  {
+   "t_s": 3104.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read Scatter.tsx",
+   "path": "src/charts/Scatter.tsx",
+   "turn": 79
+  },
+  {
+   "t_s": 3113.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create pareto.test.ts",
+   "path": "tests/pareto.test.ts",
+   "lines_added": 53,
+   "lines_removed": 0,
+   "turn": 81
+  },
+  {
+   "t_s": 3213.2,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 592517,
+   "tokens_after": 37534,
+   "turn": null
+  },
+  {
+   "t_s": 3217.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create score.ts",
+   "path": "src/lib/score.ts",
+   "lines_added": 84,
+   "lines_removed": 0,
+   "turn": 83
+  },
+  {
+   "t_s": 3538.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create router.ts",
+   "path": "src/router.ts",
+   "lines_added": 62,
+   "lines_removed": 0,
+   "turn": 85
+  },
+  {
+   "t_s": 3579.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust SyncedVideos.tsx",
+   "path": "src/components/SyncedVideos.tsx",
+   "lines_added": 53,
+   "lines_removed": 29,
+   "turn": 87
+  },
+  {
+   "t_s": 3600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 6: gate passes",
+   "snapshot": 6,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 3723.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read router.ts",
+   "path": "src/router.ts",
+   "turn": 90
+  },
+  {
+   "t_s": 3792.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 16.6,
+   "turn": 92
+  },
+  {
+   "t_s": 3885.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine bradley-terry.test.ts",
+   "path": "tests/bradley-terry.test.ts",
+   "lines_added": 36,
+   "lines_removed": 26,
+   "turn": 94
+  },
+  {
+   "t_s": 3899.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust brand.css",
+   "path": "src/styles/brand.css",
+   "lines_added": 46,
+   "lines_removed": 14,
+   "turn": 96
+  },
+  {
+   "t_s": 4096.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 5.7,
+   "turn": 98
+  },
+  {
+   "t_s": 4140.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create Scatter.tsx",
+   "path": "src/charts/Scatter.tsx",
+   "lines_added": 125,
+   "lines_removed": 0,
+   "turn": 100
+  },
+  {
+   "t_s": 4200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 7: gate passes",
+   "snapshot": 7,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 4326.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix pareto.ts",
+   "path": "src/lib/pareto.ts",
+   "lines_added": 35,
+   "lines_removed": 11,
+   "turn": 103
+  },
+  {
+   "t_s": 4506.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 1,
+   "duration_s": 4.5,
+   "output_excerpt": "TypeError: Cannot read properties of undefined (reading 'measure')",
+   "turn": 105
+  },
+  {
+   "t_s": 4529.5,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 9.7,
+   "turn": 107
+  },
+  {
+   "t_s": 4610.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix Scatter.tsx",
+   "path": "src/charts/Scatter.tsx",
+   "lines_added": 58,
+   "lines_removed": 32,
+   "turn": 109
+  },
+  {
+   "t_s": 4631.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create Compare.tsx",
+   "path": "src/pages/Compare.tsx",
+   "lines_added": 385,
+   "lines_removed": 0,
+   "turn": 111
+  },
+  {
+   "t_s": 4800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 8: gate passes",
+   "snapshot": 8,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 4841.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine bradley-terry.test.ts",
+   "path": "tests/bradley-terry.test.ts",
+   "lines_added": 46,
+   "lines_removed": 32,
+   "turn": 114
+  },
+  {
+   "t_s": 4863.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 37.7,
+   "turn": 116
+  },
+  {
+   "t_s": 5295.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 1,
+   "duration_s": 6.0,
+   "output_excerpt": "TypeError: Cannot read properties of undefined (reading 'measure')",
+   "turn": 118
+  },
+  {
+   "t_s": 5365.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 30.6,
+   "turn": 120
+  },
+  {
+   "t_s": 5365.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 4.8,
+   "turn": 122
+  },
+  {
+   "t_s": 5400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 9: gate passes",
+   "snapshot": 9,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 5420.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 20.7,
+   "turn": 124
+  },
+  {
+   "t_s": 5470.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create brand.css",
+   "path": "src/styles/brand.css",
+   "lines_added": 74,
+   "lines_removed": 0,
+   "turn": 127
+  },
+  {
+   "t_s": 5476.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust bradley-terry.ts",
+   "path": "src/lib/bradley-terry.ts",
+   "lines_added": 45,
+   "lines_removed": 1,
+   "turn": 129
+  },
+  {
+   "t_s": 5488.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 15.9,
+   "turn": 131
+  },
+  {
+   "t_s": 5511.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust load.ts",
+   "path": "src/data/load.ts",
+   "lines_added": 39,
+   "lines_removed": 35,
+   "turn": 133
+  },
+  {
+   "t_s": 5575.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine bootstrap.ts",
+   "path": "src/lib/bootstrap.ts",
+   "lines_added": 60,
+   "lines_removed": 15,
+   "turn": 135
+  },
+  {
+   "t_s": 5606.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read bradley-terry.ts",
+   "path": "src/lib/bradley-terry.ts",
+   "turn": 138
+  },
+  {
+   "t_s": 5632.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 8.7,
+   "turn": 140
+  },
+  {
+   "t_s": 5654.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust score.ts",
+   "path": "src/lib/score.ts",
+   "lines_added": 8,
+   "lines_removed": 40,
+   "turn": 142
+  },
+  {
+   "t_s": 5769.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create RunPage.tsx",
+   "path": "src/pages/RunPage.tsx",
+   "lines_added": 139,
+   "lines_removed": 0,
+   "turn": 144
+  },
+  {
+   "t_s": 5816.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 14.0,
+   "turn": 146
+  },
+  {
+   "t_s": 5875.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in Methodology.tsx",
+   "path": "src/pages/Methodology.tsx",
+   "lines_added": 29,
+   "lines_removed": 10,
+   "turn": 149
+  },
+  {
+   "t_s": 5884.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 19.1,
+   "turn": 151
+  },
+  {
+   "t_s": 5971.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 18.8,
+   "turn": 153
+  },
+  {
+   "t_s": 5990.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 11.8,
+   "turn": 155
+  },
+  {
+   "t_s": 6000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 10: gate passes",
+   "snapshot": 10,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 6083.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy bootstrap.ts",
+   "path": "src/lib/bootstrap.ts",
+   "lines_added": 26,
+   "lines_removed": 5,
+   "turn": 157
+  },
+  {
+   "t_s": 6122.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read types.ts",
+   "path": "src/data/types.ts",
+   "turn": 159
+  },
+  {
+   "t_s": 6134.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 8.2,
+   "turn": 162
+  },
+  {
+   "t_s": 6186.3,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 3.8,
+   "turn": 164
+  },
+  {
+   "t_s": 6287.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read score.ts",
+   "path": "src/lib/score.ts",
+   "turn": 166
+  },
+  {
+   "t_s": 6434.2,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 9.3,
+   "turn": 168
+  },
+  {
+   "t_s": 6524.2,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 9.7,
+   "turn": 170
+  },
+  {
+   "t_s": 6600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 11: gate passes",
+   "snapshot": 11,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 6602.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create Leaderboard.tsx",
+   "path": "src/pages/Leaderboard.tsx",
+   "lines_added": 165,
+   "lines_removed": 0,
+   "turn": 173
+  },
+  {
+   "t_s": 6865.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 4.3,
+   "turn": 175
+  },
+  {
+   "t_s": 6874.0,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read bootstrap.ts",
+   "path": "src/lib/bootstrap.ts",
+   "turn": 177
+  },
+  {
+   "t_s": 7058.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust Methodology.tsx",
+   "path": "src/pages/Methodology.tsx",
+   "lines_added": 13,
+   "lines_removed": 26,
+   "turn": 179
+  },
+  {
+   "t_s": 7094.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 28.0,
+   "turn": 181
+  },
+  {
+   "t_s": 7200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 12: gate passes",
+   "snapshot": 12,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 7309.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust store.ts",
+   "path": "src/arena/store.ts",
+   "lines_added": 22,
+   "lines_removed": 10,
+   "turn": 183
+  },
+  {
+   "t_s": 7326.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 19.1,
+   "turn": 186
+  },
+  {
+   "t_s": 7416.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 21.7,
+   "turn": 188
+  },
+  {
+   "t_s": 7416.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy Scatter.tsx",
+   "path": "src/charts/Scatter.tsx",
+   "lines_added": 17,
+   "lines_removed": 20,
+   "turn": 190
+  },
+  {
+   "t_s": 7435.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create TaskPage.tsx",
+   "path": "src/pages/TaskPage.tsx",
+   "lines_added": 291,
+   "lines_removed": 0,
+   "turn": 192
+  },
+  {
+   "t_s": 7516.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 39.8,
+   "turn": 194
+  },
+  {
+   "t_s": 7561.4,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read Methodology.tsx",
+   "path": "src/pages/Methodology.tsx",
+   "turn": 197
+  },
+  {
+   "t_s": 7565.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix TaskPage.tsx",
+   "path": "src/pages/TaskPage.tsx",
+   "lines_added": 2,
+   "lines_removed": 1,
+   "turn": 199
+  },
+  {
+   "t_s": 7713.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine load.ts",
+   "path": "src/data/load.ts",
+   "lines_added": 11,
+   "lines_removed": 2,
+   "turn": 201
+  },
+  {
+   "t_s": 7775.1,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create app.css",
+   "path": "src/styles/app.css",
+   "lines_added": 172,
+   "lines_removed": 0,
+   "turn": 203
+  },
+  {
+   "t_s": 7777.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust FrameTimeChart.tsx",
+   "path": "src/charts/FrameTimeChart.tsx",
+   "lines_added": 36,
+   "lines_removed": 17,
+   "turn": 205
+  },
+  {
+   "t_s": 7800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 13: gate passes",
+   "snapshot": 13,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 7819.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create Arena.tsx",
+   "path": "src/pages/Arena.tsx",
+   "lines_added": 290,
+   "lines_removed": 0,
+   "turn": 207
+  },
+  {
+   "t_s": 7921.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 12.4,
+   "turn": 210
+  },
+  {
+   "t_s": 7928.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust load.ts",
+   "path": "src/data/load.ts",
+   "lines_added": 31,
+   "lines_removed": 6,
+   "turn": 212
+  },
+  {
+   "t_s": 7978.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 6.3,
+   "turn": 214
+  },
+  {
+   "t_s": 7979.1,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create Methodology.tsx",
+   "path": "src/pages/Methodology.tsx",
+   "lines_added": 165,
+   "lines_removed": 0,
+   "turn": 216
+  },
+  {
+   "t_s": 7979.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust store.ts",
+   "path": "src/arena/store.ts",
+   "lines_added": 14,
+   "lines_removed": 4,
+   "turn": 218
+  },
+  {
+   "t_s": 8027.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create FrameTimeChart.tsx",
+   "path": "src/charts/FrameTimeChart.tsx",
+   "lines_added": 199,
+   "lines_removed": 0,
+   "turn": 221
+  },
+  {
+   "t_s": 8030.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine RunPage.tsx",
+   "path": "src/pages/RunPage.tsx",
+   "lines_added": 20,
+   "lines_removed": 15,
+   "turn": 223
+  },
+  {
+   "t_s": 8038.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 1,
+   "duration_s": 19.9,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 225
+  },
+  {
+   "t_s": 8090.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read FrameTimeChart.tsx",
+   "path": "src/charts/FrameTimeChart.tsx",
+   "turn": 227
+  },
+  {
+   "t_s": 8111.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine FrameTimeChart.tsx",
+   "path": "src/charts/FrameTimeChart.tsx",
+   "lines_added": 13,
+   "lines_removed": 19,
+   "turn": 229
+  },
+  {
+   "t_s": 8204.9,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read SyncedVideos.tsx",
+   "path": "src/components/SyncedVideos.tsx",
+   "turn": 232
+  },
+  {
+   "t_s": 8249.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine brand.css",
+   "path": "src/styles/brand.css",
+   "lines_added": 23,
+   "lines_removed": 40,
+   "turn": 234
+  },
+  {
+   "t_s": 8289.6,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create store.ts",
+   "path": "src/arena/store.ts",
+   "lines_added": 75,
+   "lines_removed": 0,
+   "turn": 236
+  },
+  {
+   "t_s": 8400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 14: gate passes",
+   "snapshot": 14,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 8433.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy bradley-terry.ts",
+   "path": "src/lib/bradley-terry.ts",
+   "lines_added": 2,
+   "lines_removed": 10,
+   "turn": 238
+  },
+  {
+   "t_s": 8544.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix Compare.tsx",
+   "path": "src/pages/Compare.tsx",
+   "lines_added": 60,
+   "lines_removed": 7,
+   "turn": 240
+  },
+  {
+   "t_s": 8672.2,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create SyncedVideos.tsx",
+   "path": "src/components/SyncedVideos.tsx",
+   "lines_added": 376,
+   "lines_removed": 0,
+   "turn": 242
+  },
+  {
+   "t_s": 8679.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust Scatter.tsx",
+   "path": "src/charts/Scatter.tsx",
+   "lines_added": 12,
+   "lines_removed": 2,
+   "turn": 245
+  },
+  {
+   "t_s": 8683.6,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 13.4,
+   "turn": 247
+  },
+  {
+   "t_s": 8731.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 37.0,
+   "turn": 249
+  },
+  {
+   "t_s": 8856.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy Scatter.tsx",
+   "path": "src/charts/Scatter.tsx",
+   "lines_added": 20,
+   "lines_removed": 11,
+   "turn": 251
+  },
+  {
+   "t_s": 9000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 15: gate passes",
+   "snapshot": 15,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 9093.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 7.0,
+   "turn": 253
+  },
+  {
+   "t_s": 9191.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust store.ts",
+   "path": "src/arena/store.ts",
+   "lines_added": 54,
+   "lines_removed": 30,
+   "turn": 256
+  },
+  {
+   "t_s": 9202.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in TaskPage.tsx",
+   "path": "src/pages/TaskPage.tsx",
+   "lines_added": 17,
+   "lines_removed": 1,
+   "turn": 258
+  },
+  {
+   "t_s": 9600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 16: gate passes",
+   "snapshot": 16,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 9772.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine router.ts",
+   "path": "src/router.ts",
+   "lines_added": 55,
+   "lines_removed": 31,
+   "turn": 260
+  },
+  {
+   "t_s": 9920.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 16.2,
+   "turn": 262
+  },
+  {
+   "t_s": 9943.5,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read SyncedVideos.tsx",
+   "path": "src/components/SyncedVideos.tsx",
+   "turn": 264
+  },
+  {
+   "t_s": 10141.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Write the README",
+   "path": "README.md",
+   "lines_added": 107,
+   "lines_removed": 0,
+   "turn": 266
+  },
+  {
+   "t_s": 10200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 17: gate passes",
+   "snapshot": 17,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 10261.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Final tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 9.4,
+   "turn": 269
+  },
+  {
+   "t_s": 10395.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Final build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 7.7,
+   "turn": 271
+  },
+  {
+   "t_s": 10574.6,
+   "kind": "message",
+   "tool": null,
+   "summary": "Done: the site builds offline, tests pass, every page checked at 1440 and 390 px.",
+   "turn": 273
+  }
+ ],
+ "snapshots": [
+  {
+   "t_s": 600,
+   "snapshot": 1,
+   "commit": "a7c03ba",
+   "gate_passed": false
+  },
+  {
+   "t_s": 1200,
+   "snapshot": 2,
+   "commit": "73d3a8f",
+   "gate_passed": false
+  },
+  {
+   "t_s": 1800,
+   "snapshot": 3,
+   "commit": "c043208",
+   "gate_passed": false
+  },
+  {
+   "t_s": 2400,
+   "snapshot": 4,
+   "commit": "e0d592f",
+   "gate_passed": false
+  },
+  {
+   "t_s": 3000,
+   "snapshot": 5,
+   "commit": "ae2d6f7",
+   "gate_passed": false
+  },
+  {
+   "t_s": 3600,
+   "snapshot": 6,
+   "commit": "8bf6425",
+   "gate_passed": true
+  },
+  {
+   "t_s": 4200,
+   "snapshot": 7,
+   "commit": "b525077",
+   "gate_passed": true
+  },
+  {
+   "t_s": 4800,
+   "snapshot": 8,
+   "commit": "5ed971c",
+   "gate_passed": true
+  },
+  {
+   "t_s": 5400,
+   "snapshot": 9,
+   "commit": "c43c8cb",
+   "gate_passed": true
+  },
+  {
+   "t_s": 6000,
+   "snapshot": 10,
+   "commit": "cd521cf",
+   "gate_passed": true
+  },
+  {
+   "t_s": 6600,
+   "snapshot": 11,
+   "commit": "39865b8",
+   "gate_passed": true
+  },
+  {
+   "t_s": 7200,
+   "snapshot": 12,
+   "commit": "be7b817",
+   "gate_passed": true
+  },
+  {
+   "t_s": 7800,
+   "snapshot": 13,
+   "commit": "d62892c",
+   "gate_passed": true
+  },
+  {
+   "t_s": 8400,
+   "snapshot": 14,
+   "commit": "50473f4",
+   "gate_passed": true
+  },
+  {
+   "t_s": 9000,
+   "snapshot": 15,
+   "commit": "440e10e",
+   "gate_passed": true
+  },
+  {
+   "t_s": 9600,
+   "snapshot": 16,
+   "commit": "c31bf7f",
+   "gate_passed": true
+  },
+  {
+   "t_s": 10200,
+   "snapshot": 17,
+   "commit": "e8fdb49",
+   "gate_passed": true
+  }
+ ],
+ "note": "Events are a sample of the agent's turns; every write, compaction, model switch and snapshot is included, routine reads and edits are thinned."
+}

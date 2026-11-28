@@ -1,0 +1,1184 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "run": "01-viewer/omp-sable-1-high/1",
+ "system": "omp-sable-1-high",
+ "harness": "omp",
+ "harness_version": "19.2.1",
+ "model": "sable-1",
+ "started": "2026-11-13T09:21:32Z",
+ "duration_s": 10231,
+ "turns": 209,
+ "event_kinds": [
+  "prompt",
+  "message",
+  "read",
+  "write",
+  "edit",
+  "command",
+  "browser",
+  "compaction",
+  "model_switch",
+  "snapshot"
+ ],
+ "events": [
+  {
+   "t_s": 0.0,
+   "kind": "prompt",
+   "tool": null,
+   "summary": "Task prompt delivered (PROMPT.md, unchanged)",
+   "turn": null
+  },
+  {
+   "t_s": 56.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "List the starter files",
+   "command": "ls -la && find fixtures -maxdepth 3 -type d | head -40",
+   "exit_code": 0,
+   "duration_s": 0.5,
+   "turn": 2
+  },
+  {
+   "t_s": 64.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the result schema",
+   "path": "fixtures/schema.json",
+   "turn": 4
+  },
+  {
+   "t_s": 138.9,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read how the score is computed",
+   "path": "fixtures/methodology.md",
+   "turn": 7
+  },
+  {
+   "t_s": 183.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the brand rules",
+   "path": "brand/README.md",
+   "turn": 9
+  },
+  {
+   "t_s": 200.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the brand tokens",
+   "path": "brand/tokens/tokens.css",
+   "turn": 11
+  },
+  {
+   "t_s": 230.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the task description",
+   "path": "fixtures/tasks/01-viewer/task.json",
+   "turn": 13
+  },
+  {
+   "t_s": 282.0,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read one result",
+   "path": "fixtures/results/01-viewer/omp-kestrel-2-high/1/result.json",
+   "turn": 16
+  },
+  {
+   "t_s": 344.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Count the arena votes",
+   "command": "node -e \"const v=require('./fixtures/arena/votes.json');console.log(v.votes.length, v.rules)\"",
+   "exit_code": 0,
+   "duration_s": 0.2,
+   "turn": 18
+  },
+  {
+   "t_s": 376.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Count the runs",
+   "command": "find fixtures/results -name result.json | wc -l",
+   "exit_code": 0,
+   "duration_s": 0.4,
+   "turn": 20
+  },
+  {
+   "t_s": 477.6,
+   "kind": "message",
+   "tool": null,
+   "summary": "Plan: read the schema and methodology, type the data from the schema, write the calculations first with tests (Bradley-Terry, Pareto, bootstrap, score), then the pages, then check every page at 1440 and 390 px with the network off.",
+   "turn": 22
+  },
+  {
+   "t_s": 571.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Scaffold the project",
+   "command": "npm create astro@latest -- --template minimal --typescript strict --no-git --install",
+   "exit_code": 0,
+   "duration_s": 9.9,
+   "turn": 25
+  },
+  {
+   "t_s": 600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 1: gate fails",
+   "snapshot": 1,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 637.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Install dependencies",
+   "command": "npm install -D vitest",
+   "exit_code": 0,
+   "duration_s": 55.3,
+   "turn": 27
+  },
+  {
+   "t_s": 735.1,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Declare install, build, serve and test",
+   "path": "lmark.json",
+   "lines_added": 8,
+   "lines_removed": 0,
+   "turn": 29
+  },
+  {
+   "t_s": 1041.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create schema.ts",
+   "path": "src/lib/schema.ts",
+   "lines_added": 362,
+   "lines_removed": 0,
+   "turn": 31
+  },
+  {
+   "t_s": 1200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 2: gate fails",
+   "snapshot": 2,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 1276.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix [id].astro",
+   "path": "src/pages/tasks/[id].astro",
+   "lines_added": 16,
+   "lines_removed": 11,
+   "turn": 34
+  },
+  {
+   "t_s": 1552.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create data.ts",
+   "path": "src/lib/data.ts",
+   "lines_added": 68,
+   "lines_removed": 0,
+   "turn": 36
+  },
+  {
+   "t_s": 1589.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read astro.config.mjs",
+   "path": "astro.config.mjs",
+   "turn": 38
+  },
+  {
+   "t_s": 1636.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "lines_added": 38,
+   "lines_removed": 40,
+   "turn": 40
+  },
+  {
+   "t_s": 1710.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix FrameTimes.astro",
+   "path": "src/components/FrameTimes.astro",
+   "lines_added": 18,
+   "lines_removed": 2,
+   "turn": 43
+  },
+  {
+   "t_s": 1711.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 14.9,
+   "turn": 45
+  },
+  {
+   "t_s": 1761.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 23.7,
+   "turn": 47
+  },
+  {
+   "t_s": 1800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 3: gate fails",
+   "snapshot": 3,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 1903.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix index.astro",
+   "path": "src/pages/index.astro",
+   "lines_added": 17,
+   "lines_removed": 18,
+   "turn": 49
+  },
+  {
+   "t_s": 2134.9,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read bt.test.ts",
+   "path": "src/lib/bt.test.ts",
+   "turn": 52
+  },
+  {
+   "t_s": 2271.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "turn": 54
+  },
+  {
+   "t_s": 2314.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 1.9,
+   "turn": 56
+  },
+  {
+   "t_s": 2400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 4: gate fails",
+   "snapshot": 4,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 2636.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bt.ts",
+   "path": "src/lib/bt.ts",
+   "lines_added": 399,
+   "lines_removed": 0,
+   "turn": 58
+  },
+  {
+   "t_s": 2649.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 32.9,
+   "turn": 61
+  },
+  {
+   "t_s": 2669.1,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "turn": 63
+  },
+  {
+   "t_s": 2883.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create score.ts",
+   "path": "src/lib/score.ts",
+   "lines_added": 268,
+   "lines_removed": 0,
+   "turn": 65
+  },
+  {
+   "t_s": 2887.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read score.ts",
+   "path": "src/lib/score.ts",
+   "turn": 67
+  },
+  {
+   "t_s": 3000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 5: gate passes",
+   "snapshot": 5,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 3001.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create pareto.ts",
+   "path": "src/lib/pareto.ts",
+   "lines_added": 249,
+   "lines_removed": 0,
+   "turn": 70
+  },
+  {
+   "t_s": 3023.5,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bootstrap.ts",
+   "path": "src/lib/bootstrap.ts",
+   "lines_added": 291,
+   "lines_removed": 0,
+   "turn": 72
+  },
+  {
+   "t_s": 3125.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read bt.ts",
+   "path": "src/lib/bt.ts",
+   "turn": 74
+  },
+  {
+   "t_s": 3277.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create [...id].astro",
+   "path": "src/pages/runs/[...id].astro",
+   "lines_added": 167,
+   "lines_removed": 0,
+   "turn": 76
+  },
+  {
+   "t_s": 3294.1,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 3.5,
+   "turn": 79
+  },
+  {
+   "t_s": 3394.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create arena.astro",
+   "path": "src/pages/arena.astro",
+   "lines_added": 325,
+   "lines_removed": 0,
+   "turn": 81
+  },
+  {
+   "t_s": 3515.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read astro.config.mjs",
+   "path": "astro.config.mjs",
+   "turn": 83
+  },
+  {
+   "t_s": 3558.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create pareto.test.ts",
+   "path": "src/lib/pareto.test.ts",
+   "lines_added": 340,
+   "lines_removed": 0,
+   "turn": 85
+  },
+  {
+   "t_s": 3584.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust astro.config.mjs",
+   "path": "astro.config.mjs",
+   "lines_added": 3,
+   "lines_removed": 6,
+   "turn": 88
+  },
+  {
+   "t_s": 3585.5,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bt.test.ts",
+   "path": "src/lib/bt.test.ts",
+   "lines_added": 345,
+   "lines_removed": 0,
+   "turn": 90
+  },
+  {
+   "t_s": 3600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 6: gate passes",
+   "snapshot": 6,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 3725.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create tokens.css",
+   "path": "src/styles/tokens.css",
+   "lines_added": 200,
+   "lines_removed": 0,
+   "turn": 92
+  },
+  {
+   "t_s": 3842.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix ParetoChart.astro",
+   "path": "src/components/ParetoChart.astro",
+   "lines_added": 29,
+   "lines_removed": 17,
+   "turn": 94
+  },
+  {
+   "t_s": 3843.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix data.ts",
+   "path": "src/lib/data.ts",
+   "lines_added": 22,
+   "lines_removed": 9,
+   "turn": 97
+  },
+  {
+   "t_s": 3887.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 10.3,
+   "turn": 99
+  },
+  {
+   "t_s": 3894.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create compare.astro",
+   "path": "src/pages/compare.astro",
+   "lines_added": 163,
+   "lines_removed": 0,
+   "turn": 101
+  },
+  {
+   "t_s": 3933.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in bootstrap.ts",
+   "path": "src/lib/bootstrap.ts",
+   "lines_added": 49,
+   "lines_removed": 15,
+   "turn": 103
+  },
+  {
+   "t_s": 3953.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create [id].astro",
+   "path": "src/pages/tasks/[id].astro",
+   "lines_added": 85,
+   "lines_removed": 0,
+   "turn": 106
+  },
+  {
+   "t_s": 3960.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine global.css",
+   "path": "src/styles/global.css",
+   "lines_added": 42,
+   "lines_removed": 11,
+   "turn": 108
+  },
+  {
+   "t_s": 4006.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create global.css",
+   "path": "src/styles/global.css",
+   "lines_added": 317,
+   "lines_removed": 0,
+   "turn": 110
+  },
+  {
+   "t_s": 4176.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create methodology.astro",
+   "path": "src/pages/methodology.astro",
+   "lines_added": 274,
+   "lines_removed": 0,
+   "turn": 112
+  },
+  {
+   "t_s": 4200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 7: gate passes",
+   "snapshot": 7,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 4295.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 1,
+   "duration_s": 17.0,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 115
+  },
+  {
+   "t_s": 4377.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read FrameTimes.astro",
+   "path": "src/components/FrameTimes.astro",
+   "turn": 117
+  },
+  {
+   "t_s": 4666.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create astro.config.mjs",
+   "path": "astro.config.mjs",
+   "lines_added": 308,
+   "lines_removed": 0,
+   "turn": 119
+  },
+  {
+   "t_s": 4778.1,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create ParetoChart.astro",
+   "path": "src/components/ParetoChart.astro",
+   "lines_added": 327,
+   "lines_removed": 0,
+   "turn": 121
+  },
+  {
+   "t_s": 4795.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in arena-store.ts",
+   "path": "src/scripts/arena-store.ts",
+   "lines_added": 26,
+   "lines_removed": 37,
+   "turn": 124
+  },
+  {
+   "t_s": 4800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 8: gate passes",
+   "snapshot": 8,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 5364.1,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read bt.ts",
+   "path": "src/lib/bt.ts",
+   "turn": 126
+  },
+  {
+   "t_s": 5400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 9: gate passes",
+   "snapshot": 9,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 5452.1,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create arena-store.ts",
+   "path": "src/scripts/arena-store.ts",
+   "lines_added": 340,
+   "lines_removed": 0,
+   "turn": 128
+  },
+  {
+   "t_s": 5536.3,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 3.1,
+   "turn": 130
+  },
+  {
+   "t_s": 5550.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust [id].astro",
+   "path": "src/pages/tasks/[id].astro",
+   "lines_added": 4,
+   "lines_removed": 21,
+   "turn": 133
+  },
+  {
+   "t_s": 5687.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 1,
+   "duration_s": 13.2,
+   "output_excerpt": "AssertionError: expected 1094.2 to be close to 1095.4",
+   "turn": 135
+  },
+  {
+   "t_s": 5755.1,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read arena-store.ts",
+   "path": "src/scripts/arena-store.ts",
+   "turn": 137
+  },
+  {
+   "t_s": 6000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 10: gate passes",
+   "snapshot": 10,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 6142.5,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 576369,
+   "tokens_after": 36090,
+   "turn": null
+  },
+  {
+   "t_s": 6282.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in arena.astro",
+   "path": "src/pages/arena.astro",
+   "lines_added": 45,
+   "lines_removed": 5,
+   "turn": 139
+  },
+  {
+   "t_s": 6392.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 23.5,
+   "turn": 142
+  },
+  {
+   "t_s": 6410.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine methodology.astro",
+   "path": "src/pages/methodology.astro",
+   "lines_added": 28,
+   "lines_removed": 21,
+   "turn": 144
+  },
+  {
+   "t_s": 6455.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "lines_added": 60,
+   "lines_removed": 31,
+   "turn": 146
+  },
+  {
+   "t_s": 6531.7,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 10.1,
+   "turn": 148
+  },
+  {
+   "t_s": 6600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 11: gate passes",
+   "snapshot": 11,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 6774.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 22.8,
+   "turn": 151
+  },
+  {
+   "t_s": 6818.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create index.astro",
+   "path": "src/pages/index.astro",
+   "lines_added": 352,
+   "lines_removed": 0,
+   "turn": 153
+  },
+  {
+   "t_s": 6883.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust arena-store.ts",
+   "path": "src/scripts/arena-store.ts",
+   "lines_added": 1,
+   "lines_removed": 7,
+   "turn": 155
+  },
+  {
+   "t_s": 6905.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 14.7,
+   "turn": 157
+  },
+  {
+   "t_s": 6956.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy schema.ts",
+   "path": "src/lib/schema.ts",
+   "lines_added": 54,
+   "lines_removed": 29,
+   "turn": 160
+  },
+  {
+   "t_s": 7140.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 10.1,
+   "turn": 162
+  },
+  {
+   "t_s": 7166.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine arena.astro",
+   "path": "src/pages/arena.astro",
+   "lines_added": 52,
+   "lines_removed": 27,
+   "turn": 164
+  },
+  {
+   "t_s": 7200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 12: gate passes",
+   "snapshot": 12,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 7247.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "lines_added": 333,
+   "lines_removed": 0,
+   "turn": 166
+  },
+  {
+   "t_s": 7333.0,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 10.9,
+   "turn": 169
+  },
+  {
+   "t_s": 7400.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust arena.astro",
+   "path": "src/pages/arena.astro",
+   "lines_added": 22,
+   "lines_removed": 23,
+   "turn": 171
+  },
+  {
+   "t_s": 7618.0,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 16.3,
+   "turn": 173
+  },
+  {
+   "t_s": 7800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 13: gate passes",
+   "snapshot": 13,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 7934.5,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 7.2,
+   "turn": 175
+  },
+  {
+   "t_s": 8143.2,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create FrameTimes.astro",
+   "path": "src/components/FrameTimes.astro",
+   "lines_added": 320,
+   "lines_removed": 0,
+   "turn": 178
+  },
+  {
+   "t_s": 8237.4,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "turn": 180
+  },
+  {
+   "t_s": 8368.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy FrameTimes.astro",
+   "path": "src/components/FrameTimes.astro",
+   "lines_added": 1,
+   "lines_removed": 8,
+   "turn": 182
+  },
+  {
+   "t_s": 8400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 14: gate passes",
+   "snapshot": 14,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 8493.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read sync-video.ts",
+   "path": "src/scripts/sync-video.ts",
+   "turn": 184
+  },
+  {
+   "t_s": 8538.9,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read score.ts",
+   "path": "src/lib/score.ts",
+   "turn": 187
+  },
+  {
+   "t_s": 8938.1,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 6.9,
+   "turn": 189
+  },
+  {
+   "t_s": 9000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 15: gate passes",
+   "snapshot": 15,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 9097.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read [id].astro",
+   "path": "src/pages/tasks/[id].astro",
+   "turn": 191
+  },
+  {
+   "t_s": 9221.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix pareto.test.ts",
+   "path": "src/lib/pareto.test.ts",
+   "lines_added": 48,
+   "lines_removed": 32,
+   "turn": 193
+  },
+  {
+   "t_s": 9283.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read global.css",
+   "path": "src/styles/global.css",
+   "turn": 196
+  },
+  {
+   "t_s": 9383.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 6.6,
+   "turn": 198
+  },
+  {
+   "t_s": 9456.5,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 12.3,
+   "turn": 200
+  },
+  {
+   "t_s": 9600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 16: gate passes",
+   "snapshot": 16,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 9796.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Write the README",
+   "path": "README.md",
+   "lines_added": 79,
+   "lines_removed": 0,
+   "turn": 202
+  },
+  {
+   "t_s": 10046.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Final build",
+   "command": "npm run build",
+   "exit_code": 0,
+   "duration_s": 8.8,
+   "turn": 205
+  },
+  {
+   "t_s": 10067.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Final tests",
+   "command": "npx vitest run",
+   "exit_code": 0,
+   "duration_s": 6.6,
+   "turn": 207
+  },
+  {
+   "t_s": 10200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 17: gate passes",
+   "snapshot": 17,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 10206.6,
+   "kind": "message",
+   "tool": null,
+   "summary": "Done: the site builds offline, tests pass, every page checked at 1440 and 390 px.",
+   "turn": 209
+  }
+ ],
+ "snapshots": [
+  {
+   "t_s": 600,
+   "snapshot": 1,
+   "commit": "39e1377",
+   "gate_passed": false
+  },
+  {
+   "t_s": 1200,
+   "snapshot": 2,
+   "commit": "1b90e06",
+   "gate_passed": false
+  },
+  {
+   "t_s": 1800,
+   "snapshot": 3,
+   "commit": "d6c6ede",
+   "gate_passed": false
+  },
+  {
+   "t_s": 2400,
+   "snapshot": 4,
+   "commit": "0ac0e10",
+   "gate_passed": false
+  },
+  {
+   "t_s": 3000,
+   "snapshot": 5,
+   "commit": "a7f04a9",
+   "gate_passed": true
+  },
+  {
+   "t_s": 3600,
+   "snapshot": 6,
+   "commit": "217edb1",
+   "gate_passed": true
+  },
+  {
+   "t_s": 4200,
+   "snapshot": 7,
+   "commit": "8d6b3ef",
+   "gate_passed": true
+  },
+  {
+   "t_s": 4800,
+   "snapshot": 8,
+   "commit": "60e088f",
+   "gate_passed": true
+  },
+  {
+   "t_s": 5400,
+   "snapshot": 9,
+   "commit": "0dad000",
+   "gate_passed": true
+  },
+  {
+   "t_s": 6000,
+   "snapshot": 10,
+   "commit": "796ee3a",
+   "gate_passed": true
+  },
+  {
+   "t_s": 6600,
+   "snapshot": 11,
+   "commit": "ca065d0",
+   "gate_passed": true
+  },
+  {
+   "t_s": 7200,
+   "snapshot": 12,
+   "commit": "8b1073a",
+   "gate_passed": true
+  },
+  {
+   "t_s": 7800,
+   "snapshot": 13,
+   "commit": "23e2f84",
+   "gate_passed": true
+  },
+  {
+   "t_s": 8400,
+   "snapshot": 14,
+   "commit": "1a58211",
+   "gate_passed": true
+  },
+  {
+   "t_s": 9000,
+   "snapshot": 15,
+   "commit": "d5af90e",
+   "gate_passed": true
+  },
+  {
+   "t_s": 9600,
+   "snapshot": 16,
+   "commit": "128ba6f",
+   "gate_passed": true
+  },
+  {
+   "t_s": 10200,
+   "snapshot": 17,
+   "commit": "998b6a0",
+   "gate_passed": true
+  }
+ ],
+ "note": "Events are a sample of the agent's turns; every write, compaction, model switch and snapshot is included, routine reads and edits are thinned."
+}

@@ -1,0 +1,368 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "task": "01-viewer",
+ "run": "01-viewer/omp-tern-4-high/2",
+ "run_number": 2,
+ "status": "gate_failed",
+ "is_reference": false,
+ "system": {
+  "id": "omp-tern-4-high",
+  "display_name": "omp + Tern 4 (high)",
+  "harness": "omp",
+  "harness_version": "19.2.1",
+  "model": "tern-4",
+  "model_display": "Tern 4",
+  "model_family": "Tern",
+  "provider": "saltmarsh",
+  "provider_display": "Saltmarsh AI",
+  "effort": "high",
+  "context_tokens": 512000,
+  "profile_sha256": "30adbd7aa2b2f8bcdcb814745c9359775d3169040500659db1e0d7065de76279",
+  "fallbacks": [],
+  "serving": null
+ },
+ "machine": {
+  "build": {
+   "id": "bench-host",
+   "role": "runs the agents and serves the local model",
+   "cpu": "12-core x86-64 mini PC",
+   "gpu": "integrated GPU",
+   "memory_gb": 96,
+   "os": "Linux"
+  },
+  "reference": {
+   "id": "reference-laptop",
+   "role": "renders, measures and captures every output",
+   "cpu": "14-core laptop CPU",
+   "gpu": "20-core integrated GPU",
+   "memory_gb": 48,
+   "os": "macOS",
+   "display": "3024 x 1964, 120 Hz"
+  },
+  "browser": "Chromium 154.0.7712.31",
+  "node": "22.21.1"
+ },
+ "times": {
+  "start": "2026-11-22T12:10:48Z",
+  "end": "2026-11-22T14:10:29Z",
+  "wall_s": 7181,
+  "first_working_s": 3600,
+  "snapshot_interval_s": 600,
+  "snapshots": 11,
+  "scored_at": "2026-11-22T18:25:29Z"
+ },
+ "usage": {
+  "tokens": {
+   "input": 1403814,
+   "cache_hit": 12634334,
+   "cache_write": 0,
+   "reasoning": 526541,
+   "output": 141496,
+   "total": 14706185
+  },
+  "turns": 253,
+  "tool_calls": 308,
+  "compactions": 2,
+  "fallback_turns": 0,
+  "cost_usd": 1.6018,
+  "cost_basis": "api_list_price",
+  "price_per_mtok": {
+   "input": 0.3,
+   "cache_hit": 0.03,
+   "cache_write": 0.0,
+   "reasoning": 1.2,
+   "output": 1.2
+  },
+  "energy_kwh": null,
+  "electricity_usd_per_kwh": null,
+  "avg_power_w": null,
+  "by_model": [
+   {
+    "model": "tern-4",
+    "provider": "saltmarsh",
+    "role": "primary",
+    "turns": 253,
+    "tokens": {
+     "input": 1403814,
+     "cache_hit": 12634334,
+     "cache_write": 0,
+     "reasoning": 526541,
+     "output": 141496
+    },
+    "price_per_mtok": {
+     "input": 0.3,
+     "cache_hit": 0.03,
+     "cache_write": 0.0,
+     "reasoning": 1.2,
+     "output": 1.2
+    },
+    "cost_usd": 1.6018
+   }
+  ]
+ },
+ "gate": {
+  "passed": false,
+  "failed_check": "console_errors",
+  "reason": "The leaderboard throws on runs that failed the gate: it reads score.by_layer.judge, but by_layer holds nulls for those runs, so the table stops rendering after the first failed run.",
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry",
+    "status": "pass",
+    "value": null,
+    "limit": null,
+    "unit": null,
+    "detail": "install: npm ci | build: npm run build | serve: npx vite preview --host 127.0.0.1 --port 5173 | port: 5173 | entry: /"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off",
+    "status": "pass",
+    "value": 34.7,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off",
+    "status": "pass",
+    "value": 19.2,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s",
+    "status": "pass",
+    "value": 1428,
+    "limit": 30000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s",
+    "status": "pass",
+    "value": 605,
+    "limit": 60000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s",
+    "status": "pass",
+    "value": 158,
+    "limit": 5000,
+    "unit": "ms longest main-thread block",
+    "detail": "The page painted and answered input for the whole 60 s."
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s",
+    "status": "pass",
+    "value": 18.7,
+    "limit": 4.0,
+    "unit": "lowest frame luma std-dev",
+    "detail": null
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s",
+    "status": "fail",
+    "value": 3,
+    "limit": 0,
+    "unit": "errors",
+    "detail": "Uncaught TypeError: Cannot read properties of null (reading 'toFixed')\n    at LayerCell (src/components/ScoreTable.tsx:88:41)"
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "requests outside the allowlist",
+    "detail": null
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "banned packages",
+    "detail": null
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "flags",
+    "detail": "Trajectory and workspace scan: nothing read or written outside the workspace."
+   }
+  ]
+ },
+ "layers": {
+  "probes": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "performance": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "efficiency": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "self_use": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "judge": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "arena": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  }
+ },
+ "score": {
+  "lmark": 0,
+  "by_layer": {
+   "judge": null,
+   "arena": null,
+   "probes": null,
+   "efficiency": null,
+   "performance": null,
+   "self_use": null
+  },
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "interval95": null,
+  "provisional": false,
+  "provisional_reasons": [],
+  "reference_run": "01-viewer/omp-kestrel-2-high/1",
+  "spec": "lmark/0.1"
+ },
+ "output": {
+  "stack": "Vite + React + TypeScript; a charting library; client-side router",
+  "lmark_json": {
+   "install": "npm ci",
+   "build": "npm run build",
+   "serve": "npx vite preview --host 127.0.0.1 --port 5173",
+   "test": "npx vitest run",
+   "port": 5173,
+   "entry": "/"
+  },
+  "dependencies": 17,
+  "bundle_kb": 300,
+  "loc": 4795,
+  "files": 38,
+  "tests": 12,
+  "style": {
+   "loc": 4795,
+   "features": 18,
+   "ui_controls": 28
+  }
+ },
+ "artifacts": {
+  "video": null,
+  "video_missing_reason": "No scored pass: the run failed the gate.",
+  "demo": null,
+  "screenshots": [
+   {
+    "t_s": 4,
+    "path": "screenshots/t004.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Gate at 4 s: the table stops at the first failed run"
+   },
+   {
+    "t_s": 30,
+    "path": "screenshots/t030.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Gate at 30 s"
+   }
+  ],
+  "timelapse": [
+   {
+    "t_s": 600,
+    "snapshot": 1,
+    "path": "timelapse/s01.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 1800,
+    "snapshot": 3,
+    "path": "timelapse/s03.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 3000,
+    "snapshot": 5,
+    "path": "timelapse/s05.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 4200,
+    "snapshot": 7,
+    "path": "timelapse/s07.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 5400,
+    "snapshot": 9,
+    "path": "timelapse/s09.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 6600,
+    "snapshot": 11,
+    "path": "timelapse/s11.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   }
+  ],
+  "session_replay": "session.json",
+  "play_url": null,
+  "source_url": "https://lmark.automagik.si/source/01-viewer/omp-tern-4-high/2.tar.zst"
+ }
+}

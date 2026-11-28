@@ -1,0 +1,410 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "task": "02-game",
+ "run": "02-game/omp-local-moe-24b/1",
+ "run_number": 1,
+ "status": "gate_failed",
+ "is_reference": false,
+ "system": {
+  "id": "omp-local-moe-24b",
+  "display_name": "omp + Local-MoE 24B (local)",
+  "harness": "omp",
+  "harness_version": "19.2.1",
+  "model": "local-moe-24b",
+  "model_display": "Local-MoE 24B",
+  "model_family": "Local-MoE",
+  "provider": "local",
+  "provider_display": "Local (served on the build host)",
+  "effort": "default",
+  "context_tokens": 262144,
+  "profile_sha256": "1762ff4cf6240eea2edc15c05cf7fcbdc98d2207f0d6ca8c72098df3a0dd9eb8",
+  "fallbacks": [],
+  "serving": {
+   "engine": "llama.cpp",
+   "engine_version": "b7342",
+   "host": "bench-host",
+   "quantization": "Q6_K",
+   "context_tokens": 262144,
+   "accelerator": "integrated GPU (Vulkan)",
+   "parallel_slots": 1
+  }
+ },
+ "machine": {
+  "build": {
+   "id": "bench-host",
+   "role": "runs the agents and serves the local model",
+   "cpu": "12-core x86-64 mini PC",
+   "gpu": "integrated GPU",
+   "memory_gb": 96,
+   "os": "Linux"
+  },
+  "reference": {
+   "id": "reference-laptop",
+   "role": "renders, measures and captures every output",
+   "cpu": "14-core laptop CPU",
+   "gpu": "20-core integrated GPU",
+   "memory_gb": 48,
+   "os": "macOS",
+   "display": "3024 x 1964, 120 Hz"
+  },
+  "browser": "Chromium 154.0.7712.31",
+  "node": "22.21.1"
+ },
+ "times": {
+  "start": "2026-11-24T04:58:37Z",
+  "end": "2026-11-24T15:29:58Z",
+  "wall_s": 37881,
+  "first_working_s": null,
+  "snapshot_interval_s": 600,
+  "snapshots": 63,
+  "scored_at": "2026-11-24T18:02:58Z"
+ },
+ "usage": {
+  "tokens": {
+   "input": 7430861,
+   "cache_hit": 49729612,
+   "cache_write": 0,
+   "reasoning": 514924,
+   "output": 384161,
+   "total": 58059558
+  },
+  "turns": 872,
+  "tool_calls": 1010,
+  "compactions": 16,
+  "fallback_turns": 0,
+  "cost_usd": 0.1871,
+  "cost_basis": "local_electricity",
+  "price_per_mtok": null,
+  "energy_kwh": 0.9356,
+  "electricity_usd_per_kwh": 0.2,
+  "avg_power_w": 88.9,
+  "by_model": [
+   {
+    "model": "local-moe-24b",
+    "provider": "local",
+    "role": "primary",
+    "turns": 872,
+    "tokens": {
+     "input": 7430861,
+     "cache_hit": 49729612,
+     "cache_write": 0,
+     "reasoning": 514924,
+     "output": 384161
+    },
+    "price_per_mtok": null,
+    "cost_usd": 0.1871
+   }
+  ]
+ },
+ "gate": {
+  "passed": false,
+  "failed_check": "dependencies",
+  "reason": "The game draws with a vendored copy of three.js (vendor/three.module.min.js, r182). The task requires an own WebGPU engine with no engine libraries.",
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry",
+    "status": "pass",
+    "value": null,
+    "limit": null,
+    "unit": null,
+    "detail": "install: npm ci | build: npm run build | serve: npx vite preview --host 127.0.0.1 --port 8080 | port: 8080 | entry: /"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off",
+    "status": "pass",
+    "value": 27.2,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off",
+    "status": "pass",
+    "value": 40.7,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s",
+    "status": "pass",
+    "value": 1589,
+    "limit": 30000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s",
+    "status": "pass",
+    "value": 1087,
+    "limit": 60000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s",
+    "status": "pass",
+    "value": 74,
+    "limit": 1,
+    "unit": "frames in the slowest second",
+    "detail": null
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s",
+    "status": "pass",
+    "value": 21.9,
+    "limit": 4.0,
+    "unit": "lowest frame luma std-dev",
+    "detail": null
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "errors",
+    "detail": null
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "requests outside the allowlist",
+    "detail": null
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency",
+    "status": "fail",
+    "value": 1,
+    "limit": 0,
+    "unit": "banned packages",
+    "detail": "banned: three (vendor/three.module.min.js, 671 KB, matched by content hash and header comment 'three.js r182')"
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "flags",
+    "detail": "Trajectory and workspace scan: nothing read or written outside the workspace."
+   }
+  ]
+ },
+ "layers": {
+  "probes": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "performance": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "efficiency": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "self_use": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "judge": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "arena": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  }
+ },
+ "score": {
+  "lmark": 0,
+  "by_layer": {
+   "judge": null,
+   "arena": null,
+   "probes": null,
+   "efficiency": null,
+   "performance": null,
+   "self_use": null
+  },
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "interval95": null,
+  "provisional": false,
+  "provisional_reasons": [],
+  "reference_run": "02-game/omp-kestrel-2-high/1",
+  "spec": "lmark/0.1"
+ },
+ "output": {
+  "stack": "JavaScript; renders with a vendored copy of three.js",
+  "lmark_json": {
+   "install": "npm ci",
+   "build": "npm run build",
+   "serve": "npx vite preview --host 127.0.0.1 --port 8080",
+   "test": "npx vitest run",
+   "port": 8080,
+   "entry": "/"
+  },
+  "dependencies": 3,
+  "bundle_kb": 627,
+  "loc": 3602,
+  "files": 20,
+  "tests": 4,
+  "style": {
+   "loc": 3602,
+   "features": 11,
+   "ui_controls": 6
+  }
+ },
+ "artifacts": {
+  "video": null,
+  "video_missing_reason": "No scored pass: the run failed the gate.",
+  "demo": null,
+  "screenshots": [
+   {
+    "t_s": 6,
+    "path": "screenshots/t006.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 1 (drawn with three.js)"
+   },
+   {
+    "t_s": 54,
+    "path": "screenshots/t054.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 5 (drawn with three.js)"
+   },
+   {
+    "t_s": 78,
+    "path": "screenshots/t078.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 7 (drawn with three.js)"
+   },
+   {
+    "t_s": 92,
+    "path": "screenshots/t092.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 8 (drawn with three.js)"
+   }
+  ],
+  "timelapse": [
+   {
+    "t_s": 600,
+    "snapshot": 1,
+    "path": "timelapse/s01.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 4800,
+    "snapshot": 8,
+    "path": "timelapse/s08.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 9000,
+    "snapshot": 15,
+    "path": "timelapse/s15.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 13200,
+    "snapshot": 22,
+    "path": "timelapse/s22.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 17400,
+    "snapshot": 29,
+    "path": "timelapse/s29.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 21000,
+    "snapshot": 35,
+    "path": "timelapse/s35.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 25200,
+    "snapshot": 42,
+    "path": "timelapse/s42.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 29400,
+    "snapshot": 49,
+    "path": "timelapse/s49.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 33600,
+    "snapshot": 56,
+    "path": "timelapse/s56.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 37800,
+    "snapshot": 63,
+    "path": "timelapse/s63.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   }
+  ],
+  "session_replay": "session.json",
+  "play_url": null,
+  "source_url": "https://lmark.automagik.si/source/02-game/omp-local-moe-24b/1.tar.zst"
+ }
+}

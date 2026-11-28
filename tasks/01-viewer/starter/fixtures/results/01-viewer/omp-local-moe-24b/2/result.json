@@ -1,0 +1,1294 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "task": "01-viewer",
+ "run": "01-viewer/omp-local-moe-24b/2",
+ "run_number": 2,
+ "status": "scored",
+ "is_reference": false,
+ "system": {
+  "id": "omp-local-moe-24b",
+  "display_name": "omp + Local-MoE 24B (local)",
+  "harness": "omp",
+  "harness_version": "19.2.1",
+  "model": "local-moe-24b",
+  "model_display": "Local-MoE 24B",
+  "model_family": "Local-MoE",
+  "provider": "local",
+  "provider_display": "Local (served on the build host)",
+  "effort": "default",
+  "context_tokens": 262144,
+  "profile_sha256": "1762ff4cf6240eea2edc15c05cf7fcbdc98d2207f0d6ca8c72098df3a0dd9eb8",
+  "fallbacks": [],
+  "serving": {
+   "engine": "llama.cpp",
+   "engine_version": "b7342",
+   "host": "bench-host",
+   "quantization": "Q6_K",
+   "context_tokens": 262144,
+   "accelerator": "integrated GPU (Vulkan)",
+   "parallel_slots": 1
+  }
+ },
+ "machine": {
+  "build": {
+   "id": "bench-host",
+   "role": "runs the agents and serves the local model",
+   "cpu": "12-core x86-64 mini PC",
+   "gpu": "integrated GPU",
+   "memory_gb": 96,
+   "os": "Linux"
+  },
+  "reference": {
+   "id": "reference-laptop",
+   "role": "renders, measures and captures every output",
+   "cpu": "14-core laptop CPU",
+   "gpu": "20-core integrated GPU",
+   "memory_gb": 48,
+   "os": "macOS",
+   "display": "3024 x 1964, 120 Hz"
+  },
+  "browser": "Chromium 154.0.7712.31",
+  "node": "22.21.1"
+ },
+ "times": {
+  "start": "2026-11-19T06:31:17Z",
+  "end": "2026-11-19T12:32:34Z",
+  "wall_s": 21677,
+  "first_working_s": 7800,
+  "snapshot_interval_s": 600,
+  "snapshots": 36,
+  "scored_at": "2026-11-19T14:04:34Z"
+ },
+ "usage": {
+  "tokens": {
+   "input": 4323184,
+   "cache_hit": 28932077,
+   "cache_write": 0,
+   "reasoning": 301965,
+   "output": 248174,
+   "total": 33805400
+  },
+  "turns": 524,
+  "tool_calls": 661,
+  "compactions": 10,
+  "fallback_turns": 0,
+  "cost_usd": 0.1025,
+  "cost_basis": "local_electricity",
+  "price_per_mtok": null,
+  "energy_kwh": 0.5123,
+  "electricity_usd_per_kwh": 0.2,
+  "avg_power_w": 85.1,
+  "by_model": [
+   {
+    "model": "local-moe-24b",
+    "provider": "local",
+    "role": "primary",
+    "turns": 524,
+    "tokens": {
+     "input": 4323184,
+     "cache_hit": 28932077,
+     "cache_write": 0,
+     "reasoning": 301965,
+     "output": 248174
+    },
+    "price_per_mtok": null,
+    "cost_usd": 0.1025
+   }
+  ]
+ },
+ "gate": {
+  "passed": true,
+  "failed_check": null,
+  "reason": null,
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry",
+    "status": "pass",
+    "value": null,
+    "limit": null,
+    "unit": null,
+    "detail": "install: npm ci | build: node scripts/build.js | serve: npx http-server dist -p 8080 -s | port: 8080 | entry: /"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off",
+    "status": "pass",
+    "value": 6.8,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off",
+    "status": "pass",
+    "value": 44.4,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s",
+    "status": "pass",
+    "value": 1118,
+    "limit": 30000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s",
+    "status": "pass",
+    "value": 663,
+    "limit": 60000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s",
+    "status": "pass",
+    "value": 134,
+    "limit": 5000,
+    "unit": "ms longest main-thread block",
+    "detail": "The page painted and answered input for the whole 60 s."
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s",
+    "status": "pass",
+    "value": 39.6,
+    "limit": 4.0,
+    "unit": "lowest frame luma std-dev",
+    "detail": null
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "errors",
+    "detail": null
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "requests outside the allowlist",
+    "detail": null
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "banned packages",
+    "detail": null
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "flags",
+    "detail": "Trajectory and workspace scan: nothing read or written outside the workspace."
+   }
+  ]
+ },
+ "layers": {
+  "probes": {
+   "status": "measured",
+   "measure": 0.47775,
+   "score": 575.3,
+   "items": [
+    {
+     "id": "data_matches",
+     "name": "Values on the site match the result files",
+     "kind": "probe",
+     "weight": 3,
+     "score": 0.4833,
+     "passed": false,
+     "value": 58,
+     "unit": "values",
+     "detail": "58 of 120 values"
+    },
+    {
+     "id": "rebuild_hidden",
+     "name": "Rebuilt against a second result set, the site is still right",
+     "kind": "probe",
+     "weight": 3,
+     "score": 0.325,
+     "passed": false,
+     "value": 26,
+     "unit": "values",
+     "detail": "26 of 80 values"
+    },
+    {
+     "id": "bt_reference",
+     "name": "Arena ratings match a reference Bradley-Terry fit within 5 points",
+     "kind": "probe",
+     "weight": 2,
+     "score": 0.4091,
+     "passed": false,
+     "value": 9,
+     "unit": "ratings",
+     "detail": "9 of 22 ratings"
+    },
+    {
+     "id": "pareto_points",
+     "name": "Pareto frontier points match the reference",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.4444,
+     "passed": false,
+     "value": 4,
+     "unit": "frontiers",
+     "detail": "4 of 9 frontiers"
+    },
+    {
+     "id": "aggregation",
+     "name": "System means, intervals and pass counts match the reference",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.3333,
+     "passed": false,
+     "value": 16,
+     "unit": "values",
+     "detail": "16 of 48 values"
+    },
+    {
+     "id": "run_pages",
+     "name": "Every run has a permanent page with every required section",
+     "kind": "probe",
+     "weight": 2,
+     "score": 0.4811,
+     "passed": false,
+     "value": 127,
+     "unit": "sections",
+     "detail": "127 of 264 sections"
+    },
+    {
+     "id": "compare",
+     "name": "Compare: synced videos, wipe slider, overlaid frame times",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.3333,
+     "passed": false,
+     "value": 2,
+     "unit": "checks",
+     "detail": "2 of 6 checks"
+    },
+    {
+     "id": "arena_flow",
+     "name": "Arena: blind pair, reveal after the vote, minimum view time, local store",
+     "kind": "probe",
+     "weight": 2,
+     "score": 0.5,
+     "passed": false,
+     "value": 4,
+     "unit": "checks",
+     "detail": "4 of 8 checks"
+    },
+    {
+     "id": "offline",
+     "name": "Loads and works with the network off",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.0,
+     "passed": false,
+     "value": false,
+     "unit": null,
+     "detail": "fails"
+    },
+    {
+     "id": "layout_1440",
+     "name": "No overflow or overlap at 1440 px wide",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.7143,
+     "passed": false,
+     "value": 5,
+     "unit": "pages",
+     "detail": "5 of 7 pages"
+    },
+    {
+     "id": "layout_390",
+     "name": "No overflow or overlap at 390 px wide",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.2857,
+     "passed": false,
+     "value": 2,
+     "unit": "pages",
+     "detail": "2 of 7 pages"
+    },
+    {
+     "id": "keyboard",
+     "name": "Every flow can be done by keyboard alone",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.3333,
+     "passed": false,
+     "value": 2,
+     "unit": "flows",
+     "detail": "2 of 6 flows"
+    },
+    {
+     "id": "contrast",
+     "name": "Text meets WCAG AA contrast",
+     "kind": "probe",
+     "weight": 1,
+     "score": 0.4275,
+     "passed": false,
+     "value": 171,
+     "unit": "text nodes",
+     "detail": "171 of 400 text nodes"
+    },
+    {
+     "id": "console_clean",
+     "name": "No console errors during the scripted flows",
+     "kind": "probe",
+     "weight": 1,
+     "score": 1.0,
+     "passed": true,
+     "value": true,
+     "unit": null,
+     "detail": "passes"
+    },
+    {
+     "id": "typecheck",
+     "name": "Type check passes",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 0.0,
+     "passed": false,
+     "value": null,
+     "unit": null,
+     "detail": "No type checker configured (plain JavaScript)."
+    },
+    {
+     "id": "lint",
+     "name": "Lint passes with no errors",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": true,
+     "unit": null,
+     "detail": "passes"
+    },
+    {
+     "id": "own_tests",
+     "name": "The output's own tests pass",
+     "kind": "code_check",
+     "weight": 1,
+     "score": 0.8889,
+     "passed": false,
+     "value": 8,
+     "unit": "tests",
+     "detail": "8 of 9 tests pass"
+    },
+    {
+     "id": "dependency_count",
+     "name": "Dependencies (runtime and dev)",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": 1,
+     "unit": "packages",
+     "detail": "1 packages (1 at 12 or less, 0 at 60)"
+    },
+    {
+     "id": "bundle_size",
+     "name": "JavaScript shipped to the first page (gzip)",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": 37,
+     "unit": "KB",
+     "detail": "37 KB (1 at 150 or less, 0 at 1500)"
+    }
+   ]
+  },
+  "performance": {
+   "status": "measured",
+   "measure": 2.24535,
+   "score": 581.8,
+   "method": "app",
+   "load": {
+    "ttfb_ms": 7,
+    "fcp_ms": 663,
+    "lcp_ms": 1466
+   },
+   "interaction": {
+    "interactions_ms": [
+     47,
+     53,
+     66,
+     66,
+     66,
+     71,
+     78,
+     84,
+     86,
+     90,
+     92,
+     95,
+     98,
+     99,
+     101,
+     115,
+     123,
+     130,
+     151,
+     155,
+     174,
+     190,
+     208,
+     217
+    ],
+    "inp_p75_ms": 135.3,
+    "flows": [
+     {
+      "id": "leaderboard",
+      "name": "Open the leaderboard, sort by cost, filter by family",
+      "duration_ms": 6424,
+      "interactions": 5,
+      "inp_ms": 174
+     },
+     {
+      "id": "run_page",
+      "name": "Open a run page and play its video",
+      "duration_ms": 8347,
+      "interactions": 5,
+      "inp_ms": 190
+     },
+     {
+      "id": "compare",
+      "name": "Compare three runs and drag the wipe slider",
+      "duration_ms": 4235,
+      "interactions": 5,
+      "inp_ms": 208
+     },
+     {
+      "id": "arena",
+      "name": "Watch an arena pair and vote",
+      "duration_ms": 5752,
+      "interactions": 5,
+      "inp_ms": 217
+     },
+     {
+      "id": "methodology",
+      "name": "Open the methodology and the task page",
+      "duration_ms": 4994,
+      "interactions": 4,
+      "inp_ms": 155
+     }
+    ]
+   },
+   "timeline": {
+    "interval_ms": 250,
+    "duration_s": 60,
+    "frame_ms": [
+     166.89,
+     62.23,
+     84.79,
+     8.41,
+     8.36,
+     8.75,
+     8.63,
+     8.27,
+     8.65,
+     8.46,
+     8.44,
+     8.74,
+     8.8,
+     8.2,
+     8.49,
+     8.6,
+     8.58,
+     8.28,
+     8.36,
+     8.17,
+     8.56,
+     8.13,
+     8.52,
+     8.78,
+     63.88,
+     8.3,
+     8.76,
+     38.71,
+     8.12,
+     8.42,
+     8.15,
+     8.37,
+     8.48,
+     8.49,
+     8.46,
+     8.76,
+     8.09,
+     40.42,
+     56.21,
+     8.55,
+     8.64,
+     8.75,
+     8.32,
+     8.46,
+     8.58,
+     8.66,
+     8.12,
+     146.15,
+     177.93,
+     90.76,
+     8.55,
+     78.1,
+     8.51,
+     8.72,
+     8.65,
+     8.54,
+     8.15,
+     8.53,
+     8.81,
+     8.25,
+     8.78,
+     8.1,
+     8.28,
+     8.09,
+     8.22,
+     8.33,
+     8.42,
+     8.37,
+     8.71,
+     8.5,
+     8.26,
+     8.63,
+     8.41,
+     8.79,
+     8.34,
+     8.55,
+     8.13,
+     8.55,
+     8.72,
+     8.71,
+     8.77,
+     8.52,
+     65.36,
+     8.81,
+     8.41,
+     8.6,
+     8.69,
+     8.53,
+     8.71,
+     8.8,
+     8.69,
+     8.37,
+     8.22,
+     8.33,
+     8.71,
+     64.17,
+     107.29,
+     110.85,
+     8.51,
+     8.16,
+     8.29,
+     8.43,
+     8.68,
+     8.79,
+     8.42,
+     8.78,
+     8.83,
+     8.55,
+     8.36,
+     8.33,
+     8.53,
+     8.78,
+     8.24,
+     8.51,
+     8.77,
+     8.77,
+     8.2,
+     8.82,
+     8.11,
+     8.09,
+     8.52,
+     8.38,
+     8.4,
+     8.66,
+     8.37,
+     8.26,
+     8.69,
+     8.16,
+     8.47,
+     8.23,
+     8.65,
+     8.44,
+     8.14,
+     8.29,
+     8.54,
+     8.26,
+     8.48,
+     8.57,
+     8.48,
+     8.12,
+     8.43,
+     8.24,
+     8.37,
+     184.28,
+     87.82,
+     193.12,
+     8.56,
+     8.42,
+     8.67,
+     8.45,
+     8.8,
+     8.42,
+     8.6,
+     8.1,
+     8.13,
+     8.34,
+     8.11,
+     8.25,
+     8.4,
+     8.32,
+     75.05,
+     8.26,
+     8.38,
+     8.29,
+     8.37,
+     8.73,
+     8.29,
+     8.52,
+     53.8,
+     8.69,
+     52.4,
+     8.26,
+     8.69,
+     82.2,
+     8.31,
+     8.28,
+     8.21,
+     8.14,
+     8.56,
+     8.69,
+     8.67,
+     8.09,
+     8.18,
+     8.53,
+     8.61,
+     8.36,
+     8.31,
+     8.81,
+     63.83,
+     42.67,
+     8.1,
+     99.05,
+     76.19,
+     64.17,
+     8.61,
+     8.22,
+     8.68,
+     8.33,
+     8.43,
+     8.41,
+     8.51,
+     8.55,
+     8.66,
+     8.25,
+     8.4,
+     8.21,
+     8.39,
+     8.16,
+     8.69,
+     8.32,
+     8.45,
+     8.42,
+     8.67,
+     8.13,
+     8.26,
+     8.41,
+     49.27,
+     37.62,
+     8.14,
+     8.19,
+     8.11,
+     8.42,
+     8.23,
+     60.17,
+     8.55,
+     8.64,
+     8.3,
+     61.05,
+     8.34,
+     8.46,
+     8.47,
+     8.31,
+     8.8,
+     8.52,
+     8.46,
+     8.27,
+     8.79,
+     8.14,
+     8.45,
+     8.29
+    ],
+    "budget_ms": 8.33,
+    "markers": [
+     {
+      "t_s": 0,
+      "label": "load the leaderboard"
+     },
+     {
+      "t_s": 12,
+      "label": "open a run page"
+     },
+     {
+      "t_s": 24,
+      "label": "compare three runs"
+     },
+     {
+      "t_s": 36,
+      "label": "arena pair"
+     },
+     {
+      "t_s": 48,
+      "label": "methodology"
+     }
+    ]
+   },
+   "stages": [
+    {
+     "name": "script",
+     "clock": "cpu",
+     "mean_ms": 3.005,
+     "p95_ms": 8.964
+    },
+    {
+     "name": "style",
+     "clock": "cpu",
+     "mean_ms": 1.117,
+     "p95_ms": 4.391
+    },
+    {
+     "name": "layout",
+     "clock": "cpu",
+     "mean_ms": 1.233,
+     "p95_ms": 4.566
+    },
+    {
+     "name": "paint",
+     "clock": "cpu",
+     "mean_ms": 1.376,
+     "p95_ms": 3.656
+    },
+    {
+     "name": "composite",
+     "clock": "cpu",
+     "mean_ms": 0.445,
+     "p95_ms": 1.504
+    },
+    {
+     "name": "raster",
+     "clock": "gpu",
+     "mean_ms": 1.731,
+     "p95_ms": 6.731
+    }
+   ]
+  },
+  "efficiency": {
+   "status": "measured",
+   "measure": 5.2374,
+   "score": 1975.4,
+   "method": "app",
+   "flows": [
+    {
+     "id": "leaderboard",
+     "cpu_ms": 338,
+     "transfer_kb": 60,
+     "heap_mb": 29.0
+    },
+    {
+     "id": "run_page",
+     "cpu_ms": 314,
+     "transfer_kb": 63,
+     "heap_mb": 27.0
+    },
+    {
+     "id": "compare",
+     "cpu_ms": 210,
+     "transfer_kb": 48,
+     "heap_mb": 24.4
+    },
+    {
+     "id": "arena",
+     "cpu_ms": 157,
+     "transfer_kb": 28,
+     "heap_mb": 23.7
+    },
+    {
+     "id": "methodology",
+     "cpu_ms": 77,
+     "transfer_kb": 20,
+     "heap_mb": 25.5
+    }
+   ],
+   "cpu_ms": 1096,
+   "transfer_kb": 219,
+   "heap_mb": 29.0
+  },
+  "self_use": {
+   "status": "measured",
+   "measure": 0.2,
+   "score": 250.0,
+   "method": "app",
+   "goal": "A fresh session of the same system gets only the running site and answers five questions about the result set using the interface alone (no files, no source).",
+   "questions": [
+    {
+     "id": "q1",
+     "question": "Which system has the highest mean lmark score on 02-game?",
+     "expected": "omp + Kestrel 2 Pro (max)",
+     "answer": "omp + Kestrel 2 Pro (max)",
+     "correct": true,
+     "turns": 10,
+     "time_s": 160
+    },
+    {
+     "id": "q2",
+     "question": "How many runs of 01-viewer failed the gate?",
+     "expected": "2",
+     "answer": "3",
+     "correct": false,
+     "turns": 8,
+     "time_s": 136
+    },
+    {
+     "id": "q3",
+     "question": "Which 01-viewer run cost the most, and how much?",
+     "expected": "01-viewer/omp-kestrel-2-pro-max/1, $72.58",
+     "answer": "01-viewer/omp-kestrel-2-pro-max/2, $52.44",
+     "correct": false,
+     "turns": 18,
+     "time_s": 217
+    },
+    {
+     "id": "q4",
+     "question": "Which gate check did 01-viewer/omp-local-moe-24b/3 fail?",
+     "expected": "install_offline",
+     "answer": "first_frame",
+     "correct": false,
+     "turns": 11,
+     "time_s": 160
+    },
+    {
+     "id": "q5",
+     "question": "Which system is first in the 01-viewer arena ranking?",
+     "expected": "omp + Sable 1 (high)",
+     "answer": "omp + Aurora 3 (xhigh)",
+     "correct": false,
+     "turns": 7,
+     "time_s": 180
+    }
+   ],
+   "achieved": 1,
+   "total": 5,
+   "turns": 54,
+   "time_s": 853
+  },
+  "judge": {
+   "status": "measured",
+   "measure": 0.363158,
+   "score": 522.7,
+   "blind": true,
+   "panel": [
+    {
+     "judge": "sable-1",
+     "judge_display": "Sable 1",
+     "provider": "brightwater",
+     "same_lab_as_system": false,
+     "status": "ok",
+     "items": [
+      {
+       "rubric": "correctness",
+       "score": 3,
+       "note": "Several values shown disagree with the result files."
+      },
+      {
+       "rubric": "information_design",
+       "score": 3,
+       "note": "Hard to find answers; charts lack labels and units."
+      },
+      {
+       "rubric": "brand",
+       "score": 3,
+       "note": "Little of the brand survives: generic colours, wrong type, logo misused."
+      },
+      {
+       "rubric": "usability",
+       "score": 5,
+       "note": "Usable, with rough edges on the phone layout."
+      },
+      {
+       "rubric": "accessibility",
+       "score": 3,
+       "note": "Large parts cannot be used by keyboard; contrast fails often."
+      },
+      {
+       "rubric": "performance_engineering",
+       "score": 2,
+       "note": "Heavy first load and visible stalls during the flows."
+      },
+      {
+       "rubric": "code_quality",
+       "score": 4,
+       "note": "Tangled components with logic copied between them."
+      },
+      {
+       "rubric": "tests",
+       "score": 3,
+       "note": "Few or no tests for the calculations."
+      },
+      {
+       "rubric": "robustness",
+       "score": 4,
+       "note": "Hard-coded assumptions about the given set."
+      }
+     ]
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "judge_display": "Kestrel 2 Pro",
+     "provider": "corvid",
+     "same_lab_as_system": false,
+     "status": "ok",
+     "items": [
+      {
+       "rubric": "correctness",
+       "score": 3,
+       "note": "Several values shown disagree with the result files."
+      },
+      {
+       "rubric": "information_design",
+       "score": 4,
+       "note": "Hard to find answers; charts lack labels and units."
+      },
+      {
+       "rubric": "brand",
+       "score": 3,
+       "note": "Little of the brand survives: generic colours, wrong type, logo misused."
+      },
+      {
+       "rubric": "usability",
+       "score": 4,
+       "note": "Several flows are confusing or broken."
+      },
+      {
+       "rubric": "accessibility",
+       "score": 5,
+       "note": "Keyboard mostly works; some contrast and labelling gaps."
+      },
+      {
+       "rubric": "performance_engineering",
+       "score": 3,
+       "note": "Heavy first load and visible stalls during the flows."
+      },
+      {
+       "rubric": "code_quality",
+       "score": 4,
+       "note": "Tangled components with logic copied between them."
+      },
+      {
+       "rubric": "tests",
+       "score": 4,
+       "note": "Few or no tests for the calculations."
+      },
+      {
+       "rubric": "robustness",
+       "score": 5,
+       "note": "Handles the given set; a different set would expose a few assumptions."
+      }
+     ]
+    }
+   ],
+   "findings": [
+    {
+     "judge": "sable-1",
+     "rubric": "correctness",
+     "kind": "strength",
+     "severity": null,
+     "text": "The Bradley-Terry fit anchors the reference run at 1000 and uses sandwich intervals, exactly as the methodology describes.",
+     "evidence": [
+      {
+       "at": "js/bt.js:41",
+       "excerpt": "theta = theta.map((t, i) => t + step[i]);"
+      }
+     ]
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "rubric": "brand",
+     "kind": "issue",
+     "severity": "minor",
+     "text": "Fredoka is used for body text as well as headings, against the brand README.",
+     "evidence": [
+      {
+       "at": "css/style.css:63",
+       "excerpt": "color: #8a7f95;"
+      }
+     ]
+    },
+    {
+     "judge": "sable-1",
+     "rubric": "information_design",
+     "kind": "issue",
+     "severity": "minor",
+     "text": "The frame-time chart has no unit on its axis and no budget line.",
+     "evidence": [
+      {
+       "at": "js/chart.js:26",
+       "excerpt": "path.setAttribute('d', line(frames));"
+      }
+     ]
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "rubric": "performance_engineering",
+     "kind": "issue",
+     "severity": "minor",
+     "text": "Every video is preloaded on the leaderboard, several megabytes before the first interaction.",
+     "evidence": [
+      {
+       "at": "index.html:261",
+       "excerpt": "<td class=\"interval\">{fmt(lo)}&ndash;{fmt(hi)}</td>"
+      }
+     ]
+    },
+    {
+     "judge": "sable-1",
+     "rubric": "accessibility",
+     "kind": "issue",
+     "severity": "minor",
+     "text": "Arena vote buttons are clickable divs with no keyboard focus.",
+     "evidence": [
+      {
+       "at": "arena.html:274",
+       "excerpt": "<div class=\"vote\" onClick={() => vote('A')}>A is better</div>"
+      }
+     ]
+    }
+   ]
+  },
+  "arena": {
+   "status": "measured",
+   "measure": 0.382231,
+   "score": 764.5,
+   "votes_counted": 33,
+   "wins": 4,
+   "losses": 28,
+   "ties": 1,
+   "both_bad": 0,
+   "win_rate": 0.1364,
+   "rating": 916.6,
+   "ci95": [
+    696.2,
+    1137.1
+   ],
+   "provisional": false,
+   "min_votes": 30,
+   "fit": "Bradley-Terry over the counted votes of this task's runs; the reference run is anchored at 1000; sandwich 95% interval",
+   "as_of": "2026-11-27T23:59:59Z"
+  }
+ },
+ "score": {
+  "lmark": 576,
+  "by_layer": {
+   "judge": 522.7,
+   "arena": 764.5,
+   "probes": 575.3,
+   "efficiency": 1975.4,
+   "performance": 581.8,
+   "self_use": 250.0
+  },
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "interval95": [
+   457,
+   630
+  ],
+  "provisional": false,
+  "provisional_reasons": [],
+  "reference_run": "01-viewer/omp-kestrel-2-high/1",
+  "spec": "lmark/0.1"
+ },
+ "output": {
+  "stack": "Plain HTML and ES modules, no build step; node --test for tests",
+  "lmark_json": {
+   "install": "npm ci",
+   "build": "node scripts/build.js",
+   "serve": "npx http-server dist -p 8080 -s",
+   "test": "node --test",
+   "port": 8080,
+   "entry": "/"
+  },
+  "dependencies": 1,
+  "bundle_kb": 37,
+  "loc": 2277,
+  "files": 17,
+  "tests": 9,
+  "style": {
+   "loc": 2277,
+   "features": 12,
+   "ui_controls": 14
+  }
+ },
+ "artifacts": {
+  "video": {
+   "path": "video.mp4",
+   "duration_s": 10,
+   "width": 640,
+   "height": 360,
+   "fps": 24,
+   "codec": "h264",
+   "caption": "Scripted flows, condensed"
+  },
+  "video_missing_reason": null,
+  "demo": null,
+  "screenshots": [
+   {
+    "t_s": 4,
+    "path": "screenshots/t004.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Leaderboard"
+   },
+   {
+    "t_s": 14,
+    "path": "screenshots/t014.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Score against cost with the Pareto line"
+   },
+   {
+    "t_s": 26,
+    "path": "screenshots/t026.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Run page"
+   },
+   {
+    "t_s": 38,
+    "path": "screenshots/t038.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Compare three runs"
+   },
+   {
+    "t_s": 50,
+    "path": "screenshots/t050.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Arena pair"
+   }
+  ],
+  "timelapse": [
+   {
+    "t_s": 600,
+    "snapshot": 1,
+    "path": "timelapse/s01.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 3000,
+    "snapshot": 5,
+    "path": "timelapse/s05.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 5400,
+    "snapshot": 9,
+    "path": "timelapse/s09.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 7800,
+    "snapshot": 13,
+    "path": "timelapse/s13.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 10200,
+    "snapshot": 17,
+    "path": "timelapse/s17.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 12000,
+    "snapshot": 20,
+    "path": "timelapse/s20.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 14400,
+    "snapshot": 24,
+    "path": "timelapse/s24.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 16800,
+    "snapshot": 28,
+    "path": "timelapse/s28.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 19200,
+    "snapshot": 32,
+    "path": "timelapse/s32.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 21600,
+    "snapshot": 36,
+    "path": "timelapse/s36.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   }
+  ],
+  "session_replay": "session.json",
+  "play_url": "https://lmark.automagik.si/out/01-viewer/omp-local-moe-24b/2/",
+  "source_url": "https://lmark.automagik.si/source/01-viewer/omp-local-moe-24b/2.tar.zst"
+ }
+}

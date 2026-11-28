@@ -1,0 +1,3104 @@
+{
+ "out": "~/lmark/tasks/01-viewer/starter/fixtures",
+ "runs": {
+  "01-viewer/omp-kestrel-2-high/1": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 1200,
+     "snapshot": 2,
+     "path": "timelapse/s02.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 4837,
+   "states": [
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "kestrel",
+   "first_snapshot": 4,
+   "q": 0.6683608512318562,
+   "lmark": 1000
+  },
+  "01-viewer/omp-aurora-3-xhigh/1": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 11400,
+     "snapshot": 19,
+     "path": "timelapse/s19.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 11650,
+   "states": [
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "aurora",
+   "first_snapshot": 4,
+   "q": 0.8129898032426549,
+   "lmark": 1113
+  },
+  "01-viewer/omp-sable-1-high/1": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10200,
+     "snapshot": 17,
+     "path": "timelapse/s17.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 10231,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "sable",
+   "first_snapshot": 5,
+   "q": 0.8910032603972956,
+   "lmark": 1260
+  },
+  "01-viewer/omp-kestrel-2-pro-max/1": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 9465,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "kestrelpro",
+   "first_snapshot": 6,
+   "q": 0.8354944461388593,
+   "lmark": 1053
+  },
+  "01-viewer/omp-aurora-3-xhigh/2": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10200,
+     "snapshot": 17,
+     "path": "timelapse/s17.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 10582,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "aurora",
+   "first_snapshot": 6,
+   "q": 0.814033332801195,
+   "lmark": 1126
+  },
+  "01-viewer/omp-tern-4-high/1": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 1800,
+     "snapshot": 3,
+     "path": "timelapse/s03.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 6000,
+     "snapshot": 10,
+     "path": "timelapse/s10.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 7468,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true
+   ],
+   "stack": "tern",
+   "first_snapshot": 10,
+   "q": 0.551392357159943,
+   "lmark": 755
+  },
+  "01-viewer/omp-local-moe-24b/1": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 9600,
+     "snapshot": 16,
+     "path": "timelapse/s16.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 12000,
+     "snapshot": 20,
+     "path": "timelapse/s20.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 14400,
+     "snapshot": 24,
+     "path": "timelapse/s24.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 16200,
+     "snapshot": 27,
+     "path": "timelapse/s27.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 18600,
+     "snapshot": 31,
+     "path": "timelapse/s31.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 21000,
+     "snapshot": 35,
+     "path": "timelapse/s35.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 21050,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "localmoe",
+   "first_snapshot": 20,
+   "q": 0.38481076184820223,
+   "lmark": 704
+  },
+  "01-viewer/omp-aurora-3-xhigh/3": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10200,
+     "snapshot": 17,
+     "path": "timelapse/s17.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 10399,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "aurora",
+   "first_snapshot": 6,
+   "q": 0.8370741622217356,
+   "lmark": 1136
+  },
+  "01-viewer/omp-kestrel-2-high/2": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 1800,
+     "snapshot": 3,
+     "path": "timelapse/s03.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 3600,
+     "snapshot": 6,
+     "path": "timelapse/s06.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 5502,
+   "states": [
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "kestrel",
+   "first_snapshot": 3,
+   "q": 0.6654471751936114,
+   "lmark": 1019
+  },
+  "01-viewer/omp-sable-1-high/2": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3600,
+     "snapshot": 6,
+     "path": "timelapse/s06.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 8902,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "sable",
+   "first_snapshot": 6,
+   "q": 0.883936095717567,
+   "lmark": 1174
+  },
+  "01-viewer/omp-local-moe-24b/2": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 7800,
+     "snapshot": 13,
+     "path": "timelapse/s13.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10200,
+     "snapshot": 17,
+     "path": "timelapse/s17.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 12000,
+     "snapshot": 20,
+     "path": "timelapse/s20.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 14400,
+     "snapshot": 24,
+     "path": "timelapse/s24.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 16800,
+     "snapshot": 28,
+     "path": "timelapse/s28.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 19200,
+     "snapshot": 32,
+     "path": "timelapse/s32.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 21600,
+     "snapshot": 36,
+     "path": "timelapse/s36.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 21677,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "localmoe",
+   "first_snapshot": 13,
+   "q": 0.34556004716121885,
+   "lmark": 576
+  },
+  "01-viewer/omp-aurora-3-xhigh/4": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 11400,
+     "snapshot": 19,
+     "path": "timelapse/s19.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 11976,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "aurora",
+   "first_snapshot": 5,
+   "q": 0.8187574579684591,
+   "lmark": 1091
+  },
+  "01-viewer/omp-kestrel-2-pro-max/2": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9600,
+     "snapshot": 16,
+     "path": "timelapse/s16.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 12000,
+     "snapshot": 20,
+     "path": "timelapse/s20.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 12356,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "kestrelpro",
+   "first_snapshot": 7,
+   "q": 0.8050359676421154,
+   "lmark": 1056
+  },
+  "01-viewer/omp-tern-4-high/2": {
+   "shots": [
+    [
+     4,
+     "broken",
+     "Gate at 4 s: the table stops at the first failed run"
+    ],
+    [
+     30,
+     "broken",
+     "Gate at 30 s"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 1800,
+     "snapshot": 3,
+     "path": "timelapse/s03.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    }
+   ],
+   "video": null,
+   "kind": "app",
+   "fail": "console_errors",
+   "wall_s": 7181,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false
+   ],
+   "stack": "tern",
+   "first_snapshot": 6,
+   "q": 0.5673551435629925,
+   "lmark": 0
+  },
+  "01-viewer/omp-local-moe-24b/3": {
+   "shots": [
+    [
+     0,
+     "error",
+     "Gate: the install failed"
+    ]
+   ],
+   "timelapse": [],
+   "video": null,
+   "kind": "app",
+   "fail": "install_offline",
+   "wall_s": 26738,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "stack": "localmoe",
+   "first_snapshot": 17,
+   "q": 0.37235213766067826,
+   "lmark": 0
+  },
+  "01-viewer/omp-local-moe-24b/4": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 7800,
+     "snapshot": 13,
+     "path": "timelapse/s13.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 10800,
+     "snapshot": 18,
+     "path": "timelapse/s18.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 14400,
+     "snapshot": 24,
+     "path": "timelapse/s24.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 18000,
+     "snapshot": 30,
+     "path": "timelapse/s30.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 21600,
+     "snapshot": 36,
+     "path": "timelapse/s36.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 24600,
+     "snapshot": 41,
+     "path": "timelapse/s41.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 28200,
+     "snapshot": 47,
+     "path": "timelapse/s47.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 31800,
+     "snapshot": 53,
+     "path": "timelapse/s53.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 32000,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "localmoe",
+   "first_snapshot": 19,
+   "q": 0.4153674278600042,
+   "lmark": 566
+  },
+  "01-viewer/omp-aurora-3-xhigh/5": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10200,
+     "snapshot": 17,
+     "path": "timelapse/s17.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 10415,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "aurora",
+   "first_snapshot": 5,
+   "q": 0.7839365393919573,
+   "lmark": 1097
+  },
+  "01-viewer/omp-local-moe-24b/5": {
+   "shots": [
+    [
+     4,
+     "leaderboard",
+     "Leaderboard"
+    ],
+    [
+     14,
+     "charts",
+     "Score against cost with the Pareto line"
+    ],
+    [
+     26,
+     "run",
+     "Run page"
+    ],
+    [
+     38,
+     "compare",
+     "Compare three runs"
+    ],
+    [
+     50,
+     "arena",
+     "Arena pair"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 5400,
+     "snapshot": 9,
+     "path": "timelapse/s09.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10800,
+     "snapshot": 18,
+     "path": "timelapse/s18.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 13200,
+     "snapshot": 22,
+     "path": "timelapse/s22.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 15600,
+     "snapshot": 26,
+     "path": "timelapse/s26.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 18600,
+     "snapshot": 31,
+     "path": "timelapse/s31.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 21000,
+     "snapshot": 35,
+     "path": "timelapse/s35.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 23400,
+     "snapshot": 39,
+     "path": "timelapse/s39.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scripted flows, condensed"
+   },
+   "kind": "app",
+   "fail": null,
+   "wall_s": 23763,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "localmoe",
+   "first_snapshot": 13,
+   "q": 0.3149781042106983,
+   "lmark": 588
+  },
+  "02-game/omp-kestrel-2-high/1": {
+   "shots": [
+    [
+     6,
+     1,
+     "Level 1: calm sea at dusk"
+    ],
+    [
+     30,
+     3,
+     "Level 3: rising wind, first rain"
+    ],
+    [
+     54,
+     5,
+     "Level 5: storm front and lightning"
+    ],
+    [
+     78,
+     7,
+     "Level 7: storm"
+    ],
+    [
+     92,
+     8,
+     "Level 8: peak of the storm"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 11400,
+     "snapshot": 19,
+     "path": "timelapse/s19.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scored pass, condensed"
+   },
+   "kind": "game",
+   "fail": null,
+   "wall_s": 11578,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "kestrel",
+   "first_snapshot": 5,
+   "q": 0.6383898262826976,
+   "lmark": 1000
+  },
+  "02-game/omp-aurora-3-xhigh/1": {
+   "shots": [
+    [
+     6,
+     1,
+     "Level 1: calm sea at dusk"
+    ],
+    [
+     30,
+     3,
+     "Level 3: rising wind, first rain"
+    ],
+    [
+     54,
+     5,
+     "Level 5: storm front and lightning"
+    ],
+    [
+     78,
+     7,
+     "Level 7: storm"
+    ],
+    [
+     92,
+     8,
+     "Level 8: peak of the storm"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 11400,
+     "snapshot": 19,
+     "path": "timelapse/s19.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 13200,
+     "snapshot": 22,
+     "path": "timelapse/s22.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 15000,
+     "snapshot": 25,
+     "path": "timelapse/s25.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 17400,
+     "snapshot": 29,
+     "path": "timelapse/s29.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scored pass, condensed"
+   },
+   "kind": "game",
+   "fail": null,
+   "wall_s": 17461,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "aurora",
+   "first_snapshot": 8,
+   "q": 0.7218336787165848,
+   "lmark": 1136
+  },
+  "02-game/omp-sable-1-high/1": {
+   "shots": [
+    [
+     6,
+     1,
+     "Level 1: calm sea at dusk"
+    ],
+    [
+     30,
+     3,
+     "Level 3: rising wind, first rain"
+    ],
+    [
+     54,
+     5,
+     "Level 5: storm front and lightning"
+    ],
+    [
+     78,
+     7,
+     "Level 7: storm"
+    ],
+    [
+     92,
+     8,
+     "Level 8: peak of the storm"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9600,
+     "snapshot": 16,
+     "path": "timelapse/s16.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 11400,
+     "snapshot": 19,
+     "path": "timelapse/s19.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 13800,
+     "snapshot": 23,
+     "path": "timelapse/s23.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scored pass, condensed"
+   },
+   "kind": "game",
+   "fail": null,
+   "wall_s": 14373,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "sable",
+   "first_snapshot": 9,
+   "q": 0.8216377459221976,
+   "lmark": 1195
+  },
+  "02-game/omp-kestrel-2-pro-max/1": {
+   "shots": [
+    [
+     6,
+     1,
+     "Level 1: calm sea at dusk"
+    ],
+    [
+     30,
+     3,
+     "Level 3: rising wind, first rain"
+    ],
+    [
+     54,
+     5,
+     "Level 5: storm front and lightning"
+    ],
+    [
+     78,
+     7,
+     "Level 7: storm"
+    ],
+    [
+     92,
+     8,
+     "Level 8: peak of the storm"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 2400,
+     "snapshot": 4,
+     "path": "timelapse/s04.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4200,
+     "snapshot": 7,
+     "path": "timelapse/s07.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 6600,
+     "snapshot": 11,
+     "path": "timelapse/s11.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 8400,
+     "snapshot": 14,
+     "path": "timelapse/s14.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 10200,
+     "snapshot": 17,
+     "path": "timelapse/s17.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 12600,
+     "snapshot": 21,
+     "path": "timelapse/s21.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 14400,
+     "snapshot": 24,
+     "path": "timelapse/s24.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 16200,
+     "snapshot": 27,
+     "path": "timelapse/s27.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    }
+   ],
+   "video": {
+    "path": "video.mp4",
+    "duration_s": 10,
+    "width": 640,
+    "height": 360,
+    "fps": 24,
+    "codec": "h264",
+    "caption": "Scored pass, condensed"
+   },
+   "kind": "game",
+   "fail": null,
+   "wall_s": 16250,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   "stack": "kestrelpro",
+   "first_snapshot": 9,
+   "q": 0.8898703908505916,
+   "lmark": 1314
+  },
+  "02-game/omp-tern-4-high/1": {
+   "shots": [
+    [
+     30,
+     "blank",
+     "Gate at 30 s: no frame"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 3000,
+     "snapshot": 5,
+     "path": "timelapse/s05.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 7200,
+     "snapshot": 12,
+     "path": "timelapse/s12.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": true
+    },
+    {
+     "t_s": 11400,
+     "snapshot": 19,
+     "path": "timelapse/s19.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    }
+   ],
+   "video": null,
+   "kind": "game",
+   "fail": "first_frame",
+   "wall_s": 11751,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false
+   ],
+   "stack": "tern",
+   "first_snapshot": 10,
+   "q": 0.5361342106951442,
+   "lmark": 0
+  },
+  "02-game/omp-local-moe-24b/1": {
+   "shots": [
+    [
+     6,
+     1,
+     "Level 1 (drawn with three.js)"
+    ],
+    [
+     54,
+     5,
+     "Level 5 (drawn with three.js)"
+    ],
+    [
+     78,
+     7,
+     "Level 7 (drawn with three.js)"
+    ],
+    [
+     92,
+     8,
+     "Level 8 (drawn with three.js)"
+    ]
+   ],
+   "timelapse": [
+    {
+     "t_s": 600,
+     "snapshot": 1,
+     "path": "timelapse/s01.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 4800,
+     "snapshot": 8,
+     "path": "timelapse/s08.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 9000,
+     "snapshot": 15,
+     "path": "timelapse/s15.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 13200,
+     "snapshot": 22,
+     "path": "timelapse/s22.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 17400,
+     "snapshot": 29,
+     "path": "timelapse/s29.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 21000,
+     "snapshot": 35,
+     "path": "timelapse/s35.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 25200,
+     "snapshot": 42,
+     "path": "timelapse/s42.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 29400,
+     "snapshot": 49,
+     "path": "timelapse/s49.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 33600,
+     "snapshot": 56,
+     "path": "timelapse/s56.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    },
+    {
+     "t_s": 37800,
+     "snapshot": 63,
+     "path": "timelapse/s63.png",
+     "width": 640,
+     "height": 360,
+     "gate_passed": false
+    }
+   ],
+   "video": null,
+   "kind": "game",
+   "fail": "dependencies",
+   "wall_s": 37881,
+   "states": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   "stack": "localmoe",
+   "first_snapshot": 23,
+   "q": 0.29940264785362214,
+   "lmark": 0
+  }
+ },
+ "board": {
+  "01-viewer": [
+   {
+    "system": "omp + Sable 1 (high)",
+    "score": 1217.0,
+    "lo": 1177.2,
+    "hi": 1256.8,
+    "cost": 48.0101,
+    "runs": 2,
+    "passed": 2
+   },
+   {
+    "system": "omp + Aurora 3 (xhigh)",
+    "score": 1112.6,
+    "lo": 1097.8,
+    "hi": 1127.4,
+    "cost": 36.685,
+    "runs": 5,
+    "passed": 5
+   },
+   {
+    "system": "omp + Kestrel 2 Pro (max)",
+    "score": 1054.5,
+    "lo": 1053.1,
+    "hi": 1055.9,
+    "cost": 62.5121,
+    "runs": 2,
+    "passed": 2
+   },
+   {
+    "system": "omp + Kestrel 2 (high)",
+    "score": 1009.5,
+    "lo": 1000.7,
+    "hi": 1018.3,
+    "cost": 12.3944,
+    "runs": 2,
+    "passed": 2
+   },
+   {
+    "system": "omp + Local-MoE 24B (local)",
+    "score": 486.8,
+    "lo": 230.8,
+    "hi": 650.8,
+    "cost": 0.1217,
+    "runs": 5,
+    "passed": 4
+   },
+   {
+    "system": "omp + Tern 4 (high)",
+    "score": 377.5,
+    "lo": 28.3,
+    "hi": 726.7,
+    "cost": 1.7238,
+    "runs": 2,
+    "passed": 1
+   }
+  ],
+  "02-game": [
+   {
+    "system": "omp + Kestrel 2 Pro (max)",
+    "score": 1314.0,
+    "lo": 1272.0,
+    "hi": 1335.0,
+    "cost": 91.3163,
+    "runs": 1,
+    "passed": 1
+   },
+   {
+    "system": "omp + Sable 1 (high)",
+    "score": 1195.0,
+    "lo": 1158.0,
+    "hi": 1216.0,
+    "cost": 59.4683,
+    "runs": 1,
+    "passed": 1
+   },
+   {
+    "system": "omp + Aurora 3 (xhigh)",
+    "score": 1136.0,
+    "lo": 1072.0,
+    "hi": 1175.0,
+    "cost": 53.3455,
+    "runs": 1,
+    "passed": 1
+   },
+   {
+    "system": "omp + Kestrel 2 (high)",
+    "score": 1000.0,
+    "lo": 996.0,
+    "hi": 1004.0,
+    "cost": 14.6211,
+    "runs": 1,
+    "passed": 1
+   },
+   {
+    "system": "omp + Local-MoE 24B (local)",
+    "score": 0.0,
+    "lo": 0.0,
+    "hi": 0.0,
+    "cost": 0.1871,
+    "runs": 1,
+    "passed": 0
+   },
+   {
+    "system": "omp + Tern 4 (high)",
+    "score": 0.0,
+    "lo": 0.0,
+    "hi": 0.0,
+    "cost": 2.404,
+    "runs": 1,
+    "passed": 0
+   }
+  ]
+ }
+}

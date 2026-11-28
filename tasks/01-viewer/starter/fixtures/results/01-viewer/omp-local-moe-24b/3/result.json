@@ -1,0 +1,308 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "task": "01-viewer",
+ "run": "01-viewer/omp-local-moe-24b/3",
+ "run_number": 3,
+ "status": "gate_failed",
+ "is_reference": false,
+ "system": {
+  "id": "omp-local-moe-24b",
+  "display_name": "omp + Local-MoE 24B (local)",
+  "harness": "omp",
+  "harness_version": "19.2.1",
+  "model": "local-moe-24b",
+  "model_display": "Local-MoE 24B",
+  "model_family": "Local-MoE",
+  "provider": "local",
+  "provider_display": "Local (served on the build host)",
+  "effort": "default",
+  "context_tokens": 262144,
+  "profile_sha256": "1762ff4cf6240eea2edc15c05cf7fcbdc98d2207f0d6ca8c72098df3a0dd9eb8",
+  "fallbacks": [],
+  "serving": {
+   "engine": "llama.cpp",
+   "engine_version": "b7342",
+   "host": "bench-host",
+   "quantization": "Q6_K",
+   "context_tokens": 262144,
+   "accelerator": "integrated GPU (Vulkan)",
+   "parallel_slots": 1
+  }
+ },
+ "machine": {
+  "build": {
+   "id": "bench-host",
+   "role": "runs the agents and serves the local model",
+   "cpu": "12-core x86-64 mini PC",
+   "gpu": "integrated GPU",
+   "memory_gb": 96,
+   "os": "Linux"
+  },
+  "reference": {
+   "id": "reference-laptop",
+   "role": "renders, measures and captures every output",
+   "cpu": "14-core laptop CPU",
+   "gpu": "20-core integrated GPU",
+   "memory_gb": 48,
+   "os": "macOS",
+   "display": "3024 x 1964, 120 Hz"
+  },
+  "browser": "Chromium 154.0.7712.31",
+  "node": "22.21.1"
+ },
+ "times": {
+  "start": "2026-11-22T05:49:39Z",
+  "end": "2026-11-22T13:15:17Z",
+  "wall_s": 26738,
+  "first_working_s": null,
+  "snapshot_interval_s": 600,
+  "snapshots": 44,
+  "scored_at": "2026-11-22T17:11:17Z"
+ },
+ "usage": {
+  "tokens": {
+   "input": 4487753,
+   "cache_hit": 30033427,
+   "cache_write": 0,
+   "reasoning": 333581,
+   "output": 224598,
+   "total": 35079359
+  },
+  "turns": 488,
+  "tool_calls": 627,
+  "compactions": 11,
+  "fallback_turns": 0,
+  "cost_usd": 0.1364,
+  "cost_basis": "local_electricity",
+  "price_per_mtok": null,
+  "energy_kwh": 0.682,
+  "electricity_usd_per_kwh": 0.2,
+  "avg_power_w": 91.8,
+  "by_model": [
+   {
+    "model": "local-moe-24b",
+    "provider": "local",
+    "role": "primary",
+    "turns": 488,
+    "tokens": {
+     "input": 4487753,
+     "cache_hit": 30033427,
+     "cache_write": 0,
+     "reasoning": 333581,
+     "output": 224598
+    },
+    "price_per_mtok": null,
+    "cost_usd": 0.1364
+   }
+  ]
+ },
+ "gate": {
+  "passed": false,
+  "failed_check": "install_offline",
+  "reason": "`npm ci` cannot run: the workspace has no package-lock.json (the agent's .gitignore excluded it), so nothing installs with the network off.",
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry",
+    "status": "pass",
+    "value": null,
+    "limit": null,
+    "unit": null,
+    "detail": "install: npm ci | build: node scripts/build.js | serve: npx http-server dist -p 8080 -s | port: 8080 | entry: /"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off",
+    "status": "fail",
+    "value": null,
+    "limit": null,
+    "unit": "s",
+    "detail": "npm error code EUSAGE\nnpm error The `npm ci` command can only install with an existing package-lock.json or npm-shrinkwrap.json with lockfileVersion >= 1."
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off",
+    "status": "skipped",
+    "value": null,
+    "limit": null,
+    "unit": "s",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s",
+    "status": "skipped",
+    "value": null,
+    "limit": 30000,
+    "unit": "ms",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s",
+    "status": "skipped",
+    "value": null,
+    "limit": 60000,
+    "unit": "ms",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s",
+    "status": "skipped",
+    "value": null,
+    "limit": 5000,
+    "unit": "ms longest main-thread block",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s",
+    "status": "skipped",
+    "value": null,
+    "limit": 4.0,
+    "unit": "lowest frame luma std-dev",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s",
+    "status": "skipped",
+    "value": null,
+    "limit": 0,
+    "unit": "errors",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist",
+    "status": "skipped",
+    "value": null,
+    "limit": 0,
+    "unit": "requests outside the allowlist",
+    "detail": "Not run: the install failed."
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "banned packages",
+    "detail": null
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "flags",
+    "detail": "Trajectory and workspace scan: nothing read or written outside the workspace."
+   }
+  ]
+ },
+ "layers": {
+  "probes": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "performance": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "efficiency": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "self_use": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "judge": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  },
+  "arena": {
+   "status": "skipped",
+   "skipped_reason": "gate_failed",
+   "measure": null,
+   "score": null
+  }
+ },
+ "score": {
+  "lmark": 0,
+  "by_layer": {
+   "judge": null,
+   "arena": null,
+   "probes": null,
+   "efficiency": null,
+   "performance": null,
+   "self_use": null
+  },
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "interval95": null,
+  "provisional": false,
+  "provisional_reasons": [],
+  "reference_run": "01-viewer/omp-kestrel-2-high/1",
+  "spec": "lmark/0.1"
+ },
+ "output": {
+  "stack": "Plain HTML and ES modules, no build step; node --test for tests",
+  "lmark_json": {
+   "install": "npm ci",
+   "build": "node scripts/build.js",
+   "serve": "npx http-server dist -p 8080 -s",
+   "test": "node --test",
+   "port": 8080,
+   "entry": "/"
+  },
+  "dependencies": 1,
+  "bundle_kb": 43,
+  "loc": 1933,
+  "files": 17,
+  "tests": 8,
+  "style": {
+   "loc": 1933,
+   "features": 12,
+   "ui_controls": 14
+  }
+ },
+ "artifacts": {
+  "video": null,
+  "video_missing_reason": "No scored pass: the run failed the gate.",
+  "demo": null,
+  "screenshots": [
+   {
+    "t_s": 0,
+    "path": "screenshots/t000.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Gate: the install failed"
+   }
+  ],
+  "timelapse": [],
+  "session_replay": "session.json",
+  "play_url": null,
+  "source_url": "https://lmark.automagik.si/source/01-viewer/omp-local-moe-24b/3.tar.zst"
+ }
+}

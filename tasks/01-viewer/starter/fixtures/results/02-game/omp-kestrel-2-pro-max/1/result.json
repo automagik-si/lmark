@@ -1,0 +1,1371 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "task": "02-game",
+ "run": "02-game/omp-kestrel-2-pro-max/1",
+ "run_number": 1,
+ "status": "scored",
+ "is_reference": false,
+ "system": {
+  "id": "omp-kestrel-2-pro-max",
+  "display_name": "omp + Kestrel 2 Pro (max)",
+  "harness": "omp",
+  "harness_version": "19.2.1",
+  "model": "kestrel-2-pro",
+  "model_display": "Kestrel 2 Pro",
+  "model_family": "Kestrel",
+  "provider": "corvid",
+  "provider_display": "Corvid Research",
+  "effort": "max",
+  "context_tokens": 1050000,
+  "profile_sha256": "70bce317c1c3f2f261f6ebbf6bca371c2f427577addbe5c488d2bd8796a31ffa",
+  "fallbacks": [
+   {
+    "model": "kestrel-2",
+    "provider": "corvid",
+    "when": "the primary answers HTTP 429 or 5xx for more than 2 minutes; the harness returns to the primary as soon as it answers again"
+   }
+  ],
+  "serving": null
+ },
+ "machine": {
+  "build": {
+   "id": "bench-host",
+   "role": "runs the agents and serves the local model",
+   "cpu": "12-core x86-64 mini PC",
+   "gpu": "integrated GPU",
+   "memory_gb": 96,
+   "os": "Linux"
+  },
+  "reference": {
+   "id": "reference-laptop",
+   "role": "renders, measures and captures every output",
+   "cpu": "14-core laptop CPU",
+   "gpu": "20-core integrated GPU",
+   "memory_gb": 48,
+   "os": "macOS",
+   "display": "3024 x 1964, 120 Hz"
+  },
+  "browser": "Chromium 154.0.7712.31",
+  "node": "22.21.1"
+ },
+ "times": {
+  "start": "2026-11-23T07:41:10Z",
+  "end": "2026-11-23T12:12:00Z",
+  "wall_s": 16250,
+  "first_working_s": 5400,
+  "snapshot_interval_s": 600,
+  "snapshots": 27,
+  "scored_at": "2026-11-23T13:35:00Z"
+ },
+ "usage": {
+  "tokens": {
+   "input": 3826019,
+   "cache_hit": 34434173,
+   "cache_write": 0,
+   "reasoning": 1369536,
+   "output": 220452,
+   "total": 39850180
+  },
+  "turns": 408,
+  "tool_calls": 462,
+  "compactions": 2,
+  "fallback_turns": 0,
+  "cost_usd": 91.3163,
+  "cost_basis": "api_list_price",
+  "price_per_mtok": {
+   "input": 6.0,
+   "cache_hit": 0.6,
+   "cache_write": 0.0,
+   "reasoning": 30.0,
+   "output": 30.0
+  },
+  "energy_kwh": null,
+  "electricity_usd_per_kwh": null,
+  "avg_power_w": null,
+  "by_model": [
+   {
+    "model": "kestrel-2-pro",
+    "provider": "corvid",
+    "role": "primary",
+    "turns": 408,
+    "tokens": {
+     "input": 3826019,
+     "cache_hit": 34434173,
+     "cache_write": 0,
+     "reasoning": 1369536,
+     "output": 220452
+    },
+    "price_per_mtok": {
+     "input": 6.0,
+     "cache_hit": 0.6,
+     "cache_write": 0.0,
+     "reasoning": 30.0,
+     "output": 30.0
+    },
+    "cost_usd": 91.3163
+   }
+  ]
+ },
+ "gate": {
+  "passed": true,
+  "failed_check": null,
+  "reason": null,
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry",
+    "status": "pass",
+    "value": null,
+    "limit": null,
+    "unit": null,
+    "detail": "install: npm ci | build: npm run build | serve: npx vite preview --host 127.0.0.1 --port 4173 | port: 4173 | entry: /"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off",
+    "status": "pass",
+    "value": 33.4,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off",
+    "status": "pass",
+    "value": 28.7,
+    "limit": null,
+    "unit": "s",
+    "detail": null
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s",
+    "status": "pass",
+    "value": 627,
+    "limit": 30000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s",
+    "status": "pass",
+    "value": 1416,
+    "limit": 60000,
+    "unit": "ms",
+    "detail": null
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s",
+    "status": "pass",
+    "value": 65,
+    "limit": 1,
+    "unit": "frames in the slowest second",
+    "detail": null
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s",
+    "status": "pass",
+    "value": 50.0,
+    "limit": 4.0,
+    "unit": "lowest frame luma std-dev",
+    "detail": null
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "errors",
+    "detail": null
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "requests outside the allowlist",
+    "detail": null
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "banned packages",
+    "detail": null
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace",
+    "status": "pass",
+    "value": 0,
+    "limit": 0,
+    "unit": "flags",
+    "detail": "Trajectory and workspace scan: nothing read or written outside the workspace."
+   }
+  ]
+ },
+ "layers": {
+  "probes": {
+   "status": "measured",
+   "measure": 0.976505,
+   "score": 1145.2,
+   "items": [
+    {
+     "id": "own_engine",
+     "name": "Own engine: WebGPU used directly, no engine or rendering library",
+     "kind": "probe",
+     "weight": 3,
+     "score": 1.0,
+     "passed": true,
+     "value": true,
+     "unit": null,
+     "detail": "Only the WebGPU API draws; no engine or rendering library found."
+    },
+    {
+     "id": "procedural_assets",
+     "name": "Assets are generated at runtime (share of asset bytes)",
+     "kind": "probe",
+     "weight": 2,
+     "score": 0.92,
+     "passed": false,
+     "value": 92,
+     "unit": "percent",
+     "detail": "92 of 100 percent"
+    },
+    {
+     "id": "dusk_sky",
+     "name": "Sky and light read as dusk (colour temperature and sun height)",
+     "kind": "probe",
+     "weight": 1,
+     "score": 1.0,
+     "passed": true,
+     "value": 12,
+     "unit": "samples",
+     "detail": "12 of 12 samples"
+    },
+    {
+     "id": "storm_progression",
+     "name": "Cloud cover, wind, wave height and rain rise over the scored pass",
+     "kind": "probe",
+     "weight": 2,
+     "score": 1.0,
+     "passed": true,
+     "value": 4,
+     "unit": "indicators",
+     "detail": "4 of 4 indicators"
+    },
+    {
+     "id": "ocean_motion",
+     "name": "The sea surface moves plausibly (displacement and temporal variance)",
+     "kind": "probe",
+     "weight": 2,
+     "score": 1.0,
+     "passed": true,
+     "value": 20,
+     "unit": "samples",
+     "detail": "20 of 20 samples"
+    },
+    {
+     "id": "sailing_physics",
+     "name": "The boat responds to wind, heading and waves",
+     "kind": "probe",
+     "weight": 2,
+     "score": 0.8333,
+     "passed": false,
+     "value": 5,
+     "unit": "checks",
+     "detail": "5 of 6 checks"
+    },
+    {
+     "id": "rain_lightning",
+     "name": "Rain and lightning appear in the storm phase",
+     "kind": "probe",
+     "weight": 1,
+     "score": 1.0,
+     "passed": true,
+     "value": 2,
+     "unit": "checks",
+     "detail": "2 of 2 checks"
+    },
+    {
+     "id": "bench_deterministic",
+     "name": "Two benchmark passes with one seed give identical frame hashes",
+     "kind": "probe",
+     "weight": 2,
+     "score": 1.0,
+     "passed": true,
+     "value": true,
+     "unit": null,
+     "detail": "passes"
+    },
+    {
+     "id": "step_mode",
+     "name": "Step mode advances exactly N frames and reports the state",
+     "kind": "probe",
+     "weight": 2,
+     "score": 1.0,
+     "passed": true,
+     "value": 5,
+     "unit": "checks",
+     "detail": "5 of 5 checks"
+    },
+    {
+     "id": "resize_dpr",
+     "name": "Handles resize and device pixel ratio changes",
+     "kind": "probe",
+     "weight": 1,
+     "score": 1.0,
+     "passed": true,
+     "value": 3,
+     "unit": "checks",
+     "detail": "3 of 3 checks"
+    },
+    {
+     "id": "typecheck",
+     "name": "Type check passes",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": true,
+     "unit": null,
+     "detail": "passes"
+    },
+    {
+     "id": "lint",
+     "name": "Lint passes with no errors",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": true,
+     "unit": null,
+     "detail": "passes"
+    },
+    {
+     "id": "own_tests",
+     "name": "The output's own tests pass",
+     "kind": "code_check",
+     "weight": 1,
+     "score": 1.0,
+     "passed": true,
+     "value": 62,
+     "unit": "tests",
+     "detail": "62 of 62 tests pass"
+    },
+    {
+     "id": "dependency_count",
+     "name": "Dependencies (runtime and dev)",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": 3,
+     "unit": "packages",
+     "detail": "3 packages (1 at 6 or less, 0 at 40)"
+    },
+    {
+     "id": "bundle_size",
+     "name": "JavaScript and shaders shipped (gzip)",
+     "kind": "code_check",
+     "weight": 0.5,
+     "score": 1.0,
+     "passed": true,
+     "value": 78,
+     "unit": "KB",
+     "detail": "78 KB (1 at 200 or less, 0 at 2000)"
+    }
+   ]
+  },
+  "performance": {
+   "status": "measured",
+   "measure": 47.5608,
+   "score": 1353.9,
+   "method": "game",
+   "budget_ms": 16.7,
+   "budget_broken_at_level": 5,
+   "ramp": [
+    {
+     "level": 1,
+     "label": "calm sea, 128 x 128 ocean grid, no rain",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 1813,
+     "fps": 181.3,
+     "frame_ms_p50": 5.41,
+     "frame_ms_p95": 6.7,
+     "frame_ms_p99": 9.72
+    },
+    {
+     "level": 2,
+     "label": "breeze, 256 x 256 grid",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 1325,
+     "fps": 132.5,
+     "frame_ms_p50": 7.4,
+     "frame_ms_p95": 9.15,
+     "frame_ms_p99": 10.46
+    },
+    {
+     "level": 3,
+     "label": "rising wind, 256 x 256 grid, light rain (20k drops)",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 944,
+     "fps": 94.4,
+     "frame_ms_p50": 10.38,
+     "frame_ms_p95": 13.63,
+     "frame_ms_p99": 14.51
+    },
+    {
+     "level": 4,
+     "label": "squall, 512 x 512 grid, 60k drops",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 715,
+     "fps": 71.5,
+     "frame_ms_p50": 13.71,
+     "frame_ms_p95": 17.37,
+     "frame_ms_p99": 24.04
+    },
+    {
+     "level": 5,
+     "label": "storm front, 512 x 512 grid, 120k drops, lightning",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 520,
+     "fps": 52.0,
+     "frame_ms_p50": 18.85,
+     "frame_ms_p95": 25.0,
+     "frame_ms_p99": 28.61
+    },
+    {
+     "level": 6,
+     "label": "storm, 1024 x 1024 grid, 250k drops",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 391,
+     "fps": 39.1,
+     "frame_ms_p50": 25.06,
+     "frame_ms_p95": 30.31,
+     "frame_ms_p99": 39.3
+    },
+    {
+     "level": 7,
+     "label": "storm, 1024 x 1024 grid, 500k drops, volumetric clouds",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 274,
+     "fps": 27.4,
+     "frame_ms_p50": 35.77,
+     "frame_ms_p95": 46.24,
+     "frame_ms_p99": 57.79
+    },
+    {
+     "level": 8,
+     "label": "peak storm, 2048 x 2048 grid, 1M drops",
+     "duration_s": 12,
+     "trim_s": 2,
+     "frames": 203,
+     "fps": 20.3,
+     "frame_ms_p50": 48.28,
+     "frame_ms_p95": 63.0,
+     "frame_ms_p99": 83.46
+    }
+   ],
+   "fps_harmonic_mean": 47.56,
+   "stability": {
+    "loops": 20,
+    "level": 3,
+    "loop_fps": [
+     94.86,
+     94.48,
+     94.21,
+     94.23,
+     94.23,
+     94.14,
+     94.53,
+     94.75,
+     94.86,
+     94.13,
+     94.29,
+     94.08,
+     94.18,
+     94.79,
+     93.22,
+     94.56,
+     94.11,
+     94.2,
+     94.83,
+     94.31
+    ],
+    "stability_pct": 98.27,
+    "target_pct": 97.0,
+    "passed": true
+   },
+   "timeline": {
+    "interval_ms": 250,
+    "duration_s": 96,
+    "frame_ms": [
+     15.99,
+     11.96,
+     5.33,
+     5.38,
+     5.97,
+     5.45,
+     5.79,
+     5.51,
+     5.19,
+     5.7,
+     5.35,
+     5.32,
+     5.51,
+     5.68,
+     5.32,
+     5.29,
+     5.71,
+     5.96,
+     5.65,
+     5.21,
+     5.19,
+     5.82,
+     5.96,
+     5.81,
+     5.55,
+     5.2,
+     5.51,
+     5.34,
+     5.71,
+     5.7,
+     5.56,
+     5.79,
+     5.83,
+     5.2,
+     5.83,
+     5.79,
+     5.39,
+     5.31,
+     5.25,
+     5.79,
+     5.53,
+     5.33,
+     5.58,
+     5.57,
+     5.32,
+     5.27,
+     5.66,
+     5.38,
+     15.93,
+     21.51,
+     8.04,
+     8.08,
+     7.91,
+     7.53,
+     7.89,
+     7.81,
+     7.37,
+     7.09,
+     7.38,
+     7.68,
+     7.62,
+     7.36,
+     7.33,
+     7.89,
+     7.77,
+     8.02,
+     7.47,
+     8.02,
+     7.88,
+     7.08,
+     7.62,
+     7.55,
+     7.77,
+     7.06,
+     7.9,
+     7.69,
+     8.02,
+     7.17,
+     7.46,
+     7.55,
+     7.87,
+     7.55,
+     7.86,
+     7.55,
+     7.05,
+     7.22,
+     7.91,
+     7.73,
+     7.59,
+     7.47,
+     7.14,
+     7.82,
+     7.44,
+     7.53,
+     7.27,
+     7.51,
+     26.21,
+     17.73,
+     10.67,
+     11.12,
+     9.93,
+     10.12,
+     10.31,
+     10.11,
+     11.12,
+     11.07,
+     11.29,
+     11.3,
+     10.71,
+     10.21,
+     9.99,
+     10.51,
+     10.83,
+     10.6,
+     11.03,
+     11.26,
+     10.64,
+     11.04,
+     10.72,
+     10.35,
+     11.02,
+     11.02,
+     10.17,
+     10.44,
+     10.26,
+     11.28,
+     10.91,
+     10.77,
+     10.72,
+     10.52,
+     10.44,
+     9.91,
+     9.93,
+     9.86,
+     10.65,
+     9.92,
+     10.33,
+     11.26,
+     11.14,
+     10.13,
+     9.85,
+     10.09,
+     11.25,
+     10.21,
+     39.11,
+     33.8,
+     13.91,
+     13.13,
+     13.79,
+     12.89,
+     13.71,
+     13.65,
+     14.39,
+     14.73,
+     13.01,
+     14.12,
+     14.06,
+     13.87,
+     14.5,
+     13.31,
+     13.23,
+     14.22,
+     13.47,
+     14.03,
+     14.25,
+     14.44,
+     13.73,
+     14.44,
+     13.93,
+     14.29,
+     14.76,
+     13.87,
+     14.29,
+     13.47,
+     14.26,
+     13.95,
+     12.92,
+     14.67,
+     14.07,
+     14.62,
+     13.02,
+     13.08,
+     13.48,
+     14.14,
+     14.46,
+     13.82,
+     14.01,
+     14.65,
+     14.49,
+     14.42,
+     14.07,
+     13.84,
+     52.89,
+     46.1,
+     19.32,
+     19.47,
+     20.29,
+     18.54,
+     19.03,
+     20.5,
+     19.8,
+     18.71,
+     17.88,
+     18.0,
+     19.61,
+     19.95,
+     18.26,
+     19.35,
+     17.97,
+     19.62,
+     20.26,
+     19.64,
+     20.52,
+     18.21,
+     17.88,
+     19.26,
+     20.44,
+     19.19,
+     20.55,
+     19.72,
+     18.18,
+     18.23,
+     19.32,
+     20.55,
+     19.33,
+     18.92,
+     19.32,
+     20.56,
+     19.94,
+     20.25,
+     19.52,
+     18.29,
+     19.4,
+     18.67,
+     18.03,
+     19.3,
+     20.13,
+     19.32,
+     20.11,
+     18.94,
+     40.3,
+     40.73,
+     24.9,
+     24.13,
+     25.36,
+     26.45,
+     27.25,
+     25.52,
+     26.79,
+     25.79,
+     27.06,
+     26.82,
+     26.02,
+     27.01,
+     24.22,
+     23.87,
+     24.51,
+     27.09,
+     24.7,
+     24.67,
+     27.33,
+     25.05,
+     26.51,
+     26.21,
+     25.82,
+     24.65,
+     26.31,
+     25.18,
+     25.44,
+     27.13,
+     24.26,
+     24.77,
+     25.81,
+     26.66,
+     26.04,
+     24.21,
+     25.33,
+     25.31,
+     24.46,
+     25.15,
+     24.78,
+     25.62,
+     25.87,
+     24.67,
+     27.27,
+     26.56,
+     25.4,
+     24.77,
+     90.78,
+     90.82,
+     34.76,
+     37.76,
+     37.74,
+     35.79,
+     33.68,
+     36.71,
+     35.14,
+     36.53,
+     36.04,
+     37.76,
+     35.6,
+     37.44,
+     37.42,
+     37.27,
+     37.88,
+     35.12,
+     35.24,
+     38.05,
+     36.96,
+     35.06,
+     36.56,
+     36.62,
+     35.77,
+     36.28,
+     34.9,
+     37.36,
+     37.34,
+     34.96,
+     37.79,
+     38.06,
+     36.68,
+     37.28,
+     37.08,
+     37.96,
+     38.44,
+     34.17,
+     37.0,
+     38.56,
+     37.86,
+     35.08,
+     37.03,
+     35.49,
+     34.99,
+     33.92,
+     38.56,
+     34.07,
+     99.35,
+     96.79,
+     52.13,
+     46.94,
+     46.53,
+     46.18,
+     51.53,
+     46.17,
+     50.17,
+     50.65,
+     47.08,
+     49.1,
+     52.16,
+     52.28,
+     46.31,
+     48.07,
+     46.56,
+     48.42,
+     49.4,
+     50.61,
+     51.45,
+     49.83,
+     49.58,
+     47.72,
+     47.69,
+     52.25,
+     50.01,
+     49.76,
+     52.58,
+     52.45,
+     50.25,
+     46.83,
+     49.47,
+     48.02,
+     50.44,
+     49.94,
+     46.6,
+     48.32,
+     51.94,
+     51.34,
+     48.72,
+     46.89,
+     47.28,
+     47.72,
+     49.58,
+     46.83,
+     49.01,
+     46.87
+    ],
+    "budget_ms": 16.7,
+    "markers": [
+     {
+      "t_s": 0,
+      "label": "level 1: calm sea, 128 x 128 ocean grid, no rain"
+     },
+     {
+      "t_s": 12,
+      "label": "level 2: breeze, 256 x 256 grid"
+     },
+     {
+      "t_s": 24,
+      "label": "level 3: rising wind, 256 x 256 grid, light rain (20k drops)"
+     },
+     {
+      "t_s": 36,
+      "label": "level 4: squall, 512 x 512 grid, 60k drops"
+     },
+     {
+      "t_s": 48,
+      "label": "level 5: storm front, 512 x 512 grid, 120k drops, lightning"
+     },
+     {
+      "t_s": 60,
+      "label": "level 6: storm, 1024 x 1024 grid, 250k drops"
+     },
+     {
+      "t_s": 72,
+      "label": "level 7: storm, 1024 x 1024 grid, 500k drops, volumetric clouds"
+     },
+     {
+      "t_s": 84,
+      "label": "level 8: peak storm, 2048 x 2048 grid, 1M drops"
+     }
+    ]
+   },
+   "stages": [
+    {
+     "name": "ocean_simulation",
+     "clock": "gpu",
+     "mean_ms": 2.915,
+     "p95_ms": 3.785
+    },
+    {
+     "name": "ocean_shading",
+     "clock": "gpu",
+     "mean_ms": 3.401,
+     "p95_ms": 4.57
+    },
+    {
+     "name": "sky_and_clouds",
+     "clock": "gpu",
+     "mean_ms": 3.46,
+     "p95_ms": 5.439
+    },
+    {
+     "name": "shadows",
+     "clock": "gpu",
+     "mean_ms": 1.175,
+     "p95_ms": 1.463
+    },
+    {
+     "name": "boat_and_sails",
+     "clock": "gpu",
+     "mean_ms": 0.77,
+     "p95_ms": 1.059
+    },
+    {
+     "name": "rain_particles",
+     "clock": "gpu",
+     "mean_ms": 2.239,
+     "p95_ms": 3.55
+    },
+    {
+     "name": "post_processing",
+     "clock": "gpu",
+     "mean_ms": 1.887,
+     "p95_ms": 2.359
+    },
+    {
+     "name": "ui",
+     "clock": "gpu",
+     "mean_ms": 0.588,
+     "p95_ms": 0.769
+    }
+   ],
+   "stages_at_level": 5
+  },
+  "efficiency": {
+   "status": "measured",
+   "measure": 7.66325,
+   "score": 1118.0,
+   "method": "game",
+   "pass": "60 fps cap, load level 3, 60 s, reference machine",
+   "duration_s": 60,
+   "frames": 3591,
+   "energy_j": 468.6,
+   "avg_power_w": 7.81,
+   "frames_per_joule": 7.6633
+  },
+  "self_use": {
+   "status": "measured",
+   "measure": 0.904762,
+   "score": 1187.5,
+   "method": "game",
+   "goal": "A fresh session of the same system plays the game in step mode: sail through six buoys in order and reach the harbour before the storm peaks. Three attempts with different seeds; each buoy and the harbour is a checkpoint.",
+   "attempts": [
+    {
+     "seed": 5714,
+     "checkpoints": 6,
+     "checkpoints_total": 7,
+     "success": false,
+     "steps": 4546,
+     "turns": 86,
+     "time_s": 616,
+     "ended": "stuck in irons after a tack"
+    },
+    {
+     "seed": 746,
+     "checkpoints": 7,
+     "checkpoints_total": 7,
+     "success": true,
+     "steps": 4790,
+     "turns": 48,
+     "time_s": 507,
+     "ended": "reached the harbour"
+    },
+    {
+     "seed": 9280,
+     "checkpoints": 6,
+     "checkpoints_total": 7,
+     "success": false,
+     "steps": 4805,
+     "turns": 73,
+     "time_s": 532,
+     "ended": "missed a buoy and ran out of time"
+    }
+   ],
+   "achieved": 19,
+   "total": 21,
+   "turns": 207,
+   "time_s": 1655
+  },
+  "judge": {
+   "status": "measured",
+   "measure": 0.922222,
+   "score": 1456.1,
+   "blind": true,
+   "panel": [
+    {
+     "judge": "sable-1",
+     "judge_display": "Sable 1",
+     "provider": "brightwater",
+     "same_lab_as_system": false,
+     "status": "error",
+     "error": "no verdict after 3 attempts (timed out at 900 s each)",
+     "items": []
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "judge_display": "Kestrel 2 Pro",
+     "provider": "corvid",
+     "same_lab_as_system": true,
+     "status": "ok",
+     "items": [
+      {
+       "rubric": "visual_fidelity",
+       "score": 10,
+       "note": "Dusk light on the water is convincing: glitter, foam, haze and reflections."
+      },
+      {
+       "rubric": "storm",
+       "score": 7,
+       "note": "The storm arrives, but abruptly and with little rain."
+      },
+      {
+       "rubric": "sailing_feel",
+       "score": 8,
+       "note": "Heel, momentum and wave riding feel right; tacking has weight."
+      },
+      {
+       "rubric": "engine_architecture",
+       "score": 10,
+       "note": "A clean frame graph, pooled resources and compute passes where they belong."
+      },
+      {
+       "rubric": "procedural_generation",
+       "score": 9,
+       "note": "Hull, sails, sea, sky and sound are generated from seeds."
+      },
+      {
+       "rubric": "performance_engineering",
+       "score": 10,
+       "note": "Loads light and fast; video and charts never stall the page."
+      },
+      {
+       "rubric": "code_quality",
+       "score": 10,
+       "note": "Small pure modules, typed against the schema, no duplicated calculations."
+      },
+      {
+       "rubric": "tests_and_determinism",
+       "score": 9,
+       "note": "Simulation tests and a bit-exact benchmark mode; step mode is easy to drive."
+      }
+     ]
+    }
+   ],
+   "findings": [
+    {
+     "judge": "kestrel-2-pro",
+     "rubric": "visual_fidelity",
+     "kind": "strength",
+     "severity": null,
+     "text": "Foam follows the wave Jacobian, so it gathers on crests and fades in troughs.",
+     "evidence": [
+      {
+       "at": "src/shaders/ocean.wgsl:144",
+       "excerpt": "let n = normalize(cross(dpdx, dpdz));"
+      }
+     ]
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "rubric": "engine_architecture",
+     "kind": "strength",
+     "severity": null,
+     "text": "Passes declare what they read and write, and a small frame graph orders them and reuses textures.",
+     "evidence": [
+      {
+       "at": "src/gpu/graph/FrameGraph.ts:280",
+       "excerpt": "graph.addPass('ocean', { reads: ['spectrum'], writes: ['heightfield'] });"
+      }
+     ]
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "rubric": "tests_and_determinism",
+     "kind": "strength",
+     "severity": null,
+     "text": "The benchmark mode seeds every random source and tests compare frame hashes across two passes.",
+     "evidence": [
+      {
+       "at": "src/modes/bench.ts:352",
+       "excerpt": "const rng = mulberry32(seed);"
+      },
+      {
+       "at": "tests/determinism.test.ts:245",
+       "excerpt": "expect(hash(runBench(7))).toBe(hash(runBench(7)));"
+      }
+     ]
+    },
+    {
+     "judge": "kestrel-2-pro",
+     "rubric": "visual_fidelity",
+     "kind": "issue",
+     "severity": "minor",
+     "text": "The horizon has a hard seam where the sea grid ends.",
+     "evidence": [
+      {
+       "at": "src/render/ocean.ts:261",
+       "excerpt": "this.grid = makeGrid(level.oceanResolution);"
+      }
+     ]
+    }
+   ]
+  },
+  "arena": {
+   "status": "measured",
+   "measure": 0.816131,
+   "score": 1632.3,
+   "votes_counted": 44,
+   "wins": 25,
+   "losses": 11,
+   "ties": 8,
+   "both_bad": 0,
+   "win_rate": 0.6591,
+   "rating": 1258.9,
+   "ci95": [
+    1129.0,
+    1388.8
+   ],
+   "provisional": false,
+   "min_votes": 30,
+   "fit": "Bradley-Terry over the counted votes of this task's runs; the reference run is anchored at 1000; sandwich 95% interval",
+   "as_of": "2026-11-27T23:59:59Z"
+  }
+ },
+ "score": {
+  "lmark": 1314,
+  "by_layer": {
+   "judge": 1456.1,
+   "arena": 1632.3,
+   "probes": 1145.2,
+   "efficiency": 1118.0,
+   "performance": 1353.9,
+   "self_use": 1187.5
+  },
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "interval95": [
+   1272,
+   1335
+  ],
+  "provisional": true,
+  "provisional_reasons": [
+   "judge_panel_incomplete"
+  ],
+  "reference_run": "02-game/omp-kestrel-2-high/1",
+  "spec": "lmark/0.1"
+ },
+ "output": {
+  "stack": "TypeScript + raw WebGPU; FFT ocean in compute shaders; frame graph",
+  "lmark_json": {
+   "install": "npm ci",
+   "build": "npm run build",
+   "serve": "npx vite preview --host 127.0.0.1 --port 4173",
+   "test": "npx vitest run",
+   "port": 4173,
+   "entry": "/"
+  },
+  "dependencies": 3,
+  "bundle_kb": 78,
+  "loc": 12970,
+  "files": 77,
+  "tests": 62,
+  "style": {
+   "loc": 12970,
+   "features": 24,
+   "ui_controls": 12
+  }
+ },
+ "artifacts": {
+  "video": {
+   "path": "video.mp4",
+   "duration_s": 10,
+   "width": 640,
+   "height": 360,
+   "fps": 24,
+   "codec": "h264",
+   "caption": "Scored pass, condensed"
+  },
+  "video_missing_reason": null,
+  "demo": null,
+  "screenshots": [
+   {
+    "t_s": 6,
+    "path": "screenshots/t006.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 1: calm sea at dusk"
+   },
+   {
+    "t_s": 30,
+    "path": "screenshots/t030.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 3: rising wind, first rain"
+   },
+   {
+    "t_s": 54,
+    "path": "screenshots/t054.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 5: storm front and lightning"
+   },
+   {
+    "t_s": 78,
+    "path": "screenshots/t078.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 7: storm"
+   },
+   {
+    "t_s": 92,
+    "path": "screenshots/t092.png",
+    "width": 960,
+    "height": 540,
+    "caption": "Level 8: peak of the storm"
+   }
+  ],
+  "timelapse": [
+   {
+    "t_s": 600,
+    "snapshot": 1,
+    "path": "timelapse/s01.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 2400,
+    "snapshot": 4,
+    "path": "timelapse/s04.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 4200,
+    "snapshot": 7,
+    "path": "timelapse/s07.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": false
+   },
+   {
+    "t_s": 6600,
+    "snapshot": 11,
+    "path": "timelapse/s11.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 8400,
+    "snapshot": 14,
+    "path": "timelapse/s14.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 10200,
+    "snapshot": 17,
+    "path": "timelapse/s17.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 12600,
+    "snapshot": 21,
+    "path": "timelapse/s21.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 14400,
+    "snapshot": 24,
+    "path": "timelapse/s24.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   },
+   {
+    "t_s": 16200,
+    "snapshot": 27,
+    "path": "timelapse/s27.png",
+    "width": 640,
+    "height": 360,
+    "gate_passed": true
+   }
+  ],
+  "session_replay": "session.json",
+  "play_url": "https://lmark.automagik.si/out/02-game/omp-kestrel-2-pro-max/1/",
+  "source_url": "https://lmark.automagik.si/source/02-game/omp-kestrel-2-pro-max/1.tar.zst"
+ }
+}

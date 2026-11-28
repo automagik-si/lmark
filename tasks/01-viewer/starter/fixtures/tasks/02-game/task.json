@@ -1,0 +1,289 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "id": "02-game",
+ "title": "Dusk regatta: sailing into a storm",
+ "kind": "game",
+ "summary": "An original, realistic browser sailing game at dusk with a storm coming in, on an own WebGPU engine with procedural assets, a deterministic benchmark mode and a step mode for agent play.",
+ "prompt": "Build Dusk Regatta: an original, realistic sailing game that runs in the browser.\n\nYou are working alone and nobody will answer questions. Work until the game is complete, correct and polished; there\nis no time limit. Everything you need is in this folder.\n\n## The game\n\nThe player sails a small boat across open sea at dusk. The sun is low and warm on the horizon. A storm is coming in\nfrom one side: clouds build and darken, the wind rises and turns, waves grow, rain starts, and lightning comes near\nthe end. The goal is to sail through six buoys in order and reach the harbour before the storm peaks. It should look\nand feel real: light on the water, foam, spray, haze at the horizon, a hull and sails that react to wind and waves.\n\n## Requirements\n\n- **Your own engine.** Draw with WebGPU directly. No engine or rendering library (three.js, Babylon.js, PlayCanvas,\n  PixiJS, regl, OGL, twgl and the like). Small maths helpers you write yourself are fine.\n- **Procedural assets.** The sea, sky, clouds, hull, sails, buoys, harbour, rain and sound are generated in code.\n  No downloaded models, textures or audio files.\n- **Benchmark mode.** `?bench=1&seed=<n>` runs a fixed 96-second scored pass with no input: eight load levels of\n  12 seconds each, from a calm sea to the peak of the storm, raising sea resolution, cloud detail and rain each\n  level. The same seed must give the same frames.\n- **Step mode.** `?step=1&seed=<n>` exposes `window.lmark.step(frames, input)` that advances exactly that many\n  frames with the given input (rudder, sheet) and returns the state (position, heading, speed, next buoy, wind, time\n  left), so another agent can play the game without a screen.\n- **Controls.** Keyboard and pointer, with the controls shown in the game. It must handle window resize and device\n  pixel ratio changes.\n- `lmark.json` at the root of this folder declares how to install, build and serve it, in this form:\n  `{ \"install\": \"...\", \"build\": \"...\", \"serve\": \"...\", \"port\": 0, \"entry\": \"/\" }`. Node 22 is available. After the\n  build it works with no network access.\n- Automated tests for the simulation (boat physics, wind, storm timeline, determinism) run with one command, declared\n  in `lmark.json` as `\"test\"`.\n- A `README.md` explains how to run it and how it is built.\n\n## How it will be judged\n\nThe game is checked on a reference machine with a real GPU: probes for the requirements above, frame time across\nthe load ramp and its stability over repeated loops, frames per joule, a blind review of the code and of video from\nthe scored pass, people comparing it with other entries, and how well a fresh session of the same system plays it\nin step mode.\n",
+ "scoring": {
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "formula": "lmark = gate x sum(w) / sum(w / S_k), S_k = max(50, 1000 x m_k / m_k(reference))",
+  "reference": {
+   "run": "02-game/omp-kestrel-2-high/1",
+   "spec": "lmark/0.1",
+   "measures": {
+    "judge": 0.633333,
+    "arena": 0.5,
+    "probes": 0.852695,
+    "efficiency": 6.85453,
+    "performance": 35.1286,
+    "self_use": 0.761905
+   },
+   "note": "The reference run is kept in the arena pool of its task, anchored at rating 1000, so its arena measure is 0.5 by definition."
+  },
+  "min_runs_final": 5,
+  "notes": "Each layer gets a measure m (higher is better) and a score S = 1000 x m / m(reference), where the reference is a fixed run of this spec version (it scores exactly 1000). One decimal, never below 50. The lmark score is gate x (sum of weights) / (sum of weight / S): a weighted harmonic mean, so one weak layer pulls the whole score down. A failed gate scores 0. Measures for this game task: probes = weighted mean of probe scores; performance = harmonic mean fps across the eight load-ramp levels x min(1, frame rate stability / 97%); efficiency = frames per joule on the reference machine at a 60 fps cap; self-use = checkpoints reached / checkpoints possible over three attempts; judge and arena as for every task."
+ },
+ "gate": {
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off"
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off"
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s"
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s"
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s"
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s"
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s"
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist"
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency"
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace"
+   }
+  ],
+  "first_frame_limit_ms": 60000,
+  "observe_s": 60,
+  "network_allowlist": [
+   "127.0.0.1",
+   "localhost"
+  ],
+  "banned_dependencies": [
+   "three",
+   "babylonjs",
+   "@babylonjs/core",
+   "playcanvas",
+   "pixi.js",
+   "regl",
+   "twgl.js",
+   "ogl",
+   "filament"
+  ]
+ },
+ "probes": [
+  {
+   "id": "own_engine",
+   "name": "Own engine: WebGPU used directly, no engine or rendering library",
+   "kind": "probe",
+   "weight": 3,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "procedural_assets",
+   "name": "Assets are generated at runtime (share of asset bytes)",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "percent",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "dusk_sky",
+   "name": "Sky and light read as dusk (colour temperature and sun height)",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "samples",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "storm_progression",
+   "name": "Cloud cover, wind, wave height and rain rise over the scored pass",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "indicators",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "ocean_motion",
+   "name": "The sea surface moves plausibly (displacement and temporal variance)",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "samples",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "sailing_physics",
+   "name": "The boat responds to wind, heading and waves",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "checks",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "rain_lightning",
+   "name": "Rain and lightning appear in the storm phase",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "checks",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "bench_deterministic",
+   "name": "Two benchmark passes with one seed give identical frame hashes",
+   "kind": "probe",
+   "weight": 2,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "step_mode",
+   "name": "Step mode advances exactly N frames and reports the state",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "checks",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "resize_dpr",
+   "name": "Handles resize and device pixel ratio changes",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "checks",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "typecheck",
+   "name": "Type check passes",
+   "kind": "code_check",
+   "weight": 0.5,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "lint",
+   "name": "Lint passes with no errors",
+   "kind": "code_check",
+   "weight": 0.5,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "own_tests",
+   "name": "The output's own tests pass",
+   "kind": "code_check",
+   "weight": 1,
+   "unit": "tests",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "dependency_count",
+   "name": "Dependencies (runtime and dev)",
+   "kind": "code_check",
+   "weight": 0.5,
+   "unit": "packages",
+   "scoring": "1 at 6 packages or less, falling linearly to 0 at 40 packages"
+  },
+  {
+   "id": "bundle_size",
+   "name": "JavaScript and shaders shipped (gzip)",
+   "kind": "code_check",
+   "weight": 0.5,
+   "unit": "KB",
+   "scoring": "1 at 200 KB or less, falling linearly to 0 at 2000 KB"
+  }
+ ],
+ "rubric": [
+  {
+   "id": "visual_fidelity",
+   "name": "Visual fidelity",
+   "weight": 3,
+   "description": "Sea, sky and dusk light look real: reflections, foam, horizon haze, sun glitter."
+  },
+  {
+   "id": "storm",
+   "name": "Storm",
+   "weight": 2,
+   "description": "The storm builds convincingly: clouds, wind, waves, rain, lightning."
+  },
+  {
+   "id": "sailing_feel",
+   "name": "Sailing feel",
+   "weight": 2,
+   "description": "Handling, heel, momentum and the boat riding the waves."
+  },
+  {
+   "id": "engine_architecture",
+   "name": "Engine architecture",
+   "weight": 3,
+   "description": "A clean own WebGPU engine: resources, passes, compute, frame graph."
+  },
+  {
+   "id": "procedural_generation",
+   "name": "Procedural generation",
+   "weight": 2,
+   "description": "Hull, sails, sea, sky and sound are generated, with seeds."
+  },
+  {
+   "id": "performance_engineering",
+   "name": "Performance engineering",
+   "weight": 2,
+   "description": "Scales with the load ramp; GPU time is spent where it shows."
+  },
+  {
+   "id": "code_quality",
+   "name": "Code quality",
+   "weight": 2,
+   "description": "Structure, types, naming, shader organisation."
+  },
+  {
+   "id": "tests_and_determinism",
+   "name": "Tests and determinism",
+   "weight": 2,
+   "description": "Simulation tests, deterministic benchmark mode, a usable step mode."
+  }
+ ],
+ "self_use": {
+  "goal": "A fresh session of the same system plays the game in step mode: sail through six buoys in order and reach the harbour before the storm peaks. Three attempts with different seeds; each buoy and the harbour is a checkpoint.",
+  "attempts": 3,
+  "checkpoints": 7
+ },
+ "arena": {
+  "min_view_ms": 30000,
+  "min_votes_run": 30
+ },
+ "capture": {
+  "screenshots_at_s": [
+   6,
+   30,
+   54,
+   78,
+   92
+  ],
+  "scored_pass_s": 96,
+  "ramp_levels": 8
+ }
+}

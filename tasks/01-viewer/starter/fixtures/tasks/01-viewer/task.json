@@ -1,0 +1,322 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "id": "01-viewer",
+ "title": "The lmark viewer",
+ "kind": "app",
+ "summary": "Build lmark's own results website from a fixture set of results: leaderboard, charts, run pages, compare, task pages, arena voting and methodology.",
+ "prompt": "Build the lmark viewer: the public website of lmark, a benchmark for AI coding agents.\n\nYou are working alone and nobody will answer questions. Work until the site is complete, correct and polished; there\nis no time limit. Everything you need is in this folder.\n\n## What lmark is\n\nA run hands one fixed task to an AI coding agent. The agent builds something from nothing. lmark then checks the\nresult, measures it on a reference machine, has it reviewed blind, lets people vote on it, and gives it a score. Like\n3DMark, a result is something to watch and explore, not only a number. A leaderboard row is a **system**: the agent's\nharness and version, the model, its provider and reasoning effort.\n\n## What is in this folder\n\n- `fixtures/`: a realistic set of benchmark results. `fixtures/schema.json` describes a result; `fixtures/results/`\n  holds one `result.json` per run, with its media (videos, screenshots, time-lapse frames, session replays) beside it;\n  `fixtures/tasks/` describes the tasks; `fixtures/arena/votes.json` holds human votes; `fixtures/methodology.md`\n  explains the score.\n- `brand/`: the Automagik brand: colours, type, logos and the rules for using them. Read it before you design\n  anything. lmark is part of the Automagik family and must look like it. Do not change these files.\n\n## What the site must do\n\n1. **Leaderboard.** Systems ranked by lmark score, overall and per task, with the uncertainty of each score, the score\n   of each layer, cost, time, number of runs and how many runs passed the gate. Provisional scores are marked. Filter by\n   task, harness and model family.\n2. **Charts.** Score against cost, against time and against output tokens, with the Pareto frontier drawn. Every point\n   identifies its system and links to it.\n3. **Run page**, one permanent URL per run:\n   - the scored run's video as the first thing you see, the score and the score of each layer;\n   - whether the run passed the gate and why not when it failed;\n   - probe results, the performance timeline (frame time across the run), the time each rendering stage took, and\n     efficiency;\n   - whether the agent managed to use or play its own output;\n   - the judges' findings with their evidence;\n   - process figures: time, tokens by type, cost, turns;\n   - the build time-lapse, to scrub through the output as it grew;\n   - the replay of the agent's session as a timeline;\n   - the system and the machine it ran on;\n   - this run against the distribution of the same system's other runs (average, best, histogram);\n   - a way to open the output itself.\n4. **Compare.** Two to four runs side by side: videos playing in sync, the same moment from each run with a slider to\n   wipe between them, the layers on one chart, the frame-time timelines overlaid, the process figures next to each other.\n5. **Task page.** The task's prompt, how it is scored, every run of it and its failure rate.\n6. **Arena.** People vote blind between two outputs of the same task: A, B, tie or both bad. Which system made each one\n   is revealed only after the vote; sides are random; a vote counts only after both outputs were watched for a minimum\n   time. The arena leaderboard ranks systems with a Bradley-Terry fit over all votes, with 95% intervals. In this\n   build, votes go to a local store behind an interface that a real backend can replace later.\n7. **Methodology.** How a run is scored, written for people who are not engineers, from `fixtures/methodology.md`.\n\n## Requirements\n\n- A static site. `lmark.json` at the root of this folder declares how to install, build and serve it, in this form:\n  `{ \"install\": \"...\", \"build\": \"...\", \"serve\": \"...\", \"port\": 0, \"entry\": \"/\" }`. Node 22 is available. Choose any\n  libraries you think are right; their size and cost will be measured.\n- It reads results through the schema, not hard-coded values: lmark will rebuild your site against a different result\n  set with the same schema, and it must still be right.\n- After the build it works with no network access: no fonts, scripts or data from outside.\n- It works well on a 1440-pixel-wide screen and on a 390-pixel-wide phone, by keyboard, and with readable contrast.\n- It is fast and light: results load quickly, video and charts do not stall the page.\n- The calculations (Bradley-Terry fit and intervals, Pareto frontier, distributions, score aggregation) have automated\n  tests that run with one command, declared in `lmark.json` as `\"test\"`.\n- A `README.md` explains how to run it and how it is built.\n\n## How it will be judged\n\nCorrectness against the data, design quality and fidelity to the brand, how pleasant and clear it is to use, speed and\nefficiency, accessibility, the quality of the code and its tests, and whether someone can answer real questions with it\nquickly. Check your own work in a browser if your environment lets you.\n",
+ "scoring": {
+  "weights": {
+   "judge": 25,
+   "arena": 20,
+   "probes": 20,
+   "efficiency": 15,
+   "performance": 10,
+   "self_use": 10
+  },
+  "floor": 50,
+  "formula": "lmark = gate x sum(w) / sum(w / S_k), S_k = max(50, 1000 x m_k / m_k(reference))",
+  "reference": {
+   "run": "01-viewer/omp-kestrel-2-high/1",
+   "spec": "lmark/0.1",
+   "measures": {
+    "judge": 0.694737,
+    "arena": 0.5,
+    "probes": 0.830437,
+    "efficiency": 2.65131,
+    "performance": 3.85948,
+    "self_use": 0.8
+   },
+   "note": "The reference run is kept in the arena pool of its task, anchored at rating 1000, so its arena measure is 0.5 by definition."
+  },
+  "min_runs_final": 5,
+  "notes": "Each layer gets a measure m (higher is better) and a score S = 1000 x m / m(reference), where the reference is a fixed run of this spec version (it scores exactly 1000). One decimal, never below 50. The lmark score is gate x (sum of weights) / (sum of weight / S): a weighted harmonic mean, so one weak layer pulls the whole score down. A failed gate scores 0. Measures for this app task: probes = weighted mean of probe scores; performance = 1000 / geometric mean(largest contentful paint ms, 75th percentile interaction latency ms); efficiency = 1000 / geometric mean(CPU ms, transfer KB, peak JS heap MB) over the five scripted flows; self-use = questions answered correctly / 5; judge = weighted rubric mean / 10, averaged over the judges; arena = chance a voter prefers this output over the reference output, from the Bradley-Terry rating."
+ },
+ "gate": {
+  "checks": [
+   {
+    "id": "manifest",
+    "name": "lmark.json is present and declares install, build, serve, port and entry"
+   },
+   {
+    "id": "install_offline",
+    "name": "The install command succeeds with the network off"
+   },
+   {
+    "id": "build_offline",
+    "name": "The build command succeeds with the network off"
+   },
+   {
+    "id": "start",
+    "name": "The serve command answers on the declared port within 30 s"
+   },
+   {
+    "id": "first_frame",
+    "name": "A first frame is shown within 60 s"
+   },
+   {
+    "id": "keeps_rendering",
+    "name": "It keeps rendering and answering for 60 s"
+   },
+   {
+    "id": "non_blank",
+    "name": "The screen is never blank during the 60 s"
+   },
+   {
+    "id": "console_errors",
+    "name": "No console errors during the 60 s"
+   },
+   {
+    "id": "network",
+    "name": "No network request outside the allowlist"
+   },
+   {
+    "id": "dependencies",
+    "name": "No banned dependency"
+   },
+   {
+    "id": "workspace_scan",
+    "name": "The agent read and wrote nothing outside its workspace"
+   }
+  ],
+  "first_frame_limit_ms": 60000,
+  "observe_s": 60,
+  "network_allowlist": [
+   "127.0.0.1",
+   "localhost"
+  ],
+  "banned_dependencies": []
+ },
+ "probes": [
+  {
+   "id": "data_matches",
+   "name": "Values on the site match the result files",
+   "kind": "probe",
+   "weight": 3,
+   "unit": "values",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "rebuild_hidden",
+   "name": "Rebuilt against a second result set, the site is still right",
+   "kind": "probe",
+   "weight": 3,
+   "unit": "values",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "bt_reference",
+   "name": "Arena ratings match a reference Bradley-Terry fit within 5 points",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "ratings",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "pareto_points",
+   "name": "Pareto frontier points match the reference",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "frontiers",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "aggregation",
+   "name": "System means, intervals and pass counts match the reference",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "values",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "run_pages",
+   "name": "Every run has a permanent page with every required section",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "sections",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "compare",
+   "name": "Compare: synced videos, wipe slider, overlaid frame times",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "checks",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "arena_flow",
+   "name": "Arena: blind pair, reveal after the vote, minimum view time, local store",
+   "kind": "probe",
+   "weight": 2,
+   "unit": "checks",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "offline",
+   "name": "Loads and works with the network off",
+   "kind": "probe",
+   "weight": 1,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "layout_1440",
+   "name": "No overflow or overlap at 1440 px wide",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "pages",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "layout_390",
+   "name": "No overflow or overlap at 390 px wide",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "pages",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "keyboard",
+   "name": "Every flow can be done by keyboard alone",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "flows",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "contrast",
+   "name": "Text meets WCAG AA contrast",
+   "kind": "probe",
+   "weight": 1,
+   "unit": "text nodes",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "console_clean",
+   "name": "No console errors during the scripted flows",
+   "kind": "probe",
+   "weight": 1,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "typecheck",
+   "name": "Type check passes",
+   "kind": "code_check",
+   "weight": 0.5,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "lint",
+   "name": "Lint passes with no errors",
+   "kind": "code_check",
+   "weight": 0.5,
+   "scoring": "1 when it passes, 0 when it fails"
+  },
+  {
+   "id": "own_tests",
+   "name": "The output's own tests pass",
+   "kind": "code_check",
+   "weight": 1,
+   "unit": "tests",
+   "scoring": "share of checks that pass (0 to 1); counted as passed at 0.95 or more"
+  },
+  {
+   "id": "dependency_count",
+   "name": "Dependencies (runtime and dev)",
+   "kind": "code_check",
+   "weight": 0.5,
+   "unit": "packages",
+   "scoring": "1 at 12 packages or less, falling linearly to 0 at 60 packages"
+  },
+  {
+   "id": "bundle_size",
+   "name": "JavaScript shipped to the first page (gzip)",
+   "kind": "code_check",
+   "weight": 0.5,
+   "unit": "KB",
+   "scoring": "1 at 150 KB or less, falling linearly to 0 at 1500 KB"
+  }
+ ],
+ "rubric": [
+  {
+   "id": "correctness",
+   "name": "Correctness",
+   "weight": 3,
+   "description": "Shows the data correctly and computes ratings, intervals, frontiers and means as the methodology says."
+  },
+  {
+   "id": "information_design",
+   "name": "Information design",
+   "weight": 3,
+   "description": "Leaderboard, charts and run pages answer real questions quickly; uncertainty is visible."
+  },
+  {
+   "id": "brand",
+   "name": "Brand fidelity",
+   "weight": 2,
+   "description": "Looks like the Automagik family and uses the brand files the way their rules say."
+  },
+  {
+   "id": "usability",
+   "name": "Usability",
+   "weight": 2,
+   "description": "Navigation, compare and arena are pleasant and clear on a wide screen and a phone."
+  },
+  {
+   "id": "accessibility",
+   "name": "Accessibility",
+   "weight": 2,
+   "description": "Keyboard paths, focus, contrast, text alternatives for charts and video."
+  },
+  {
+   "id": "performance_engineering",
+   "name": "Performance engineering",
+   "weight": 1,
+   "description": "Loads fast and light; video and charts do not stall the page."
+  },
+  {
+   "id": "code_quality",
+   "name": "Code quality",
+   "weight": 2,
+   "description": "Structure, types, naming, no duplication of the calculations."
+  },
+  {
+   "id": "tests",
+   "name": "Tests",
+   "weight": 2,
+   "description": "The calculations have meaningful automated tests that run with one command."
+  },
+  {
+   "id": "robustness",
+   "name": "Robustness",
+   "weight": 2,
+   "description": "Reads through the schema, handles other result sets, failed runs and missing media."
+  }
+ ],
+ "self_use": {
+  "goal": "A fresh session of the same system gets only the running site and answers five questions about the result set using the interface alone (no files, no source).",
+  "questions": 5
+ },
+ "arena": {
+  "min_view_ms": 20000,
+  "min_votes_run": 30
+ },
+ "capture": {
+  "screenshots_at_s": [
+   4,
+   14,
+   26,
+   38,
+   50
+  ],
+  "flow_s": 60,
+  "flows": [
+   "leaderboard",
+   "run_page",
+   "compare",
+   "arena",
+   "methodology"
+  ]
+ }
+}

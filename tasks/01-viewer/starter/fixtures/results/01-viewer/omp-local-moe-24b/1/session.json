@@ -1,0 +1,2843 @@
+{
+ "synthetic": true,
+ "spec": "lmark/0.1",
+ "run": "01-viewer/omp-local-moe-24b/1",
+ "system": "omp-local-moe-24b",
+ "harness": "omp",
+ "harness_version": "19.2.1",
+ "model": "local-moe-24b",
+ "started": "2026-11-16T08:00:51Z",
+ "duration_s": 21050,
+ "turns": 615,
+ "event_kinds": [
+  "prompt",
+  "message",
+  "read",
+  "write",
+  "edit",
+  "command",
+  "browser",
+  "compaction",
+  "model_switch",
+  "snapshot"
+ ],
+ "events": [
+  {
+   "t_s": 0.0,
+   "kind": "prompt",
+   "tool": null,
+   "summary": "Task prompt delivered (PROMPT.md, unchanged)",
+   "turn": null
+  },
+  {
+   "t_s": 59.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "List the starter files",
+   "command": "ls -la && find fixtures -maxdepth 3 -type d | head -40",
+   "exit_code": 0,
+   "duration_s": 0.6,
+   "turn": 3
+  },
+  {
+   "t_s": 138.1,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the result schema",
+   "path": "fixtures/schema.json",
+   "turn": 6
+  },
+  {
+   "t_s": 212.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read how the score is computed",
+   "path": "fixtures/methodology.md",
+   "turn": 8
+  },
+  {
+   "t_s": 355.4,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the brand rules",
+   "path": "brand/README.md",
+   "turn": 11
+  },
+  {
+   "t_s": 407.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the brand tokens",
+   "path": "brand/tokens/tokens.css",
+   "turn": 14
+  },
+  {
+   "t_s": 504.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read the task description",
+   "path": "fixtures/tasks/01-viewer/task.json",
+   "turn": 17
+  },
+  {
+   "t_s": 577.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Read one result",
+   "path": "fixtures/results/01-viewer/omp-kestrel-2-high/1/result.json",
+   "turn": 19
+  },
+  {
+   "t_s": 600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 1: gate fails",
+   "snapshot": 1,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 673.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Count the arena votes",
+   "command": "node -e \"const v=require('./fixtures/arena/votes.json');console.log(v.votes.length, v.rules)\"",
+   "exit_code": 0,
+   "duration_s": 1.6,
+   "turn": 22
+  },
+  {
+   "t_s": 739.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Count the runs",
+   "command": "find fixtures/results -name result.json | wc -l",
+   "exit_code": 0,
+   "duration_s": 1.6,
+   "turn": 25
+  },
+  {
+   "t_s": 947.4,
+   "kind": "message",
+   "tool": null,
+   "summary": "Plan: read the schema and methodology, type the data from the schema, write the calculations first with tests (Bradley-Terry, Pareto, bootstrap, score), then the pages, then check every page at 1440 and 390 px with the network off.",
+   "turn": 28
+  },
+  {
+   "t_s": 1200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 2: gate fails",
+   "snapshot": 2,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 1217.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Scaffold the project",
+   "command": "mkdir -p js css test scripts && npm init -y",
+   "exit_code": 0,
+   "duration_s": 28.3,
+   "turn": 30
+  },
+  {
+   "t_s": 1466.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Install dependencies",
+   "command": "npm install -D http-server",
+   "exit_code": 0,
+   "duration_s": 11.7,
+   "turn": 33
+  },
+  {
+   "t_s": 1800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 3: gate fails",
+   "snapshot": 3,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 1835.6,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Declare install, build, serve and test",
+   "path": "lmark.json",
+   "lines_added": 8,
+   "lines_removed": 0,
+   "turn": 36
+  },
+  {
+   "t_s": 2211.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create score.js",
+   "path": "js/score.js",
+   "lines_added": 303,
+   "lines_removed": 0,
+   "turn": 39
+  },
+  {
+   "t_s": 2400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 4: gate fails",
+   "snapshot": 4,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 2528.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 2.6,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 42
+  },
+  {
+   "t_s": 2602.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine data.js",
+   "path": "js/data.js",
+   "lines_added": 15,
+   "lines_removed": 19,
+   "turn": 44
+  },
+  {
+   "t_s": 2676.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust votes.js",
+   "path": "js/votes.js",
+   "lines_added": 21,
+   "lines_removed": 2,
+   "turn": 47
+  },
+  {
+   "t_s": 2719.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 31.9,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 50
+  },
+  {
+   "t_s": 2957.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in app.js",
+   "path": "js/app.js",
+   "lines_added": 6,
+   "lines_removed": 10,
+   "turn": 53
+  },
+  {
+   "t_s": 2987.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 8.1,
+   "turn": 55
+  },
+  {
+   "t_s": 3000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 5: gate fails",
+   "snapshot": 5,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 3161.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 6.7,
+   "turn": 58
+  },
+  {
+   "t_s": 3200.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 11.9,
+   "turn": 61
+  },
+  {
+   "t_s": 3365.7,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 153470,
+   "tokens_after": 30207,
+   "turn": null
+  },
+  {
+   "t_s": 3376.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 4.4,
+   "turn": 64
+  },
+  {
+   "t_s": 3403.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read chart.js",
+   "path": "js/chart.js",
+   "turn": 66
+  },
+  {
+   "t_s": 3427.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix style.css",
+   "path": "css/style.css",
+   "lines_added": 60,
+   "lines_removed": 14,
+   "turn": 69
+  },
+  {
+   "t_s": 3541.1,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read methodology.html",
+   "path": "methodology.html",
+   "turn": 72
+  },
+  {
+   "t_s": 3553.6,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 79,
+   "lines_removed": 0,
+   "turn": 75
+  },
+  {
+   "t_s": 3600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 6: gate fails",
+   "snapshot": 6,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 3684.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create stats.js",
+   "path": "js/stats.js",
+   "lines_added": 278,
+   "lines_removed": 0,
+   "turn": 78
+  },
+  {
+   "t_s": 3705.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix bt.js",
+   "path": "js/bt.js",
+   "lines_added": 7,
+   "lines_removed": 13,
+   "turn": 80
+  },
+  {
+   "t_s": 3794.6,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bt.js",
+   "path": "js/bt.js",
+   "lines_added": 391,
+   "lines_removed": 0,
+   "turn": 83
+  },
+  {
+   "t_s": 3887.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust pareto.test.js",
+   "path": "test/pareto.test.js",
+   "lines_added": 19,
+   "lines_removed": 18,
+   "turn": 86
+  },
+  {
+   "t_s": 3887.8,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read task.html",
+   "path": "task.html",
+   "turn": 89
+  },
+  {
+   "t_s": 3920.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 22.5,
+   "turn": 91
+  },
+  {
+   "t_s": 3956.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy index.html",
+   "path": "index.html",
+   "lines_added": 13,
+   "lines_removed": 4,
+   "turn": 94
+  },
+  {
+   "t_s": 3982.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy style.css",
+   "path": "css/style.css",
+   "lines_added": 16,
+   "lines_removed": 30,
+   "turn": 97
+  },
+  {
+   "t_s": 4010.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read votes.js",
+   "path": "js/votes.js",
+   "turn": 100
+  },
+  {
+   "t_s": 4114.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix index.html",
+   "path": "index.html",
+   "lines_added": 52,
+   "lines_removed": 39,
+   "turn": 102
+  },
+  {
+   "t_s": 4119.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust bt.js",
+   "path": "js/bt.js",
+   "lines_added": 10,
+   "lines_removed": 23,
+   "turn": 105
+  },
+  {
+   "t_s": 4152.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy votes.js",
+   "path": "js/votes.js",
+   "lines_added": 40,
+   "lines_removed": 8,
+   "turn": 108
+  },
+  {
+   "t_s": 4200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 7: gate fails",
+   "snapshot": 7,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 4264.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 16.4,
+   "output_excerpt": "2 failed, 40 passed",
+   "turn": 111
+  },
+  {
+   "t_s": 4473.6,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 148521,
+   "tokens_after": 24040,
+   "turn": null
+  },
+  {
+   "t_s": 4540.7,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 4.6,
+   "turn": 114
+  },
+  {
+   "t_s": 4642.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read run.js",
+   "path": "js/run.js",
+   "turn": 116
+  },
+  {
+   "t_s": 4659.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in style.css",
+   "path": "css/style.css",
+   "lines_added": 41,
+   "lines_removed": 24,
+   "turn": 119
+  },
+  {
+   "t_s": 4699.5,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read votes.js",
+   "path": "js/votes.js",
+   "turn": 122
+  },
+  {
+   "t_s": 4703.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 20.8,
+   "turn": 125
+  },
+  {
+   "t_s": 4800.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in style.css",
+   "path": "css/style.css",
+   "lines_added": 27,
+   "lines_removed": 35,
+   "turn": 127
+  },
+  {
+   "t_s": 4800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 8: gate fails",
+   "snapshot": 8,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 4944.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in style.css",
+   "path": "css/style.css",
+   "lines_added": 11,
+   "lines_removed": 30,
+   "turn": 130
+  },
+  {
+   "t_s": 5122.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix task.html",
+   "path": "task.html",
+   "lines_added": 31,
+   "lines_removed": 4,
+   "turn": 133
+  },
+  {
+   "t_s": 5287.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy style.css",
+   "path": "css/style.css",
+   "lines_added": 5,
+   "lines_removed": 39,
+   "turn": 136
+  },
+  {
+   "t_s": 5292.5,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 16.0,
+   "turn": 139
+  },
+  {
+   "t_s": 5368.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create data.js",
+   "path": "js/data.js",
+   "lines_added": 397,
+   "lines_removed": 0,
+   "turn": 141
+  },
+  {
+   "t_s": 5400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 9: gate fails",
+   "snapshot": 9,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 5453.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create bt.test.js",
+   "path": "test/bt.test.js",
+   "lines_added": 334,
+   "lines_removed": 0,
+   "turn": 144
+  },
+  {
+   "t_s": 5490.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust task.html",
+   "path": "task.html",
+   "lines_added": 38,
+   "lines_removed": 14,
+   "turn": 147
+  },
+  {
+   "t_s": 5514.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 12.1,
+   "turn": 150
+  },
+  {
+   "t_s": 5540.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 22.8,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 152
+  },
+  {
+   "t_s": 5570.3,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 13.8,
+   "turn": 155
+  },
+  {
+   "t_s": 5645.8,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 10.0,
+   "turn": 158
+  },
+  {
+   "t_s": 5672.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 15.0,
+   "turn": 161
+  },
+  {
+   "t_s": 5683.2,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 4.2,
+   "turn": 163
+  },
+  {
+   "t_s": 5714.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy task.html",
+   "path": "task.html",
+   "lines_added": 59,
+   "lines_removed": 13,
+   "turn": 166
+  },
+  {
+   "t_s": 5762.4,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 11.9,
+   "turn": 169
+  },
+  {
+   "t_s": 5915.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine run.html",
+   "path": "run.html",
+   "lines_added": 30,
+   "lines_removed": 11,
+   "turn": 172
+  },
+  {
+   "t_s": 5979.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 8.9,
+   "turn": 175
+  },
+  {
+   "t_s": 6000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 10: gate fails",
+   "snapshot": 10,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 6029.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 32.7,
+   "turn": 177
+  },
+  {
+   "t_s": 6061.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust chart.js",
+   "path": "js/chart.js",
+   "lines_added": 2,
+   "lines_removed": 34,
+   "turn": 180
+  },
+  {
+   "t_s": 6114.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create data.js",
+   "path": "js/data.js",
+   "lines_added": 239,
+   "lines_removed": 0,
+   "turn": 183
+  },
+  {
+   "t_s": 6120.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine style.css",
+   "path": "css/style.css",
+   "lines_added": 21,
+   "lines_removed": 2,
+   "turn": 186
+  },
+  {
+   "t_s": 6154.4,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 154261,
+   "tokens_after": 36542,
+   "turn": null
+  },
+  {
+   "t_s": 6579.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read chart.js",
+   "path": "js/chart.js",
+   "turn": 188
+  },
+  {
+   "t_s": 6600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 11: gate fails",
+   "snapshot": 11,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 6619.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 14.8,
+   "output_excerpt": "AssertionError: expected 1094.2 to be close to 1095.4",
+   "turn": 191
+  },
+  {
+   "t_s": 6622.8,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read data.js",
+   "path": "js/data.js",
+   "turn": 194
+  },
+  {
+   "t_s": 6749.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 1.7,
+   "output_excerpt": "AssertionError: expected 1094.2 to be close to 1095.4",
+   "turn": 197
+  },
+  {
+   "t_s": 6771.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 19.2,
+   "turn": 199
+  },
+  {
+   "t_s": 6895.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 39.1,
+   "turn": 202
+  },
+  {
+   "t_s": 7025.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read pareto.test.js",
+   "path": "test/pareto.test.js",
+   "turn": 205
+  },
+  {
+   "t_s": 7177.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 23.5,
+   "output_excerpt": "2 failed, 40 passed",
+   "turn": 208
+  },
+  {
+   "t_s": 7200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 12: gate fails",
+   "snapshot": 12,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 7340.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine bt.js",
+   "path": "js/bt.js",
+   "lines_added": 27,
+   "lines_removed": 28,
+   "turn": 211
+  },
+  {
+   "t_s": 7511.4,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create pareto.test.js",
+   "path": "test/pareto.test.js",
+   "lines_added": 86,
+   "lines_removed": 0,
+   "turn": 213
+  },
+  {
+   "t_s": 7558.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine chart.js",
+   "path": "js/chart.js",
+   "lines_added": 29,
+   "lines_removed": 7,
+   "turn": 216
+  },
+  {
+   "t_s": 7645.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine app.js",
+   "path": "js/app.js",
+   "lines_added": 13,
+   "lines_removed": 15,
+   "turn": 219
+  },
+  {
+   "t_s": 7787.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 34.7,
+   "turn": 222
+  },
+  {
+   "t_s": 7800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 13: gate fails",
+   "snapshot": 13,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 7835.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy bt.test.js",
+   "path": "test/bt.test.js",
+   "lines_added": 52,
+   "lines_removed": 10,
+   "turn": 224
+  },
+  {
+   "t_s": 7871.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in votes.js",
+   "path": "js/votes.js",
+   "lines_added": 13,
+   "lines_removed": 32,
+   "turn": 227
+  },
+  {
+   "t_s": 7887.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 9.0,
+   "turn": 230
+  },
+  {
+   "t_s": 8118.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 15.3,
+   "output_excerpt": "AssertionError: expected 1094.2 to be close to 1095.4",
+   "turn": 233
+  },
+  {
+   "t_s": 8231.2,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 151213,
+   "tokens_after": 31856,
+   "turn": null
+  },
+  {
+   "t_s": 8237.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 34.5,
+   "turn": 235
+  },
+  {
+   "t_s": 8400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 14: gate fails",
+   "snapshot": 14,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 8432.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read style.css",
+   "path": "css/style.css",
+   "turn": 238
+  },
+  {
+   "t_s": 8683.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 17.6,
+   "turn": 241
+  },
+  {
+   "t_s": 8703.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 16.9,
+   "turn": 244
+  },
+  {
+   "t_s": 8710.8,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read task.html",
+   "path": "task.html",
+   "turn": 247
+  },
+  {
+   "t_s": 8722.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine stats.js",
+   "path": "js/stats.js",
+   "lines_added": 53,
+   "lines_removed": 28,
+   "turn": 249
+  },
+  {
+   "t_s": 8752.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 15.6,
+   "output_excerpt": "2 failed, 40 passed",
+   "turn": 252
+  },
+  {
+   "t_s": 8789.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 18.6,
+   "output_excerpt": "TypeError: Cannot read properties of undefined (reading 'measure')",
+   "turn": 255
+  },
+  {
+   "t_s": 8812.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create methodology.html",
+   "path": "methodology.html",
+   "lines_added": 300,
+   "lines_removed": 0,
+   "turn": 258
+  },
+  {
+   "t_s": 8829.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix index.html",
+   "path": "index.html",
+   "lines_added": 33,
+   "lines_removed": 13,
+   "turn": 260
+  },
+  {
+   "t_s": 8839.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy stats.js",
+   "path": "js/stats.js",
+   "lines_added": 29,
+   "lines_removed": 29,
+   "turn": 263
+  },
+  {
+   "t_s": 8876.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 21.3,
+   "turn": 266
+  },
+  {
+   "t_s": 8933.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in score.js",
+   "path": "js/score.js",
+   "lines_added": 47,
+   "lines_removed": 32,
+   "turn": 269
+  },
+  {
+   "t_s": 8971.0,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 17.2,
+   "turn": 271
+  },
+  {
+   "t_s": 9000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 15: gate fails",
+   "snapshot": 15,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 9333.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create compare.html",
+   "path": "compare.html",
+   "lines_added": 123,
+   "lines_removed": 0,
+   "turn": 274
+  },
+  {
+   "t_s": 9504.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create arena.html",
+   "path": "arena.html",
+   "lines_added": 418,
+   "lines_removed": 0,
+   "turn": 277
+  },
+  {
+   "t_s": 9527.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 1.8,
+   "output_excerpt": "TypeError: Cannot read properties of undefined (reading 'measure')",
+   "turn": 280
+  },
+  {
+   "t_s": 9549.3,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 159556,
+   "tokens_after": 39572,
+   "turn": null
+  },
+  {
+   "t_s": 9600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 16: gate fails",
+   "snapshot": 16,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 9848.5,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read score.js",
+   "path": "js/score.js",
+   "turn": 283
+  },
+  {
+   "t_s": 10080.3,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create style.css",
+   "path": "css/style.css",
+   "lines_added": 121,
+   "lines_removed": 0,
+   "turn": 285
+  },
+  {
+   "t_s": 10177.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 14.8,
+   "turn": 288
+  },
+  {
+   "t_s": 10200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 17: gate fails",
+   "snapshot": 17,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 10280.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create chart.js",
+   "path": "js/chart.js",
+   "lines_added": 397,
+   "lines_removed": 0,
+   "turn": 291
+  },
+  {
+   "t_s": 10413.2,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 162244,
+   "tokens_after": 31156,
+   "turn": null
+  },
+  {
+   "t_s": 10438.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix bt.test.js",
+   "path": "test/bt.test.js",
+   "lines_added": 45,
+   "lines_removed": 32,
+   "turn": 294
+  },
+  {
+   "t_s": 10800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 18: gate fails",
+   "snapshot": 18,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 10840.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy style.css",
+   "path": "css/style.css",
+   "lines_added": 35,
+   "lines_removed": 19,
+   "turn": 296
+  },
+  {
+   "t_s": 10859.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix chart.js",
+   "path": "js/chart.js",
+   "lines_added": 25,
+   "lines_removed": 16,
+   "turn": 299
+  },
+  {
+   "t_s": 10939.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create index.html",
+   "path": "index.html",
+   "lines_added": 57,
+   "lines_removed": 0,
+   "turn": 302
+  },
+  {
+   "t_s": 10945.4,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 5.7,
+   "turn": 305
+  },
+  {
+   "t_s": 11178.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 16.4,
+   "turn": 308
+  },
+  {
+   "t_s": 11265.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy chart.js",
+   "path": "js/chart.js",
+   "lines_added": 18,
+   "lines_removed": 10,
+   "turn": 310
+  },
+  {
+   "t_s": 11270.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 25,
+   "lines_removed": 32,
+   "turn": 313
+  },
+  {
+   "t_s": 11301.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy score.js",
+   "path": "js/score.js",
+   "lines_added": 33,
+   "lines_removed": 6,
+   "turn": 316
+  },
+  {
+   "t_s": 11324.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 24.9,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 319
+  },
+  {
+   "t_s": 11400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 19: gate fails",
+   "snapshot": 19,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 11402.0,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust data.js",
+   "path": "js/data.js",
+   "lines_added": 20,
+   "lines_removed": 13,
+   "turn": 321
+  },
+  {
+   "t_s": 11443.0,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 150439,
+   "tokens_after": 35919,
+   "turn": null
+  },
+  {
+   "t_s": 11536.3,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read methodology.html",
+   "path": "methodology.html",
+   "turn": 324
+  },
+  {
+   "t_s": 11602.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 12.8,
+   "turn": 327
+  },
+  {
+   "t_s": 11643.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 15.9,
+   "output_excerpt": "TypeError: Cannot read properties of undefined (reading 'measure')",
+   "turn": 330
+  },
+  {
+   "t_s": 11682.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read stats.js",
+   "path": "js/stats.js",
+   "turn": 332
+  },
+  {
+   "t_s": 11696.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read style.css",
+   "path": "css/style.css",
+   "turn": 335
+  },
+  {
+   "t_s": 11900.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy compare.html",
+   "path": "compare.html",
+   "lines_added": 43,
+   "lines_removed": 22,
+   "turn": 338
+  },
+  {
+   "t_s": 12000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 20: gate passes",
+   "snapshot": 20,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 12005.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read pareto.test.js",
+   "path": "test/pareto.test.js",
+   "turn": 341
+  },
+  {
+   "t_s": 12188.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 12.4,
+   "turn": 344
+  },
+  {
+   "t_s": 12386.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust style.css",
+   "path": "css/style.css",
+   "lines_added": 60,
+   "lines_removed": 18,
+   "turn": 346
+  },
+  {
+   "t_s": 12484.6,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create chart.js",
+   "path": "js/chart.js",
+   "lines_added": 274,
+   "lines_removed": 0,
+   "turn": 349
+  },
+  {
+   "t_s": 12537.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy run.html",
+   "path": "run.html",
+   "lines_added": 58,
+   "lines_removed": 19,
+   "turn": 352
+  },
+  {
+   "t_s": 12552.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create app.js",
+   "path": "js/app.js",
+   "lines_added": 127,
+   "lines_removed": 0,
+   "turn": 355
+  },
+  {
+   "t_s": 12590.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in chart.js",
+   "path": "js/chart.js",
+   "lines_added": 20,
+   "lines_removed": 35,
+   "turn": 357
+  },
+  {
+   "t_s": 12600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 21: gate passes",
+   "snapshot": 21,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 12637.8,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create style.css",
+   "path": "css/style.css",
+   "lines_added": 269,
+   "lines_removed": 0,
+   "turn": 360
+  },
+  {
+   "t_s": 12741.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 15.8,
+   "turn": 363
+  },
+  {
+   "t_s": 12746.0,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read style.css",
+   "path": "css/style.css",
+   "turn": 366
+  },
+  {
+   "t_s": 12780.9,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 150620,
+   "tokens_after": 24825,
+   "turn": null
+  },
+  {
+   "t_s": 12864.4,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read data.js",
+   "path": "js/data.js",
+   "turn": 368
+  },
+  {
+   "t_s": 12934.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 13,
+   "lines_removed": 36,
+   "turn": 371
+  },
+  {
+   "t_s": 12944.0,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read run.js",
+   "path": "js/run.js",
+   "turn": 374
+  },
+  {
+   "t_s": 12992.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 4.7,
+   "turn": 377
+  },
+  {
+   "t_s": 13004.5,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create run.html",
+   "path": "run.html",
+   "lines_added": 94,
+   "lines_removed": 0,
+   "turn": 380
+  },
+  {
+   "t_s": 13019.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 14.8,
+   "turn": 382
+  },
+  {
+   "t_s": 13100.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 14.2,
+   "turn": 385
+  },
+  {
+   "t_s": 13114.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 7.1,
+   "output_excerpt": "2 failed, 40 passed",
+   "turn": 388
+  },
+  {
+   "t_s": 13200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 22: gate passes",
+   "snapshot": 22,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 13241.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 10.8,
+   "turn": 391
+  },
+  {
+   "t_s": 13307.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in run.html",
+   "path": "run.html",
+   "lines_added": 56,
+   "lines_removed": 21,
+   "turn": 393
+  },
+  {
+   "t_s": 13405.8,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 40,
+   "lines_removed": 35,
+   "turn": 396
+  },
+  {
+   "t_s": 13479.8,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 13.2,
+   "turn": 399
+  },
+  {
+   "t_s": 13489.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 10.6,
+   "turn": 402
+  },
+  {
+   "t_s": 13571.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 38.3,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 404
+  },
+  {
+   "t_s": 13800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 23: gate passes",
+   "snapshot": 23,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 13824.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust arena.html",
+   "path": "arena.html",
+   "lines_added": 49,
+   "lines_removed": 13,
+   "turn": 407
+  },
+  {
+   "t_s": 13965.7,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 151705,
+   "tokens_after": 36739,
+   "turn": null
+  },
+  {
+   "t_s": 14012.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 8.9,
+   "output_excerpt": "TypeError: Cannot read properties of undefined (reading 'measure')",
+   "turn": 410
+  },
+  {
+   "t_s": 14026.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 24.2,
+   "turn": 413
+  },
+  {
+   "t_s": 14146.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust pareto.test.js",
+   "path": "test/pareto.test.js",
+   "lines_added": 7,
+   "lines_removed": 18,
+   "turn": 416
+  },
+  {
+   "t_s": 14171.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 10.4,
+   "turn": 418
+  },
+  {
+   "t_s": 14248.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 17.5,
+   "turn": 421
+  },
+  {
+   "t_s": 14305.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 10.6,
+   "turn": 424
+  },
+  {
+   "t_s": 14375.4,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 7.1,
+   "turn": 427
+  },
+  {
+   "t_s": 14400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 24: gate passes",
+   "snapshot": 24,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 14406.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 23.8,
+   "output_excerpt": "1 failed, 23 passed",
+   "turn": 429
+  },
+  {
+   "t_s": 14424.5,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 13.1,
+   "turn": 432
+  },
+  {
+   "t_s": 14462.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 17,
+   "lines_removed": 10,
+   "turn": 435
+  },
+  {
+   "t_s": 14695.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read run.html",
+   "path": "run.html",
+   "turn": 438
+  },
+  {
+   "t_s": 14783.7,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create task.html",
+   "path": "task.html",
+   "lines_added": 106,
+   "lines_removed": 0,
+   "turn": 440
+  },
+  {
+   "t_s": 14896.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 24.3,
+   "output_excerpt": "1 failed, 23 passed",
+   "turn": 443
+  },
+  {
+   "t_s": 14939.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust app.js",
+   "path": "js/app.js",
+   "lines_added": 23,
+   "lines_removed": 21,
+   "turn": 446
+  },
+  {
+   "t_s": 14969.0,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read style.css",
+   "path": "css/style.css",
+   "turn": 449
+  },
+  {
+   "t_s": 15000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 25: gate passes",
+   "snapshot": 25,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 15035.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 19.8,
+   "turn": 452
+  },
+  {
+   "t_s": 15057.5,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 19.2,
+   "turn": 454
+  },
+  {
+   "t_s": 15257.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in style.css",
+   "path": "css/style.css",
+   "lines_added": 55,
+   "lines_removed": 40,
+   "turn": 457
+  },
+  {
+   "t_s": 15318.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read chart.js",
+   "path": "js/chart.js",
+   "turn": 460
+  },
+  {
+   "t_s": 15425.9,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create votes.js",
+   "path": "js/votes.js",
+   "lines_added": 128,
+   "lines_removed": 0,
+   "turn": 463
+  },
+  {
+   "t_s": 15432.7,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 161962,
+   "tokens_after": 37112,
+   "turn": null
+  },
+  {
+   "t_s": 15515.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read stats.js",
+   "path": "js/stats.js",
+   "turn": 465
+  },
+  {
+   "t_s": 15600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 26: gate passes",
+   "snapshot": 26,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 15727.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 4,
+   "lines_removed": 4,
+   "turn": 468
+  },
+  {
+   "t_s": 15810.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in style.css",
+   "path": "css/style.css",
+   "lines_added": 3,
+   "lines_removed": 38,
+   "turn": 471
+  },
+  {
+   "t_s": 15899.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 5.7,
+   "turn": 474
+  },
+  {
+   "t_s": 16043.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 33.7,
+   "turn": 476
+  },
+  {
+   "t_s": 16071.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust score.js",
+   "path": "js/score.js",
+   "lines_added": 29,
+   "lines_removed": 15,
+   "turn": 479
+  },
+  {
+   "t_s": 16136.0,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Create run.js",
+   "path": "js/run.js",
+   "lines_added": 240,
+   "lines_removed": 0,
+   "turn": 482
+  },
+  {
+   "t_s": 16149.6,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 12.0,
+   "turn": 485
+  },
+  {
+   "t_s": 16200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 27: gate fails",
+   "snapshot": 27,
+   "gate_passed": false,
+   "turn": null
+  },
+  {
+   "t_s": 16221.3,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 7.9,
+   "turn": 488
+  },
+  {
+   "t_s": 16363.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in votes.js",
+   "path": "js/votes.js",
+   "lines_added": 8,
+   "lines_removed": 8,
+   "turn": 490
+  },
+  {
+   "t_s": 16431.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy chart.js",
+   "path": "js/chart.js",
+   "lines_added": 14,
+   "lines_removed": 26,
+   "turn": 493
+  },
+  {
+   "t_s": 16436.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 1,
+   "duration_s": 16.1,
+   "output_excerpt": "AssertionError: expected 1094.2 to be close to 1095.4",
+   "turn": 496
+  },
+  {
+   "t_s": 16486.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 20.9,
+   "turn": 499
+  },
+  {
+   "t_s": 16590.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read chart.js",
+   "path": "js/chart.js",
+   "turn": 501
+  },
+  {
+   "t_s": 16638.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine task.html",
+   "path": "task.html",
+   "lines_added": 11,
+   "lines_removed": 8,
+   "turn": 504
+  },
+  {
+   "t_s": 16676.1,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 153881,
+   "tokens_after": 39293,
+   "turn": null
+  },
+  {
+   "t_s": 16800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 28: gate passes",
+   "snapshot": 28,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 16918.3,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 7.9,
+   "turn": 507
+  },
+  {
+   "t_s": 17055.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust style.css",
+   "path": "css/style.css",
+   "lines_added": 1,
+   "lines_removed": 1,
+   "turn": 510
+  },
+  {
+   "t_s": 17254.8,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 1440 --out shots/",
+   "exit_code": 0,
+   "duration_s": 4.2,
+   "turn": 512
+  },
+  {
+   "t_s": 17257.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 4.9,
+   "turn": 515
+  },
+  {
+   "t_s": 17278.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine run.js",
+   "path": "js/run.js",
+   "lines_added": 48,
+   "lines_removed": 9,
+   "turn": 518
+  },
+  {
+   "t_s": 17370.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix stats.js",
+   "path": "js/stats.js",
+   "lines_added": 7,
+   "lines_removed": 18,
+   "turn": 521
+  },
+  {
+   "t_s": 17400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 29: gate passes",
+   "snapshot": 29,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 17561.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine data.js",
+   "path": "js/data.js",
+   "lines_added": 34,
+   "lines_removed": 33,
+   "turn": 524
+  },
+  {
+   "t_s": 17602.2,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 4.5,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 526
+  },
+  {
+   "t_s": 17814.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 29.1,
+   "turn": 529
+  },
+  {
+   "t_s": 17903.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read pareto.test.js",
+   "path": "test/pareto.test.js",
+   "turn": 532
+  },
+  {
+   "t_s": 17923.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy run.js",
+   "path": "js/run.js",
+   "lines_added": 57,
+   "lines_removed": 10,
+   "turn": 535
+  },
+  {
+   "t_s": 18000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 30: gate passes",
+   "snapshot": 30,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 18083.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 12.5,
+   "turn": 537
+  },
+  {
+   "t_s": 18144.4,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 24.3,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 540
+  },
+  {
+   "t_s": 18292.2,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy run.html",
+   "path": "run.html",
+   "lines_added": 39,
+   "lines_removed": 39,
+   "turn": 543
+  },
+  {
+   "t_s": 18335.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 24.1,
+   "turn": 546
+  },
+  {
+   "t_s": 18369.5,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 159509,
+   "tokens_after": 38509,
+   "turn": null
+  },
+  {
+   "t_s": 18473.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Fix pareto.js",
+   "path": "js/pareto.js",
+   "lines_added": 44,
+   "lines_removed": 29,
+   "turn": 549
+  },
+  {
+   "t_s": 18522.9,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Tidy compare.html",
+   "path": "compare.html",
+   "lines_added": 24,
+   "lines_removed": 1,
+   "turn": 551
+  },
+  {
+   "t_s": 18575.1,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in data.js",
+   "path": "js/data.js",
+   "lines_added": 20,
+   "lines_removed": 35,
+   "turn": 554
+  },
+  {
+   "t_s": 18600.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 31: gate passes",
+   "snapshot": 31,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 18753.2,
+   "kind": "compaction",
+   "tool": null,
+   "summary": "Context compacted by the harness",
+   "tokens_before": 149670,
+   "tokens_after": 39519,
+   "turn": null
+  },
+  {
+   "t_s": 18808.9,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 2.4,
+   "turn": 557
+  },
+  {
+   "t_s": 18828.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read chart.js",
+   "path": "js/chart.js",
+   "turn": 560
+  },
+  {
+   "t_s": 18849.6,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read index.html",
+   "path": "index.html",
+   "turn": 562
+  },
+  {
+   "t_s": 18931.7,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 21.3,
+   "turn": 565
+  },
+  {
+   "t_s": 18976.7,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Refine app.js",
+   "path": "js/app.js",
+   "lines_added": 25,
+   "lines_removed": 7,
+   "turn": 568
+  },
+  {
+   "t_s": 19023.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read score.js",
+   "path": "js/score.js",
+   "turn": 571
+  },
+  {
+   "t_s": 19186.2,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read chart.js",
+   "path": "js/chart.js",
+   "turn": 573
+  },
+  {
+   "t_s": 19200.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 32: gate passes",
+   "snapshot": 32,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 19431.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in app.js",
+   "path": "js/app.js",
+   "lines_added": 25,
+   "lines_removed": 38,
+   "turn": 576
+  },
+  {
+   "t_s": 19521.8,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Run the tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 16.7,
+   "turn": 579
+  },
+  {
+   "t_s": 19563.3,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in index.html",
+   "path": "index.html",
+   "lines_added": 29,
+   "lines_removed": 0,
+   "turn": 582
+  },
+  {
+   "t_s": 19568.6,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Handle edge case in chart.js",
+   "path": "js/chart.js",
+   "lines_added": 52,
+   "lines_removed": 31,
+   "turn": 585
+  },
+  {
+   "t_s": 19620.3,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 14.7,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 587
+  },
+  {
+   "t_s": 19667.9,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 13.0,
+   "turn": 590
+  },
+  {
+   "t_s": 19695.7,
+   "kind": "browser",
+   "tool": "browser",
+   "summary": "Look at the rendered output",
+   "command": "node scripts/shoot.mjs --width 390 --out shots/",
+   "exit_code": 0,
+   "duration_s": 7.8,
+   "turn": 593
+  },
+  {
+   "t_s": 19778.7,
+   "kind": "read",
+   "tool": "read",
+   "summary": "Re-read run.js",
+   "path": "js/run.js",
+   "turn": 596
+  },
+  {
+   "t_s": 19799.4,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust compare.html",
+   "path": "compare.html",
+   "lines_added": 4,
+   "lines_removed": 12,
+   "turn": 598
+  },
+  {
+   "t_s": 19800.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 33: gate passes",
+   "snapshot": 33,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 19803.1,
+   "kind": "write",
+   "tool": "write",
+   "summary": "Write the README",
+   "path": "README.md",
+   "lines_added": 96,
+   "lines_removed": 0,
+   "turn": 601
+  },
+  {
+   "t_s": 19883.6,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Build",
+   "command": "node scripts/build.js",
+   "exit_code": 1,
+   "duration_s": 10.4,
+   "output_excerpt": "error TS2339: Property 'by_layer' does not exist on type 'Score'",
+   "turn": 604
+  },
+  {
+   "t_s": 19903.5,
+   "kind": "edit",
+   "tool": "edit",
+   "summary": "Adjust score.js",
+   "path": "js/score.js",
+   "lines_added": 25,
+   "lines_removed": 38,
+   "turn": 607
+  },
+  {
+   "t_s": 20332.1,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Final tests",
+   "command": "node --test",
+   "exit_code": 0,
+   "duration_s": 16.2,
+   "turn": 609
+  },
+  {
+   "t_s": 20400.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 34: gate passes",
+   "snapshot": 34,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 20696.0,
+   "kind": "command",
+   "tool": "bash",
+   "summary": "Final build",
+   "command": "node scripts/build.js",
+   "exit_code": 0,
+   "duration_s": 24.8,
+   "turn": 612
+  },
+  {
+   "t_s": 21000.0,
+   "kind": "snapshot",
+   "tool": null,
+   "summary": "Orchestrator snapshot 35: gate passes",
+   "snapshot": 35,
+   "gate_passed": true,
+   "turn": null
+  },
+  {
+   "t_s": 21021.3,
+   "kind": "message",
+   "tool": null,
+   "summary": "Done: the site builds offline, tests pass, every page checked at 1440 and 390 px.",
+   "turn": 615
+  }
+ ],
+ "snapshots": [
+  {
+   "t_s": 600,
+   "snapshot": 1,
+   "commit": "d5779c1",
+   "gate_passed": false
+  },
+  {
+   "t_s": 1200,
+   "snapshot": 2,
+   "commit": "e0ab8e1",
+   "gate_passed": false
+  },
+  {
+   "t_s": 1800,
+   "snapshot": 3,
+   "commit": "ba784ec",
+   "gate_passed": false
+  },
+  {
+   "t_s": 2400,
+   "snapshot": 4,
+   "commit": "6a129e9",
+   "gate_passed": false
+  },
+  {
+   "t_s": 3000,
+   "snapshot": 5,
+   "commit": "2bd54b2",
+   "gate_passed": false
+  },
+  {
+   "t_s": 3600,
+   "snapshot": 6,
+   "commit": "914517d",
+   "gate_passed": false
+  },
+  {
+   "t_s": 4200,
+   "snapshot": 7,
+   "commit": "da3041d",
+   "gate_passed": false
+  },
+  {
+   "t_s": 4800,
+   "snapshot": 8,
+   "commit": "3f5287b",
+   "gate_passed": false
+  },
+  {
+   "t_s": 5400,
+   "snapshot": 9,
+   "commit": "3135633",
+   "gate_passed": false
+  },
+  {
+   "t_s": 6000,
+   "snapshot": 10,
+   "commit": "23a731f",
+   "gate_passed": false
+  },
+  {
+   "t_s": 6600,
+   "snapshot": 11,
+   "commit": "1e04959",
+   "gate_passed": false
+  },
+  {
+   "t_s": 7200,
+   "snapshot": 12,
+   "commit": "9cac7c0",
+   "gate_passed": false
+  },
+  {
+   "t_s": 7800,
+   "snapshot": 13,
+   "commit": "75c7534",
+   "gate_passed": false
+  },
+  {
+   "t_s": 8400,
+   "snapshot": 14,
+   "commit": "706005d",
+   "gate_passed": false
+  },
+  {
+   "t_s": 9000,
+   "snapshot": 15,
+   "commit": "25f11fc",
+   "gate_passed": false
+  },
+  {
+   "t_s": 9600,
+   "snapshot": 16,
+   "commit": "1446840",
+   "gate_passed": false
+  },
+  {
+   "t_s": 10200,
+   "snapshot": 17,
+   "commit": "b3c5fa5",
+   "gate_passed": false
+  },
+  {
+   "t_s": 10800,
+   "snapshot": 18,
+   "commit": "f2010ba",
+   "gate_passed": false
+  },
+  {
+   "t_s": 11400,
+   "snapshot": 19,
+   "commit": "0aeb71d",
+   "gate_passed": false
+  },
+  {
+   "t_s": 12000,
+   "snapshot": 20,
+   "commit": "22c1532",
+   "gate_passed": true
+  },
+  {
+   "t_s": 12600,
+   "snapshot": 21,
+   "commit": "46c96f1",
+   "gate_passed": true
+  },
+  {
+   "t_s": 13200,
+   "snapshot": 22,
+   "commit": "60aa0d2",
+   "gate_passed": true
+  },
+  {
+   "t_s": 13800,
+   "snapshot": 23,
+   "commit": "243e6d9",
+   "gate_passed": true
+  },
+  {
+   "t_s": 14400,
+   "snapshot": 24,
+   "commit": "5d1235c",
+   "gate_passed": true
+  },
+  {
+   "t_s": 15000,
+   "snapshot": 25,
+   "commit": "808bcf6",
+   "gate_passed": true
+  },
+  {
+   "t_s": 15600,
+   "snapshot": 26,
+   "commit": "1fbddd4",
+   "gate_passed": true
+  },
+  {
+   "t_s": 16200,
+   "snapshot": 27,
+   "commit": "e82e6cb",
+   "gate_passed": false
+  },
+  {
+   "t_s": 16800,
+   "snapshot": 28,
+   "commit": "a9a14a1",
+   "gate_passed": true
+  },
+  {
+   "t_s": 17400,
+   "snapshot": 29,
+   "commit": "b191a9e",
+   "gate_passed": true
+  },
+  {
+   "t_s": 18000,
+   "snapshot": 30,
+   "commit": "b18ad70",
+   "gate_passed": true
+  },
+  {
+   "t_s": 18600,
+   "snapshot": 31,
+   "commit": "da9e250",
+   "gate_passed": true
+  },
+  {
+   "t_s": 19200,
+   "snapshot": 32,
+   "commit": "75eb62c",
+   "gate_passed": true
+  },
+  {
+   "t_s": 19800,
+   "snapshot": 33,
+   "commit": "4349fb2",
+   "gate_passed": true
+  },
+  {
+   "t_s": 20400,
+   "snapshot": 34,
+   "commit": "cadf4f1",
+   "gate_passed": true
+  },
+  {
+   "t_s": 21000,
+   "snapshot": 35,
+   "commit": "2a1f09e",
+   "gate_passed": true
+  }
+ ],
+ "note": "Events are a sample of the agent's turns; every write, compaction, model switch and snapshot is included, routine reads and edits are thinned."
+}
