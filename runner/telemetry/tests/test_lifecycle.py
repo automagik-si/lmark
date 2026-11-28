@@ -105,6 +105,7 @@ class Lifecycle(unittest.TestCase):
         self.assertIsNotNone(p1["engine_generation_tokens"])
         self.assertEqual(p1["engine_requests_running"], 0)
         self.assertEqual(p1["engine_prompt_tokens"], 5000)
+        self.assertEqual(p1["engine_kv_usage"], 0.0)
         FakeMetrics.want = FakeMetrics.count + 2
         FakeMetrics.event.clear()
         self.assertTrue(FakeMetrics.event.wait(15))

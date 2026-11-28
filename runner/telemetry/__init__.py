@@ -235,6 +235,7 @@ def progress(h):
         return sum(vals) if vals else None
 
     run, wait = tot("vllm:num_requests_running"), tot("vllm:num_requests_waiting")
+    kv = tot("vllm:kv_cache_usage_perc")
     rs = _relay_stats(h.cfg.relay_stats)
     relay_bytes = None
     if rs:
@@ -248,6 +249,9 @@ def progress(h):
             "engine_generation_tokens": h._mono["gen"](tot("vllm:generation_tokens_total")),
             "engine_requests_running": None if run is None else int(run),
             "engine_requests_waiting": None if wait is None else int(wait),
+            # Not monotonic: KV in use (0..1). It rises while a long prompt is prefilled in chunks, when no token
+            # counter of this vLLM build moves (prompt tokens are counted at the first output token).
+            "engine_kv_usage": None if kv is None else round(kv, 6),
             "engine_sample_age_s": None if last_t is None else round(now - last_t, 3),
             "relay_bytes": relay_bytes,
             "relay_requests": rs["reqs_total"] if rs else None,
