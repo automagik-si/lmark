@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +31,9 @@ type RunOptions struct {
 	Delivery string // "initial-message" (path A, default) or "hc-send-notes-off" (path B)
 	// TestSigstop stops the agent's processes once the prompt has arrived (watchdog test, hidden flag).
 	TestSigstop bool
+	// TestRelayDropPID is a relay process (a test instance, never the shared relay) to SIGTERM once the run's
+	// first request is in flight (infra-fail test, hidden flag).
+	TestRelayDropPID int
 }
 
 func execOut(timeout time.Duration, argv ...string) (string, error) {
@@ -177,16 +182,19 @@ func BackgroundJobs(st *State) int {
 }
 
 type progress struct {
-	last     time.Time
-	source   string
-	longest  float64
-	sources  map[string]bool
-	tel      map[string]int64
-	engine   [2]float64
-	engineOK bool
+	mu         sync.Mutex
+	last       time.Time
+	source     string
+	longest    float64
+	sources    map[string]bool
+	engine     [2]float64
+	engineOK   bool
+	maxRunning float64
 }
 
 func (p *progress) mark(at time.Time, src string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if at.After(p.last) {
 		if g := at.Sub(p.last).Seconds(); g > p.longest {
 			p.longest = g
@@ -194,6 +202,55 @@ func (p *progress) mark(at time.Time, src string) {
 		p.last, p.source = at, src
 	}
 	p.sources[src] = true
+}
+
+func (p *progress) lastAt() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.last
+}
+
+func (p *progress) seeRunning(n float64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if n > p.maxRunning {
+		p.maxRunning = n
+	}
+}
+
+// ProgressCounters are the telemetry counters whose rise is progress; ProgressRunning >= 1 is progress as well
+// (this vLLM build moves no token counter during a long prefill). Lead, 2026-11-28.
+var ProgressCounters = []string{"engine_prompt_tokens", "engine_generation_tokens", "relay_bytes", "engine_kv_rise_ppm"}
+
+// ProgressRunning is the engine's running-request gauge in TelemetryRun.Progress.
+const ProgressRunning = "engine_requests_running"
+
+// TelemetryProgress compares a Progress snapshot with the previous values (updated in place). It returns the keys
+// that show progress, whether the telemetry gave any value at all, and the running-request gauge. On the first
+// snapshot counters only set the baseline.
+func TelemetryProgress(snap map[string]*int64, prev map[string]int64, first bool) ([]string, bool, float64) {
+	var moved []string
+	live := false
+	for _, k := range ProgressCounters {
+		v := snap[k]
+		if v == nil {
+			continue
+		}
+		live = true
+		if old, ok := prev[k]; ok && !first && *v > old {
+			moved = append(moved, k)
+		}
+		prev[k] = *v
+	}
+	var running float64
+	if v := snap[ProgressRunning]; v != nil {
+		live = true
+		running = float64(*v)
+		if *v >= 1 {
+			moved = append(moved, ProgressRunning)
+		}
+	}
+	return moved, live, running
 }
 
 // Run delivers the prompt, waits for the end and classifies it (RFC-0003 sections 5-9).
@@ -279,6 +336,10 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	}
 	t := a.Str("address")
 	st.Terminal = &Terminal{Name: name, Address: t}
+	dropped := make(chan string, 1)
+	if o.TestRelayDropPID > 0 {
+		go relayDrop(tr, o.TestRelayDropPID, dropped)
+	}
 	_ = st.Save(dir)
 	r.Log.Printf("run %s: started %s (%s), delivery %s", runID, name, t, o.Delivery)
 
@@ -349,18 +410,34 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		start = t0
 	}
 	p := &progress{last: start, source: "t0", sources: map[string]bool{}}
-	readTel := func() map[string]int64 {
-		out := map[string]int64{}
-		for k, v := range tr.Progress() {
-			if v != nil {
-				out[k] = *v
+	// Telemetry progress is sampled every second, so a stall's t_end is the last rise to within a second.
+	var telLive atomic.Bool
+	stopSampler := make(chan struct{})
+	samplerDone := make(chan struct{})
+	go func() {
+		defer close(samplerDone)
+		tk := time.NewTicker(time.Second)
+		defer tk.Stop()
+		prev := map[string]int64{}
+		first := true
+		for {
+			select {
+			case <-stopSampler:
+				return
+			case now := <-tk.C:
+				snap := tr.Progress()
+				moved, live, running := TelemetryProgress(snap, prev, first)
+				first = false
+				telLive.Store(live)
+				for _, k := range moved {
+					p.mark(now, "telemetry."+k)
+				}
+				p.seeRunning(running)
 			}
 		}
-		return out
-	}
-	p.tel = readTel()
-	useEngine := len(tr.Progress()) == 0 && !sys.IsNull()
-	if useEngine {
+	}()
+	useEngine := func() bool { return !sys.IsNull() && !telLive.Load() }
+	if !sys.IsNull() {
 		if c := serving.EngineCounters(10 * time.Second); c != nil {
 			p.engine = [2]float64{c["vllm:generation_tokens_total"], c["vllm:prompt_tokens_total"]}
 			p.engineOK = true
@@ -387,7 +464,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 			continue
 		default:
 		}
-		left := window - time.Since(p.last)
+		left := window - time.Since(p.lastAt())
 		secs := int(left.Seconds())
 		if secs > 60 {
 			secs = 60
@@ -408,24 +485,10 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		for l, at := range w.Last() {
 			p.mark(at, l)
 		}
-		if tv := readTel(); len(tv) > 0 {
-			for k, v := range tv {
-				if old, ok := p.tel[k]; !ok || v > old {
-					p.mark(now, "telemetry."+k)
-				}
-			}
-			p.tel = tv
-		}
-		if !sys.IsNull() && !useEngine {
-			if c := serving.EngineCounters(10 * time.Second); c != nil && c["vllm:num_requests_running"] > st.EngineMaxRunning {
-				st.EngineMaxRunning = c["vllm:num_requests_running"]
-			}
-		}
-		if useEngine {
+		if useEngine() {
+			// fallback when the telemetry gives no values: engine counters through the relay's /metrics
 			if c := serving.EngineCounters(10 * time.Second); c != nil {
-				if c["vllm:num_requests_running"] > st.EngineMaxRunning {
-					st.EngineMaxRunning = c["vllm:num_requests_running"]
-				}
+				p.seeRunning(c["vllm:num_requests_running"])
 				e := [2]float64{c["vllm:generation_tokens_total"], c["vllm:prompt_tokens_total"]}
 				if (p.engineOK && e != p.engine) || c["vllm:num_requests_running"] > 0 {
 					p.mark(now, "engine")
@@ -466,7 +529,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 			}
 			g = g2
 		}
-		if time.Since(p.last) >= window {
+		if time.Since(p.lastAt()) >= window {
 			firedAt = time.Now()
 			observed = endstate.Stalled
 			r.Log.Printf("watchdog: no progress since %s (%s) for the %.0f s window", ISO(p.last), p.source,
@@ -475,6 +538,20 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		}
 	}
 	tEndSeen := time.Now()
+	close(stopSampler)
+	<-samplerDone
+	st.EngineMaxRunning = p.maxRunning
+	select {
+	case act := <-dropped:
+		st.TestActions = append(st.TestActions, act)
+	default:
+		if o.TestRelayDropPID > 0 {
+			st.TestActions = append(st.TestActions, "test-relay-drop: the relay was not stopped before the end")
+		}
+	}
+	if err := tr.Stop(); err != nil {
+		st.Errors = append(st.Errors, "telemetry stop: "+err.Error())
+	}
 	if !sys.IsNull() {
 		r.noteForeign(st, name, turnsAt)
 		st.ForeignEnd, _, _ = ForeignTerminals(name)
@@ -486,9 +563,6 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		} else {
 			st.Labels["foreign_load"] = "seen"
 		}
-	}
-	if err := tr.Stop(); err != nil {
-		st.Errors = append(st.Errors, "telemetry stop: "+err.Error())
 	}
 	screen := hc.Read(t)
 	_ = os.MkdirAll(filepath.Join(dir, "artifacts/logs"), 0o755)
@@ -621,5 +695,42 @@ func (r *Runner) noteForeign(st *State, own string, turnsAt map[string]int64) {
 			st.ForeignLoad = append(st.ForeignLoad, line)
 			r.Log.Printf("foreign load: %s", line)
 		}
+	}
+}
+
+// relayDrop SIGTERMs a test relay as soon as the run's first request shows: relay bytes rise (the request is being
+// sent) or the engine runs a request. It reports what it did on out.
+func relayDrop(tr TelemetryRun, pid int, out chan<- string) {
+	deadline := time.Now().Add(3 * time.Minute)
+	var base int64
+	haveBase := false
+	if v := tr.Progress()["relay_bytes"]; v != nil {
+		base, haveBase = *v, true
+	}
+	tk := time.NewTicker(100 * time.Millisecond)
+	defer tk.Stop()
+	for now := range tk.C {
+		if now.After(deadline) {
+			out <- "test-relay-drop: no request seen within 3 minutes; relay not stopped"
+			return
+		}
+		snap := tr.Progress()
+		why := ""
+		if v := snap["relay_bytes"]; v != nil {
+			if !haveBase {
+				base, haveBase = *v, true
+			} else if *v > base {
+				why = fmt.Sprintf("relay_bytes %d -> %d", base, *v)
+			}
+		}
+		if v := snap[ProgressRunning]; why == "" && v != nil && *v >= 1 {
+			why = fmt.Sprintf("engine_requests_running %d", *v)
+		}
+		if why == "" {
+			continue
+		}
+		err := syscall.Kill(pid, syscall.SIGTERM)
+		out <- fmt.Sprintf("test-relay-drop: SIGTERM relay pid %d at %s (%s): %v", pid, ISO(now), why, err)
+		return
 	}
 }

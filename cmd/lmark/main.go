@@ -18,11 +18,12 @@ import (
 	"automagik.si/lmark/internal/sandbox"
 	"automagik.si/lmark/internal/schema"
 	"automagik.si/lmark/internal/taskmanifest"
+	"automagik.si/lmark/internal/telemetry"
 	"automagik.si/lmark/internal/validate"
 )
 
-// tel is the telemetry the runner calls. The lead wires the RFC-0006 implementation here (one line).
-var tel runner.Telemetry = runner.NoopTelemetry{}
+// tel is the telemetry the runner calls (RFC-0006, internal/telemetry). runner.NoopTelemetry{} turns it off.
+var tel runner.Telemetry = telemetry.Bind[runner.TelemetryRun](telemetry.New(telemetry.DefaultConfig()))
 
 const usage = `lmark: the lmark runner (lmark 0.1, first light)
 
@@ -68,6 +69,7 @@ type prepFlags struct {
 	task, system, rerunOf, delivery string
 	stall                           float64
 	newSession, allowDrift, sigstop bool
+	relayDropPID                    int
 	labels                          list
 }
 
@@ -82,6 +84,7 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	if withRun {
 		fs.StringVar(&p.delivery, "delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		fs.BoolVar(&p.sigstop, "test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
+		fs.IntVar(&p.relayDropPID, "test-relay-drop-pid", 0, "infra test: SIGTERM this test relay once a request is in flight")
 	}
 }
 
@@ -96,6 +99,9 @@ func (p *prepFlags) options() runner.PrepareOptions {
 	}
 	if p.sigstop {
 		labels["test"] = "sigstop"
+	}
+	if p.relayDropPID > 0 {
+		labels["test"] = "relay-drop"
 	}
 	if p.task == "" || p.system == "" {
 		die(fmt.Errorf("--task and --system are required"))
@@ -282,7 +288,7 @@ func main() {
 			}
 			die(err)
 		}
-		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop}); err != nil {
+		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDropPID: p.relayDropPID}); err != nil {
 			die(fmt.Errorf("run %s: %w", id, err))
 		}
 		res, err := r.Record(id, false)

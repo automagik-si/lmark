@@ -112,3 +112,38 @@ func TestProgressKeepsTheLastEventAndLongestGap(t *testing.T) {
 }
 
 func strp(s string) *string { return &s }
+
+func i64p(v int64) *int64 { return &v }
+
+func TestTelemetryProgressRule(t *testing.T) {
+	prev := map[string]int64{}
+	snap := map[string]*int64{"engine_prompt_tokens": i64p(100), "engine_generation_tokens": i64p(5),
+		"relay_bytes": nil, "engine_kv_rise_ppm": i64p(0), "engine_requests_running": i64p(0),
+		"engine_requests_waiting": i64p(3)}
+	moved, live, _ := TelemetryProgress(snap, prev, true)
+	if len(moved) != 0 || !live {
+		t.Fatalf("first snapshot: moved %v live %v", moved, live)
+	}
+	// prefill: no token counter moves, kv rises and a request runs
+	snap["engine_kv_rise_ppm"], snap["engine_requests_running"] = i64p(1200), i64p(1)
+	moved, _, running := TelemetryProgress(snap, prev, false)
+	if !has(moved, "engine_kv_rise_ppm") || !has(moved, "engine_requests_running") || running != 1 || len(moved) != 2 {
+		t.Fatalf("prefill: moved %v running %v", moved, running)
+	}
+	// idle, nothing moves; waiting requests are not progress
+	snap["engine_requests_running"], snap["engine_requests_waiting"] = i64p(0), i64p(9)
+	if moved, _, _ = TelemetryProgress(snap, prev, false); len(moved) != 0 {
+		t.Fatalf("idle: moved %v", moved)
+	}
+	snap["relay_bytes"] = i64p(10)
+	if moved, _, _ = TelemetryProgress(snap, prev, false); len(moved) != 0 {
+		t.Fatalf("first relay value is a baseline: moved %v", moved)
+	}
+	snap["relay_bytes"] = i64p(20)
+	if moved, _, _ = TelemetryProgress(snap, prev, false); !has(moved, "relay_bytes") {
+		t.Fatalf("relay bytes: moved %v", moved)
+	}
+	if _, live, _ := TelemetryProgress(map[string]*int64{"relay_bytes": nil}, map[string]int64{}, false); live {
+		t.Fatal("all nil is not live")
+	}
+}
