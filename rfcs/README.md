@@ -67,9 +67,9 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0008](0008-app-gate-v1.md) | App gate v1 | Install through the logging proxy to a lockfile, build offline, serve; 200, non-blank at 1440 and 390, no console errors, hidden-set data, no outbound requests; only gated runs enter the time ranking. May land in 0.1. | 0004, 0005 | Draft (stub) |
-| [0009](0009-serving-tuning-protocol.md) | Serving tuning protocol | One knob at a time; output-identical knobs keep the row, output-changing knobs make a new one; keep a change only if the median of N>=3 gated runs (target 5) beats the run-to-run spread | 0006, 0008 | Draft (stub) |
-| [0010](0010-stability-bar.md) | Stability bar | N>=3 consecutive gated runs with 0 crashes, OOMs, preemptions and relay drops; CV and worst-to-best ratio; one soak run near 256k | 0006 | Draft (stub) |
+| [0008](0008-app-gate-v1.md) | App gate v1 | Install through the logging proxy to a lockfile, build offline, serve; 200, non-blank at 1440 and 390, no console errors, hidden-set data, no outbound requests; only gated runs enter the time ranking. Ships in 0.2. | 0004, 0005 | Draft |
+| [0009](0009-serving-tuning-protocol.md) | Serving tuning protocol | One knob at a time; output-identical knobs keep the row, output-changing knobs make a new one; keep a change only if the median of N>=3 gated runs (target 5) beats the run-to-run spread | 0006, 0008 | Draft |
+| [0010](0010-stability-bar.md) | Stability bar | N>=3 consecutive gated runs with 0 crashes, OOMs, preemptions, relay drops and engine restarts; CV and worst-to-best ratio; one two-hour soak near 256k | 0006 | Draft |
 | [0011](0011-trace-replay.md) | Trace replay (optional) | Excluded from the first speed loop. Later diagnostic use requires correlation with held-out real runs | 0006 | Draft (stub) |
 
 - **Comparability:** times compare only within the same task version, system row, serving block and omp version.
@@ -283,4 +283,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.1: [0001](0001-versioning-and-comparability.md), [0002](0002-run-record-v1.md),
   [0003](0003-clean-room-run-protocol.md), [0004](0004-task-01-starter-kit-v1.md), [0005](0005-run-sandbox.md),
   [0006](0006-process-and-serving-telemetry.md), [0007](0007-owner-preview.md)
-- Stubs: RFC-0008 to RFC-0055, linked in the roadmap tables above
+- Full RFCs, 0.2: [0008](0008-app-gate-v1.md), [0009](0009-serving-tuning-protocol.md), [0010](0010-stability-bar.md)
+- Stubs: RFC-0011 to RFC-0055, linked in the roadmap tables above
