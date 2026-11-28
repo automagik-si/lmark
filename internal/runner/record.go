@@ -18,6 +18,7 @@ import (
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/jcs"
 	"automagik.si/lmark/internal/keys"
+	"automagik.si/lmark/internal/nullagent"
 	"automagik.si/lmark/internal/schema"
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
@@ -544,9 +545,11 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		miss.Add("harness.hc.version", "hc --version gave nothing")
 	}
 	if isNull {
+		// The null agent is part of the lmark binary: its version is the null-agent protocol, so system_key stays
+		// the same across runner builds; the build itself is in versions.runner_commit and runner_binary_sha256.
 		harness["name"] = "lmark-null-agent"
-		harness["version"] = orNil(short(st.RunnerCommit))
-		harness["binary_sha256"] = shaOrNil(st.RunnerBinarySHA256)
+		harness["version"] = nullagent.Version
+		harness["binary_sha256"] = R.null("harness.binary_sha256", "the null agent is part of the lmark binary; see versions.runner_binary_sha256")
 		for _, k := range []string{"profile_template", "profile_sha256", "profile_files", "roles", "thinking",
 			"approval_mode", "auto_approve", "switches", "switches_source", "vision_input"} {
 			harness[k] = R.null("harness."+k, "null agent: no omp, profile or model")

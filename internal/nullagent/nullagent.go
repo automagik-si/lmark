@@ -17,6 +17,9 @@ import (
 	"time"
 )
 
+// Version is the null agent's behaviour version (RFC-0003 section 12); bump it when what it writes changes.
+const Version = "1"
+
 var valueFlags = map[string]bool{"--profile": true, "--model": true, "--thinking": true, "--session-dir": true,
 	"--approval-mode": true, "--cwd": true, "--mode": true, "--config": true, "--add-dir": true, "--smol": true,
 	"--slow": true, "--plan": true, "--tools": true, "--max-time": true, "--max-cost": true}
