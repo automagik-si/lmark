@@ -211,6 +211,16 @@ to the flags, the delivery path, the definitions of `t0` or `t_end`, the stall w
 a new speed series. Times from different series do not compare. The agentbench small-task runs used another
 protocol and compare with nothing here.
 
+## Clarifications at acceptance (2026-11-28)
+
+- **Runner language: Go, not Python.** The owner, 2026-11-28: "tava pensando em go, mas so se valer a pena, n gosto
+  de python". The lmark Lead judged it worth it before first light: the runner, record, validator, jail checks,
+  telemetry and relay become one Go module (`automagik.si/lmark`, Go 1.26) built as static binaries
+  (`CGO_ENABLED=0`), so the same `lmark` binary runs on the build host and inside the jail (sandbox-check, null agent)
+  with no runtime mounted. Section 1's `runner/lmark.py` reads as `cmd/lmark`. It stays derived from `agentbench.py`
+  in behaviour. Switching now keeps the runner commit stable for the 0.2 speed series. The task-1 fixture tools and
+  `lmark_reference.py` stay Python for now; the 0.3 scorer (RFC-0014) decides the reference implementation's language.
+
 ## Dissent
 
 - **architecture** treats the runner as something other than the harness the owner ruled out, and says so as an

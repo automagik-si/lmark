@@ -229,6 +229,7 @@ The orchestrator seat made all eight decisions under the ownerâ€™s delegation: â
 | A root-level power sampler on his Mac, if no rootless reader is repeatable | RFC-0040 |
 | Lifting omp-only | RFC-0037 |
 | Who accepts RFCs | this index (the lmark Lead under delegation; owner veto) |
+| Tooling language: Go (owner 2026-11-28, "n gosto de python"; judged worth it by the lmark Lead) | RFC-0003 clarification |
 
 ## Planned item coverage
 
