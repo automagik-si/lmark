@@ -8,3 +8,5 @@ runs/
 .claude/settings.local.json
 __pycache__/
 *.pyc
+# Go build output
+/bin/
