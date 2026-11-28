@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -87,7 +88,8 @@ func TestLifecycleLocal(t *testing.T) {
 		t.Error("baseline idle despite engine activity")
 	}
 
-	run, err := c.Start(runDir, "00-smoke/test/1")
+	// through Bind, as cmd/lmark wires it against the runner's own copy of the interfaces
+	run, err := Bind[foreignRun](c).Start(runDir, "00-smoke/test/1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +171,22 @@ func TestLifecycleLocal(t *testing.T) {
 		t.Errorf("evidence %v %v", ev, err)
 	}
 }
+
+// foreignRun and foreignTelemetry stand for the runner package's copies of the interfaces: distinct named types
+// with the same methods.
+type foreignRun interface {
+	Progress() map[string]*int64
+	Stop() error
+}
+
+type foreignTelemetry interface {
+	Baseline(runDir string) error
+	Start(runDir, runID string) (foreignRun, error)
+	InfraEvidence(runDir string, tEnd time.Time, window time.Duration) ([]string, error)
+	Summarize(runDir string, t0, tEnd time.Time, sessionPaths []string) (block json.RawMessage, missing json.RawMessage, err error)
+}
+
+var _ foreignTelemetry = Bind[foreignRun](nil)
 
 func fmtProgress(p map[string]*int64) string {
 	var parts []string

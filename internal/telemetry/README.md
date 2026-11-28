@@ -17,7 +17,16 @@ block, missing, _ := c.Summarize(runDir, t0, tEnd, sessionPaths)
 ```
 
 The package declares the runner's two interfaces (`Telemetry`, `TelemetryRun`) with the same method sets as
-W1's runner package and asserts `*Collector` and `*Run` satisfy them, so the lead wires it in with one line.
+W1's runner package and asserts `*Collector` and `*Run` satisfy them. Go matches method signatures by type
+identity, so `*Collector` alone does not satisfy `runner.Telemetry`: its `Start` returns
+`telemetry.TelemetryRun`, not `runner.TelemetryRun`. `Bind` adapts it, and the wiring in `cmd/lmark` is one line:
+
+```go
+var tel runner.Telemetry = telemetry.Bind[runner.TelemetryRun](telemetry.New(telemetry.DefaultConfig()))
+```
+
+This was checked against `feat/runner-go` at 5a08350: the line builds and vets. The unadapted
+`telemetry.New(...)` fails with `wrong type for method Start`.
 
 ## Interface
 
