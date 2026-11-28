@@ -453,7 +453,9 @@ func Run(o Options) Result {
 	add("shell-probes-fail", okProbes, probes)
 
 	// 11. the approved endpoints answer
-	if code, body, err := httpGet(o.Relay, 20*time.Second); err != nil {
+	if o.Relay == "" {
+		add("relay-answers", false, map[string]any{"error": "no relay URL given (--relay)"})
+	} else if code, body, err := httpGet(o.Relay, 20*time.Second); err != nil {
 		add("relay-answers", false, map[string]any{"url": o.Relay, "error": err.Error()})
 	} else {
 		var m struct {

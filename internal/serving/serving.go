@@ -20,11 +20,12 @@ import (
 	"time"
 )
 
-// Defaults, overridable by environment (LMARK_INCUS_TARGET, LMARK_INCUS_PROJECT, LMARK_RELAY).
+// Defaults, overridable by environment (LMARK_INCUS_TARGET, LMARK_INCUS_PROJECT, LMARK_RELAY). Relay has no
+// default: the runner sets it to the run's own lmark-relay, and the shared relay is never used for runs.
 var (
 	IncusTarget  = envOr("LMARK_INCUS_TARGET", "gpu-host-os:gpu-workbench")
 	IncusProject = envOr("LMARK_INCUS_PROJECT", "arcak-svc")
-	Relay        = envOr("LMARK_RELAY", "http://127.0.0.1:18000")
+	Relay        = os.Getenv("LMARK_RELAY")
 	EngineUnit   = "serve-agent"
 	EngineLog    = "/models/logs/serve-agent.log"
 	Checkpoint   = "/models/nvfp4"
@@ -116,6 +117,9 @@ func RemoteFacts(timeout time.Duration) (Facts, string, error) {
 
 // Models is GET /v1/models through the relay (a plain GET, not a model request).
 func Models(timeout time.Duration) (map[string]any, error) {
+	if Relay == "" {
+		return nil, fmt.Errorf("no relay set (the runner sets the run's own relay)")
+	}
 	cl := &http.Client{Timeout: timeout}
 	resp, err := cl.Get(Relay + "/v1/models")
 	if err != nil {
@@ -133,6 +137,9 @@ func Models(timeout time.Duration) (map[string]any, error) {
 
 // EngineCounters reads a few vLLM counters through the relay's /metrics (a plain GET, not a model request).
 func EngineCounters(timeout time.Duration) map[string]float64 {
+	if Relay == "" {
+		return nil
+	}
 	cl := &http.Client{Timeout: timeout}
 	resp, err := cl.Get(Relay + "/metrics")
 	if err != nil {
@@ -451,8 +458,8 @@ func Block(f Facts, models map[string]any, miss *Missing) map[string]any {
 			"source": "chat_template.jinja sha256 " + chatTpl + "; default when none is sent: " + effortDefault +
 				"; omp sends --thinking as reasoning_effort (models.yml compat.supportsReasoningEffort)",
 		},
-		"relay": map[string]any{"route": "127.0.0.1:18000 on the build host > one `incus exec` pump per connection > " +
-			"container 127.0.0.1:8000", "auth": "none", "hops": int64(2)},
+		"relay": map[string]any{"route": strings.TrimPrefix(Relay, "http://") + " on the build host > one `incus exec` " +
+			"pump per connection > container 127.0.0.1:8000", "auth": "none", "hops": int64(2)},
 		"gpus":            gpus,
 		"models_endpoint": map[string]any{"url": Relay + "/v1/models", "ids": ids, "max_model_len": maxLen},
 		"api":             nil,

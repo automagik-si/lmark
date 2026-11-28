@@ -162,7 +162,7 @@ func main() {
 		fs.Var(&writable, "writable", "directory that must accept writes (repeatable)")
 		fs.Var(&ro, "readonly", "directory that must refuse writes (repeatable)")
 		env := fs.String("expect-env", "", "comma list of the environment variable names the jail sets")
-		relay := fs.String("relay", "http://127.0.0.1:18000/v1/models", "relay models URL")
+		relay := fs.String("relay", "", "the run relay's models URL (required)")
 		registry := fs.String("registry", "https://registry.npmjs.org/-/ping", "npm registry ping URL")
 		pos := parse(fs, args)
 		if *inside {

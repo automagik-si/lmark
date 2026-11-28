@@ -474,6 +474,20 @@ func (r *Runner) SandboxRecheck(runID string) (*sandbox.Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	if st.Relay == nil {
+		return nil, fmt.Errorf("%s has no run relay (prepared before runs had their own relay)", runID)
+	}
+	if !st.Relay.Alive() {
+		// the jailed models.yml points at this port; the relay runs for the check only
+		rr, err := StartRelay(dir, st.Relay.Port)
+		if err != nil {
+			return nil, fmt.Errorf("run relay for the check: %w", err)
+		}
+		defer rr.Stop()
+		UseRelay(rr)
+	} else {
+		UseRelay(st.Relay)
+	}
 	return r.sandboxCheck(dir, st, fmt.Sprintf("re%d", time.Now().Unix()%100000))
 }
 
