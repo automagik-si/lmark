@@ -94,6 +94,7 @@ type State struct {
 	EngineAtWarmup     map[string]any  `json:"engine_at_warmup,omitempty"`
 	EngineAfterWarmup  map[string]any  `json:"engine_after_warmup,omitempty"`
 	EffectiveConfig    map[string]any  `json:"effective_config,omitempty"`
+	ProfileTemplate    string          `json:"profile_template,omitempty"` // <id>@<git commit of profiles/<id>>
 	ProfileSHA256      string          `json:"profile_sha256,omitempty"`
 	ProfileSHA256Again string          `json:"profile_sha256_second,omitempty"`
 	ProfileFiles       []any           `json:"profile_files,omitempty"`

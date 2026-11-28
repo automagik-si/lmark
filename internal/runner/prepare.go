@@ -280,6 +280,7 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 				return fail(fmt.Errorf("profile template: %w", err))
 			}
 		}
+		st.ProfileTemplate = TemplateRef(r.Repo, *sys.ProfileTemplate)
 		if v := ompVersion(tc.Omp); sys.HarnessVersion != "" && v != sys.HarnessVersion {
 			return fail(fmt.Errorf("omp binary reports %q, system %s names %s", v, sys.ID, sys.HarnessVersion))
 		}
@@ -713,4 +714,18 @@ func (r *Runner) JailExec(runID string, program []string, limit time.Duration) (
 	code, _ := g.Int("exit_code")
 	_, _ = hc.Rm(t)
 	return screen, code, nil
+}
+
+// TemplateRef is "<template-id>@<git commit that last changed profiles/<template-id>>" (RFC-0003 section 2), with
+// "+dirty" when the template has uncommitted changes.
+func TemplateRef(repo, id string) string {
+	path := "profiles/" + id
+	commit, err := git(repo, "log", "-1", "--format=%H", "--", path)
+	if err != nil || commit == "" {
+		return id + "@uncommitted"
+	}
+	if st, _ := git(repo, "status", "--porcelain", "--untracked-files=all", "--", path); st != "" {
+		commit += "+dirty"
+	}
+	return id + "@" + commit
 }

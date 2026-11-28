@@ -559,6 +559,9 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		harness["version"] = orNil(ver)
 		harness["binary_sha256"] = shaOrNil(sha256File(st.Toolchain.Omp))
 		harness["profile_template"] = *sys.ProfileTemplate
+		if st.ProfileTemplate != "" {
+			harness["profile_template"] = st.ProfileTemplate
+		}
 		harness["profile_sha256"] = shaOrNil(st.ProfileSHA256)
 		harness["profile_files"] = st.ProfileFiles
 		harness["roles"] = st.Roles
