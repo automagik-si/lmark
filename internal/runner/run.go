@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -369,6 +370,9 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	for _, f := range st.ForeignStart {
 		turnsAt[f.Address] = f.Turn
 	}
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(interrupted)
 	observed := ""
 	var firedAt time.Time
 	var exitCode *int64
@@ -376,6 +380,13 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	pending := -2
 	g, _ := hc.Get(t)
 	for runnerInfra == "" {
+		select {
+		case sig := <-interrupted:
+			runnerInfra = "runner interrupted by " + sig.String() + " during the run"
+			r.Log.Printf("%s: ending the run", runnerInfra)
+			continue
+		default:
+		}
 		left := window - time.Since(p.last)
 		secs := int(left.Seconds())
 		if secs > 60 {
@@ -405,8 +416,16 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 			}
 			p.tel = tv
 		}
+		if !sys.IsNull() && !useEngine {
+			if c := serving.EngineCounters(10 * time.Second); c != nil && c["vllm:num_requests_running"] > st.EngineMaxRunning {
+				st.EngineMaxRunning = c["vllm:num_requests_running"]
+			}
+		}
 		if useEngine {
 			if c := serving.EngineCounters(10 * time.Second); c != nil {
+				if c["vllm:num_requests_running"] > st.EngineMaxRunning {
+					st.EngineMaxRunning = c["vllm:num_requests_running"]
+				}
 				e := [2]float64{c["vllm:generation_tokens_total"], c["vllm:prompt_tokens_total"]}
 				if (p.engineOK && e != p.engine) || c["vllm:num_requests_running"] > 0 {
 					p.mark(now, "engine")
@@ -459,6 +478,9 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	if !sys.IsNull() {
 		r.noteForeign(st, name, turnsAt)
 		st.ForeignEnd, _, _ = ForeignTerminals(name)
+		if st.EngineMaxRunning > 1 {
+			st.ForeignLoad = append(st.ForeignLoad, fmt.Sprintf("engine had %.0f requests running at once (the agent sends one at a time unless it runs subagents)", st.EngineMaxRunning))
+		}
 		if len(st.ForeignLoad) == 0 {
 			st.Labels["foreign_load"] = "none seen"
 		} else {

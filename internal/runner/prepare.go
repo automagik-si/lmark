@@ -191,6 +191,11 @@ func CheckExclusive(own string) ([]Foreign, error) {
 	if len(busy) > 0 {
 		return foreign, fmt.Errorf("a foreign omp terminal is not idle (one GPU workload at a time): %s", strings.Join(busy, ", "))
 	}
+	if c := serving.EngineCounters(10 * time.Second); c != nil {
+		if n := c["vllm:num_requests_running"] + c["vllm:num_requests_waiting"]; n > 0 {
+			return foreign, fmt.Errorf("the engine is busy with %.0f request(s) from another client (one GPU workload at a time)", n)
+		}
+	}
 	return foreign, nil
 }
 

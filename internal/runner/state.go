@@ -125,6 +125,7 @@ type State struct {
 	ForeignStart     []Foreign      `json:"foreign_terminals_at_delivery,omitempty"`
 	ForeignEnd       []Foreign      `json:"foreign_terminals_at_end,omitempty"`
 	ForeignLoad      []string       `json:"foreign_load_seen,omitempty"`
+	EngineMaxRunning float64        `json:"engine_max_running_during_run"`
 	RegistryConflict string         `json:"registry_conflict,omitempty"`
 	RecordedAt       TS             `json:"recorded_at"`
 }
