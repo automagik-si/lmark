@@ -1,0 +1,38 @@
+# lmark profile template inkling-bench (RFC-0003 section 2). The runner copies this file and models.yml into a fresh,
+# empty profile directory for every run. Key names checked with `omp config list` on omp 19.2.1.
+# All 12 model roles are pinned to the system's model.
+modelRoles:
+  default: gpu-host/thinkingmachines/Inkling-2-Mini
+  smol: gpu-host/thinkingmachines/Inkling-2-Mini
+  slow: gpu-host/thinkingmachines/Inkling-2-Mini
+  plan: gpu-host/thinkingmachines/Inkling-2-Mini
+  commit: gpu-host/thinkingmachines/Inkling-2-Mini
+  tiny: gpu-host/thinkingmachines/Inkling-2-Mini
+  memory: gpu-host/thinkingmachines/Inkling-2-Mini
+  task: gpu-host/thinkingmachines/Inkling-2-Mini
+  advisor: gpu-host/thinkingmachines/Inkling-2-Mini
+  widget: gpu-host/thinkingmachines/Inkling-2-Mini
+  vision: gpu-host/thinkingmachines/Inkling-2-Mini
+  judge: gpu-host/thinkingmachines/Inkling-2-Mini
+# Onboarding already done, so no setup question appears at first start.
+setupVersion: 3
+update:
+  auto: false
+startup:
+  checkUpdate: false
+# Local only (RFC-0003 section 2).
+models:
+  offline: true
+  noSpotlight: true
+  noJudge: true
+web_search:
+  enabled: false
+providers:
+  webKeyless: false
+telemetry:
+  otlpExportEnabled: false
+tools:
+  approvalMode: yolo
+# Matches the --no-skills flag, so the read-back of the effective config agrees with the argv.
+skills:
+  enabled: false
