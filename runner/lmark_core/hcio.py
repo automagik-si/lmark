@@ -48,6 +48,17 @@ def wait(t, timeout_s=60):
     return call("wait", t, "--timeout", str(int(max(1, timeout_s))), "--json", timeout=timeout_s + 60)
 
 
+QUIET_SENTINEL = "lmark-wait-quiet-7f3a9c0e"
+
+
+def wait_quiet(t, timeout_s=60):
+    """A bounded wait that a not-working terminal does not end at once: it ends when the terminal exits, blocks or
+    errors, or at the timeout (hc wait --output with text no program prints). Used while omp is idle or for a
+    plain program, where `hc wait` would return immediately."""
+    return call("wait", t, "--output", QUIET_SENTINEL, "--timeout", str(int(max(1, timeout_s))), "--json",
+                timeout=timeout_s + 60)
+
+
 def read(t):
     p = _run(["read", t], timeout=60)
     return p.stdout
