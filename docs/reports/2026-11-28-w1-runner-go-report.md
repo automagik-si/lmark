@@ -1,8 +1,13 @@
 # W1 (Go) report: the lmark runner, first light
 
-Branch `feat/runner-go`, worker W1, 2026-11-28. Go module `automagik.si/lmark`, go 1.26.9, one static binary
-(`CGO_ENABLED=0 go build -o bin/ ./cmd/...`) that the runner also mounts into the jail as the sandbox check and the
-null agent. `gofmt -l .` is empty, `go vet ./...` and `go test ./...` pass.
+Branch `feat/runner-go`, worker W1, 2026-11-28, head `c8ede1c` (main merged at `5851d77`; worktree clean). Go
+module `automagik.si/lmark`, go 1.26.9. `CGO_ENABLED=0 go build -o bin/ ./cmd/...` builds `bin/lmark` (also
+mounted into the jail as the sandbox check and the null agent) and `bin/lmark-relay` (W2's relay, started once per
+run). On `c8ede1c`: `gofmt -l .` is empty, `go vet ./...` passes, `go test -count=1 ./...` passes (11 packages).
+
+**Status at wrap-up (lead, 23:3xZ):** everything that needs no model request is built and shown. The four engine
+tests are **pending** (see "Pending engine tests" for the exact commands): seat-0e3257, a guard, was `working` from 19:18Z
+to the wrap-up at 23:33Z (the queued smoke run waited on it with `hc wait` and was cancelled cleanly).
 
 ## What was built
 
@@ -29,6 +34,12 @@ null agent. `gofmt -l .` is empty, `go vet ./...` and `go test ./...` pass.
 | Systems | `systems/null.json`, `systems/omp-19.2.1_inkling-2-mini_nvfp4_think-medium.json` |
 | Smoke task (runner fixture) | `tasks/00-smoke/` |
 | Release note draft | `releases/lmark-0.1.md` |
+
+Integration commits after merging main (`5851d77`): `e90f695` telemetry wired with the lead's exact line and the
+telemetry progress rule; `2f11e77` test-only 18011 profile/system (removed again in `b656280`); `b656280` per-run
+lmark-relay and guard terminals (rules A and B; the telemetry line becomes a per-run factory, open issue 1);
+`cd0a062` no default relay anywhere; `ba01ad9` `stopReason: error` → `error`, clean interrupt before t0, hc
+`Pdeathsig`; `c8ede1c` release note; plus this report.
 
 Run store `LMARK_RUN_STORE` (default `~/.local/share/lmark/runs`), layout `<task>/<system>/<n>/`, with
 `systems.json` (registry: one `system_key` per system id) and `hosts.private.json` (0600, alias to hostname, never in
@@ -70,7 +81,26 @@ check 6 official rule: ok
 Record `01-viewer/null/1`: `end_state: exited`, `prompt.match: true` (the null agent wrote the 5288 received bytes
 to `artifacts/sessions/received-message.txt`; sha256 `97a43a49…` = PROMPT.md), `environment.isolation:
 bubblewrap`, `official: false`, label `jailed, unofficial`, `environment.jail.no_new_privs: true`.
-NULL_RERUN_PLACEHOLDER
+Reruns: `/2` (runner `f2fb3f4`, clean), `/3` (after the null-agent `system_key` fix), `/4` (first run with its own
+relay), and **`/5` on the final commit `c8ede1c` (clean)**, all 6/6 with the same `prompt.match`:
+
+```
+$ bin/lmark go --task 01-viewer --system null
+2026-11-28T23:34:01Z run relay: lmark-relay pid 2425572 on 127.0.0.1:18010, log artifacts/logs/relay.jsonl
+2026-11-28T23:34:02Z sandbox check passed: ... relay-answers, npm-registry-answers
+2026-11-28T23:34:02Z prepared; the run relay keeps running for lmark run
+2026-11-28T23:34:02Z t0 2026-11-28T23:34:02.837Z (0.03 s after delivery), prompt match true
+2026-11-28T23:34:03Z run relay stopped (SIGTERM)
+2026-11-28T23:34:03Z end exited (observed exited) charged to system; t_end 2026-11-28T23:34:02.838Z; reason: exited (code 0)
+2026-11-28T23:34:06Z recorded 01-viewer/null/5: end_state exited, validate true
+check 1 schema: ok ... check 6 official rule: ok
+```
+
+`01-viewer/null/5`: `times.end_state: exited`, `prompt.match: true`, `environment.isolation: bubblewrap`,
+`run.official: false`, `environment.label: "jailed, unofficial"`, `runner_dirty: false`; the in-jail relay probe
+went to `http://127.0.0.1:18010/v1/models` (200, `thinkingmachines/Inkling-2-Mini`); the run relay's log
+(`artifacts/logs/relay.jsonl`) shows `relay_start` (listen 18010, target `incus:gpu-host-os:gpu-workbench:8000`), the
+two GETs, `relay_stopping`, `relay_stop`.
 
 ### 2. Jail
 
@@ -106,7 +136,8 @@ $ ls /proc | grep -c "^[0-9]"
 5
 ```
 
-`--new-session`: NEWSESSION_PLACEHOLDER
+`--new-session` (bwrap `--new-session`, no controlling terminal for the agent): **not tested** (pending test P4);
+records say `environment.jail.new_session_tested: "not tested"` and every run so far used the default (off).
 
 ### 3. Profile and serving (Inkling prepare, 00-smoke)
 
@@ -144,25 +175,85 @@ Record `00-smoke/omp-19.2.1_inkling-2-mini_nvfp4_think-medium/1`: `end_state: do
 `prepare_usage.requests: 0`, tokens input 162 / output 166 / cache_read 22,912 / reasoning 75; `hello.txt` contains
 exactly `hi`. Foreign load: none seen (label `foreign_load: none seen`; seat-235ed3 stayed `done`, turn 2).
 This record predates two fixes (no `artifacts/profile/`, so `harness.vision_input` is null; `profile_template`
-without its commit); SMOKE2_PLACEHOLDER
+without its commit), the telemetry (its telemetry block is null, "telemetry not wired") and the per-run relay (it
+went through the shared relay on 127.0.0.1:18000, before the lead's rule A). **The rerun with real telemetry and
+the run's own relay is pending (P1).**
 
 ### 5. Watchdog test (`stalled`, SIGSTOP)
 
-SIGSTOP_PLACEHOLDER
+Run `00-smoke/omp-19.2.1_inkling-2-mini_nvfp4_think-medium/3` (runner `cd8f8c0`, before the telemetry and the
+per-run relay; progress came from the engine-counter fallback):
+
+```
+$ bin/lmark go --task 00-smoke --system omp-19.2.1_inkling-2-mini_nvfp4_think-medium --stall-window 60 --test-sigstop
+2026-11-28T19:02:36Z test-sigstop: SIGSTOP 3005292 /opt/omp/bin/omp --profile bench --model gpu-host/thinkingmachi...; SIGSTOP 3005677 /opt/omp/bin/omp __omp_worker_daemon
+2026-11-28T19:04:34Z watchdog: no progress since 2026-11-28T19:03:33.632Z (engine) for the 60 s window
+2026-11-28T19:04:35Z end stalled (observed stalled) charged to system; t_end 2026-11-28T19:03:33.632Z; reason: no progress for the stall window
+2026-11-28T19:04:36Z recorded 00-smoke/omp-19.2.1_inkling-2-mini_nvfp4_think-medium/3: end_state stalled, validate true
+```
+
+`end_state: stalled`, t0 19:02:33.715Z, `t_end` = the last progress event 19:03:33.632Z (the request already sent
+finished on the engine after the SIGSTOP), `times.watchdog.fired_at` 19:04:34.995Z, `wall_s 59.917`, window 60 s,
+labels `test: sigstop`, `foreign_load: none seen`, 6/6. **The rerun on the final commit (telemetry progress, own
+relay) is pending (P2).**
 
 ### 6. Infra-fail on relay drop
 
-Not run: dropping the relay mid-stream touches the shared serving path the owner is using. Left for integration.
-The classification is covered by `internal/endstate` tests (error/exited/stalled + evidence → infra-fail, observed
-state in `end_reason`), and the runner adds its own evidence at the end (engine `InvocationID`/`NRestarts`
-changed since prepare, unit not active, `/v1/models` failing) to `Telemetry.InfraEvidence`.
+**Pending (P3).** Built: the hidden flag `--test-relay-drop` SIGTERMs the run's **own** relay (pid from
+`state.json`, never the shared one) as soon as the run's first request shows (`relay_bytes` rises or
+`engine_requests_running >= 1`), and logs it in `test_actions`. lmark-relay logs `relay_stopping`, closes the
+in-flight connection as a relay-side drop and logs `relay_stop`; `Telemetry.InfraEvidence(runDir, tEnd, 120 s)`
+reads those from the run relay's log, and the runner adds `GET /v1/models through the run relay failed`. omp then
+ends the turn on a failed request (`stopReason: error`; the runner maps that to `error`, commit `ba01ad9`) or
+stalls; either with evidence ends `infra-fail`, observed state in `end_reason`. The classification itself is
+covered by `internal/endstate` tests.
+
+### 6b. Per-run relay, guards, interrupts (no model request)
+
+- Every run since `b656280` started its own `lmark-relay` (port 18010 each time, the first free one of
+  18010-18049), and it was stopped at the end (`relay.stop_how: SIGTERM` in `state.json`; `ss -ltn` shows no
+  180xx listener afterwards). The jailed `models.yml` copy points at the run port (unit test
+  `TestPointAtRelayAndStableProfileHash`: the rewrite, and `profile_sha256` equal for ports 18010 and 18023).
+- Guard wait, run `00-smoke/.../8` (queued smoke, runner `ba01ad9`): `guard seat-0e3257 is working: hc wait seat-0e3257
+  --timeout 1800` at 19:25:19Z, then one line per `hc wait` return (30 min timeouts from 19:32:42Z to 23:32:42Z,
+  plus two early returns at 23:33Z): no polling, nothing sent to seat-0e3257. Cancelled at 23:33Z: `lmark prepare
+  interrupted: terminated`, phase `prepare-failed`, relay `SIGTERM` (`relay_stopping`, `relay_stop` logged), no
+  lmark, relay or `hc wait` process left.
+- Interrupt tests during the guard wait (runs `/5`, `/6`, `/7`): SIGTERM → exit 130, `prepare-failed` with the
+  reason, relay stopped. `/5` and `/6` left lmark's own `hc wait` client running (stopped by hand); fixed with
+  `Pdeathsig` on every hc client (`ba01ad9`), and `/7` left nothing. `/4` was stopped by hand before that fix
+  (`prepare-aborted`).
+- Unrecorded 00-smoke run directories: `/2` `run-aborted` (foreign engine load), `/4` `prepare-aborted`, `/5`-`/8`
+  `prepare-failed` (interrupt tests and the cancelled queued run). None reached the baseline, the jail or a model
+  request.
 
 ### 7. Go tests
 
-`go test ./...`: jcs (RFC 8785 Appendix B vectors, section 3.2.2 escapes, 3.2.3 sort, number formatting), keys,
-endstate, validate (each of the six checks fails alone on a broken record), schema (committed file current, every
-object closed), nullagent (byte-exact message), taskmanifest (tree hash), serving (argv redaction), runner (config
-readback, switches, argv flags, progress bookkeeping).
+`go test -count=1 ./...` (11 packages, all ok): jcs (RFC 8785 Appendix B vectors, section 3.2.2 escapes, 3.2.3
+sort, number formatting), keys, endstate, validate (each of the six checks fails alone on a broken record), schema
+(committed file current, every object closed), nullagent (byte-exact message), taskmanifest (tree hash), serving
+(argv redaction), runner (config readback, switches, argv flags, progress bookkeeping, the lead's telemetry progress
+rule incl. prefill and "waiting is not progress", baseUrl rewrite and port-independent profile hash, guard
+parsing), and W2's telemetry and lmark-relay tests.
+
+## Pending engine tests (for a later worker, when the guards are idle)
+
+Run them one at a time, in this order, from the worktree on a clean commit (`git status --porcelain` empty) after
+`CGO_ENABLED=0 go build -o bin/ ./cmd/...`. The runner enforces the rules itself: it waits with `hc wait` until no
+guard (`seat-235ed3,seat-0e3257`) is `working`, then refuses if another `lm-*` terminal is live or the engine has running or
+waiting requests; each run uses its own lmark-relay. Each `lmark go` prepares, runs, records and validates.
+
+| # | Command | Expect |
+|---|---|---|
+| P1 normal smoke, real telemetry | `bin/lmark go --task 00-smoke --system omp-19.2.1_inkling-2-mini_nvfp4_think-medium --stall-window 600` | `times.end_state: done`, `prompt.match: true`, `hello.txt` = `hi`, `usage.warmup_requests_in_run: 0`, a non-null `telemetry` block (W2 sources incl. `[`/`]` keys) that validates 6/6, `serving.relay.route` naming `127.0.0.1:180xx`, no `guard_busy` label, `foreign_load: none seen` |
+| P2 SIGSTOP watchdog | `bin/lmark go --task 00-smoke --system omp-19.2.1_inkling-2-mini_nvfp4_think-medium --stall-window 60 --test-sigstop` | `stalled`, `t_end` = last progress (a `telemetry.*` or session source), `fired_at` about 60 s later, label `test: sigstop`, 6/6 |
+| P3 relay drop (own relay) | `bin/lmark go --task 00-smoke --system omp-19.2.1_inkling-2-mini_nvfp4_think-medium --stall-window 120 --test-relay-drop` | `infra-fail`, `end_reason` "error; infra evidence: ..." or "stalled; infra evidence: ..." naming the relay drop, `test_actions` with the SIGTERM line, label `test: relay-drop`, 6/6 |
+| P4 `--new-session` | `bin/lmark go --task 00-smoke --system omp-19.2.1_inkling-2-mini_nvfp4_think-medium --stall-window 600 --new-session` | the warm-up reaches idle (omp's TUI works without a controlling terminal) and the run ends `done`; or it fails at the warm-up, which is the finding |
+
+After P4, set `NewSessionTested` in `internal/runner/record.go` to what was found (it goes into
+`environment.jail.new_session_tested`), decide the default for `--new-session`, commit, and rerun P1 if the
+default changes. P3's run id goes into the release note's "Infra failures and reruns" (it is a test, labelled).
+If a run must be stopped before t0, SIGTERM the `lmark` pid: it stops the run relay and marks the state.
 
 ## Open issues
 
@@ -201,8 +292,17 @@ readback, switches, argv flags, progress bookkeeping).
    went through it. After the rule I sent one `GET /metrics` to it by hand by mistake (shortly after 19:17Z, a read, no model
    request).
 8. **Interrupting the runner**: SIGINT/SIGTERM/SIGHUP during the wait loop end the run as `infra-fail` ("runner
-   interrupted") and clean up the terminal; a signal during prepare or delivery kills the process and leaves the
-   terminal for `hc kill`.
+   interrupted") and clean up the terminal. During prepare and the guard waits a signal stops the run relay, marks
+   the state (`prepare-failed` / `run-aborted`) and exits 130; a warm-up or sandbox-check terminal in flight at
+   that moment is left for `hc kill`. hc clients die with lmark (`Pdeathsig`). SIGKILL of lmark leaves the run
+   relay running: stop it with `kill <relay.pid from state.json>`.
+9. **The run relay outlives `lmark prepare`** by design (until `lmark run` stops it), so a prepared run that is
+   never run keeps a relay on its port. `lmark run` restarts the relay on the same port if it died.
+10. **Real telemetry block not yet shown on an omp run.** Null records carry the block (nulls, reason "null
+    agent") and validate; W2 validated the full block against the schema at `5a08350`; the first omp record with
+    it is P1.
+11. **Guard waits are long.** `hc wait` returns at its 1800 s timeout while a guard keeps working; the runner
+    waits up to 6 h (`GuardWaitLimit`) and then fails the prepare.
 
 ## RFC disagreements (reality followed; for the lead to amend)
 
