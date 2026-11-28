@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/nullagent"
@@ -180,6 +181,18 @@ func main() {
 		if !res.Passed {
 			os.Exit(1)
 		}
+
+	case "jail-exec": // hidden: lmark jail-exec <run-id> -- program...
+		if len(args) < 3 || args[1] != "--" {
+			die(fmt.Errorf("usage: lmark jail-exec <run-id> -- program [args]"))
+		}
+		screen, code, err := newRunner().JailExec(args[0], args[2:], 5*time.Minute)
+		if err != nil {
+			die(err)
+		}
+		fmt.Print(screen)
+		fmt.Printf("[jail-exec exit code %d]\n", code)
+		os.Exit(int(code))
 
 	case "schema":
 		os.Stdout.Write(schema.JSON())

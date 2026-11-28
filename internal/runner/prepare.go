@@ -672,3 +672,35 @@ func profileHash(j jail.Jail, cfg map[string]any) (string, []any, map[string]any
 	}
 	return hex.EncodeToString(sum[:]), listing, roles
 }
+
+// JailExec runs a program in a run's jail as a herdr terminal (like the agent) and returns the screen and exit
+// code; for manual probes of the jail.
+func (r *Runner) JailExec(runID string, program []string, limit time.Duration) (string, int64, error) {
+	dir := RunDir(runID)
+	st, err := LoadState(dir)
+	if err != nil {
+		return "", -1, err
+	}
+	j := st.Jail()
+	a, err := hc.RunBG(fmt.Sprintf("lm-%s-x%d", st.UID, time.Now().Unix()%100000), "lmark="+st.RunID, j.Root, j.Argv(program))
+	if err != nil {
+		return "", -1, err
+	}
+	t := a.Str("address")
+	deadline := time.Now().Add(limit)
+	var g hc.Answer
+	for time.Now().Before(deadline) {
+		_, _ = hc.WaitQuiet(t, 30)
+		g, _ = hc.Get(t)
+		if !g.Live() {
+			break
+		}
+	}
+	screen := hc.Read(t)
+	if g.Live() {
+		g = hc.KillAndWait(t)
+	}
+	code, _ := g.Int("exit_code")
+	_, _ = hc.Rm(t)
+	return screen, code, nil
+}
