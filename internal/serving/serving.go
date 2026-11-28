@@ -404,7 +404,7 @@ func Block(f Facts, models map[string]any, miss *Missing) map[string]any {
 		return nil
 	}
 	launchArgv := []any{}
-	for _, a := range argv {
+	for _, a := range RedactArgv(argv) {
 		launchArgv = append(launchArgv, a)
 	}
 	var launchArgvV any = launchArgv
@@ -502,4 +502,25 @@ func Hardware(f Facts, gpus any, miss *Missing) map[string]any {
 	}
 	return map[string]any{"alias": "inference-01", "cpu": cpu, "cpu_threads": nil, "ram_gib": nil,
 		"software": map[string]any{"os": nil, "kernel": kernel}, "gpus": gpus}
+}
+
+var secretArg = regexp.MustCompile(`(?i)(key|token|secret|passw|credential)`)
+
+// RedactArgv replaces the value of any secret-looking flag (--api-key X, --hf-token=X) with a placeholder.
+func RedactArgv(argv []string) []string {
+	out := make([]string, len(argv))
+	for i := 0; i < len(argv); i++ {
+		a := argv[i]
+		out[i] = a
+		if !strings.HasPrefix(a, "--") || !secretArg.MatchString(a) {
+			continue
+		}
+		if k, _, ok := strings.Cut(a, "="); ok {
+			out[i] = k + "=<redacted by lmark>"
+		} else if i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "--") {
+			out[i+1] = "<redacted by lmark>"
+			i++
+		}
+	}
+	return out
 }
