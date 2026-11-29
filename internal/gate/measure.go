@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -57,12 +58,14 @@ type TransferObservation struct {
 }
 
 type TestObservation struct {
-	Exit       any            `json:"exit"`
-	ElapsedS   float64        `json:"elapsed_s"`
-	Network    networkSummary `json:"network"`
-	Command    string         `json:"command"`
-	Runner     []string       `json:"independently_observed_runner,omitempty"`
-	Assertions string         `json:"assertion_coverage"`
+	Exit              any                     `json:"exit"`
+	ElapsedS          float64                 `json:"elapsed_s"`
+	Network           networkSummary          `json:"network"`
+	Command           string                  `json:"command"`
+	Runner            []string                `json:"independently_observed_runner,omitempty"`
+	Assertions        string                  `json:"assertion_coverage"`
+	AssertionRule     string                  `json:"assertion_rule,omitempty"`
+	AssertionEvidence []TestAssertionEvidence `json:"assertion_evidence,omitempty"`
 }
 
 // Measure rebuilds the archive through the gate's own install and offline
@@ -230,8 +233,17 @@ func (v *verification) measureTests(ctx context.Context, built jail.Jail, cfg ap
 	before := v.network
 	phase, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	sources := directTestSources(cfg.Test, j.Work())
+	var setup []string
+	var coverageDir string
+	if len(sources) != 0 {
+		if dir, err := os.MkdirTemp(j.Work(), ".lmark-v8-"); err == nil {
+			coverageDir = dir
+			setup = []string{"--setenv", "NODE_V8_COVERAGE", "/work/" + filepath.Base(dir)}
+		}
+	}
 	runner := &testRunnerObserver{base: filepath.Join(v.root, "trace", name+".test")}
-	elapsed, status, exit := v.command(phase, j, name+".test", io.MultiWriter(log, runner), []string{"/bin/bash", "-c", cfg.Test}, nil, socketPolicy{})
+	elapsed, status, exit := v.command(phase, j, name+".test", io.MultiWriter(log, runner), []string{"/bin/bash", "-c", cfg.Test}, setup, socketPolicy{})
 	network := subtractNetwork(v.network, before)
 	result.Test = &TestObservation{Exit: exit, ElapsedS: elapsed, Network: network,
 		Command: cfg.Test, Runner: runner.observed(), Assertions: "unverified"}
@@ -246,6 +258,20 @@ func (v *verification) measureTests(ctx context.Context, built jail.Jail, cfg ap
 		result.Outcome, result.Reason = "fail", "test command is a no-op or ran an empty suite"
 	default:
 		result.Reason = "executed assertions covering BT and intervals, Pareto, distributions and score aggregation are unverified"
+		if coverageDir == "" || !slices.ContainsFunc(result.Test.Runner, func(path string) bool { return path == jail.NodeIn+"/bin/node" }) ||
+			!slices.Equal(sources, directTestSources(cfg.Test, j.Work())) {
+			break
+		}
+		result.Test.AssertionRule = testAssertionRule
+		result.Test.AssertionEvidence = coveredTestAreas(string(runner.output), sources, nodeCoverage(coverageDir))
+		covered := map[string]bool{}
+		for _, assertion := range result.Test.AssertionEvidence {
+			covered[assertion.Area] = true
+		}
+		if len(covered) == len(testAreas) {
+			result.Test.Assertions = "verified"
+			result.Outcome, result.Reason = "pass", "matched runner results and covered assertions in all four required areas"
+		}
 	}
 }
 

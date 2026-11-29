@@ -43,7 +43,7 @@ func (s *Store) bundle(repo string, pins Pins, commit string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	expectations, err := s.Put("expectations", calibrationExpectations)
+	expectations, err := s.Put("expectations", map[string]any{"legacy": calibrationExpectations, "indexed_targets": navigationTargets, "independent_positives": []string{"viewer-alt-c", "viewer-alt-d"}})
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +82,7 @@ func (s *Store) bundle(repo string, pins Pins, commit string) (string, error) {
 		"internal/gate/cdp.go", "internal/gate/worker.go", "internal/gate/sandbox.go", "internal/gate/gate.go",
 		"internal/gate/lock.go", "internal/gate/registry.go", "internal/gate/inspect.go",
 		"internal/probe/semantic.go", "internal/probe/navigation_assertions.go", "internal/probe/navigation_metrics.go",
-		"internal/probe/navigation_quality.go")
+		"internal/probe/navigation_quality.go", "internal/gate/test_assertions.go")
 	if err != nil {
 		return "", err
 	}

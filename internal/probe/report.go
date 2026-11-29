@@ -57,6 +57,7 @@ type Options struct {
 	Replay               string
 	Port                 int
 	controlFailures      []string
+	controlPort          int
 }
 
 func (o Options) gateOptions(r *Run, out string) gate.Options {
@@ -64,8 +65,8 @@ func (o Options) gateOptions(r *Run, out string) gate.Options {
 	if o.Port != 0 {
 		g.Port = o.Port
 		g.PortRange = [2]int{18500, 18599}
-		if o.controlFailures != nil {
-			g.PortRange = [2]int{18421, 18421}
+		if o.controlPort != 0 {
+			g.PortRange = [2]int{o.controlPort, o.controlPort}
 		}
 	}
 	return g
