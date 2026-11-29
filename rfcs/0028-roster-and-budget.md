@@ -1,49 +1,77 @@
 # RFC-0028: Roster and budget
 
-- **Status:** Draft (stub)
+- **Status:** Draft
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0002, RFC-0027
-- **Decision:** [6 · US$40 paid-build pilot cap and token ceiling](README.md#decisions-2026-11-28)
+- **Owner decisions:** [2, 3, 6 and 8](README.md#decisions-2026-11-28). The owner retains the roster and effort decision.
 
 ## Summary
 
-The six systems of the first public board, each with a fixed reasoning effort, and a recorded spending cap on every
-paid run.
+Register six system keys and exactly five ranked build slots per key. Fix effort before the first slot. From the first paid pilot build, enforce both a US$40 allowance and a token ceiling. The build has no wall-clock deadline.
 
-## Scope (council)
+## Motivation
 
-"Six systems; reasoning effort fixed per model; --max-cost plus a token cap, recorded, with the cap-hit rate
-published (owner decision 6; a cost cap is not a time limit)." (Synthesis, 0.9.)
+“Six systems; reasoning effort fixed per model; --max-cost plus a token cap, recorded, with the cap-hit rate published (owner decision 6; a cost cap is not a time limit).” Delivery sought one API build as early as 0.1. Decision 6 applies then too. AA-3D spent $0.20 to $32.08 per scene under a three-hour limit. The cost of six systems × five task-1 builds plus judging remains unmeasured. [Council, 0.9 and evidence gaps](../docs/council/2026-11-28-v0-council.md) · [Prior art §§1c, 3 and 6](../docs/research/2026-11-28-prior-art.md)
 
-From the first paid build, apply a uniform US$40 pilot cap and a recorded token ceiling derived from pinned provider tariffs and request limits. Reserve for in-flight calls before admitting another request. Record actual spend, token usage, end state and cap hits. Account for judge calls separately. Use pilot bills and cap-hit traces to set the ranked cohort’s budget before its first run.
+## Specification
 
-Lens detail to carry into the full RFC:
+### Register the cohort
 
-- DESIGN.md open question 5 (systems for v0: Opus, Fable, Sol, Astra, DeepSeek, Inkling; which reasoning effort per
-  model) stays the owner's. It is not one of the eight decisions.
-- The owner's decision "no time limits in v0" is fixed. omp's `--max-cost` "stops sending model requests once the
-  session's spend reaches this many USD; requests already in flight can finish past it". omp 19.2.1 shows no token
-  cap flag, so the token cap needs a mechanism.
-- Security: the cap "needs the owner's word because it ends runs, though it is not a time limit."
-- Delivery: "Before the first paid run: validate cost telemetry on one system and set a published cost cap as a
-  safety stop, with the cap-hit rate reported."
-- Unmeasured: the API cost of six systems x five runs of task 1 with no time limit, plus judge calls. AA-3D cost
-  $0.20 to $32.08 per scene under a 3 h cap.
-- Decision 6 binds the first paid run, which may come before 0.9 (delivery asked for one API-system run in 0.1).
+The following roster and omp effort settings are **pending the owner's confirmation** under DESIGN open question 5. Nothing ranked runs until he confirms all six rows, including the exact provider releases or checkpoint and their effort mappings.
+
+| Proposed system | Access proposed | Fixed omp thinking |
+|---|---|---|
+| Opus | Paid, Anthropic | high |
+| Fable | Paid, Anthropic | high |
+| Sol | Paid, OpenAI | high |
+| Astra | Paid, OpenAI | high |
+| DeepSeek | Paid, DeepSeek | high |
+| Inkling-2-Mini | Local, NVFP4 | medium |
+
+High is a common requested setting for the paid rows. Medium follows the existing Inkling profile. Verify what the served release actually receives. An unsupported setting or unpinned alias leaves that row unregistered. Return any proposed substitution to the owner.
+
+Freeze one private `cohorts/<cohort-id>/roster.json` and record its SHA-256 before launch. Give each row its registry slug, RFC-0002 `system_key`, provider/release or checkpoint digest, omp binary and profile digests, role map, effective effort mapping, serving configuration, access/billing mode, price and limits revision, and five ordered slots. Compute each key from RFC-0002's canonical model, harness and output-changing serving fields. Verify requested and answering identities on every attempt. A changed effort, answering model or output-changing configuration cannot inherit that row's results.
+
+Bind the common task and cleared starter hashes, isolation, gate, score and layer pins, anchor, slot order and budget to the registration. Use RFC-0029's timed network policy and offline rebuild evidence. Use RFC-0005 disposable containers for ranked builds. Local timed work follows the engine-exclusivity rules. Paid work waits for the owner's provider access and spend authorization within the quota in force.
+
+### Admit each model request
+
+For each paid pilot set omp `--max-cost 40`, including subscription-backed access at API-equivalent prices. Omp 19.2.1 warns that “requests already in flight can finish past it”. Its help lists no token cap. Enforce both limits outside omp on the only permitted model route. The local route is lmark-relay. A paid build has a run-scoped gateway with its own ledger covering the main session, retries, all roles and subagents.
+
+Before launch, pin the RFC-0030 tariff, tokenizer or proven input upper bound, maximum serialized input, maximum generated tokens including reasoning, context limit and provider billing rules. Define a reproducible **token ceiling** for each paid row:
+
+1. Choose the largest allowed input/output pair for the registered request shape. Pin both limits so the pair fits the context. Let Q be the sum of those maxima, counting each token once. Let C be the maximum price in USD of one such request across allowed cache classes, price tiers and fees. Require positive finite Q and C.
+2. For a build allowance B, set T = floor(B × Q / C) tokens. This prices the full-window mix. Actual requests can have a different mix, so enforce B independently. For example, with 10,000 input and 2,000 output tokens at illustrative maxima of $2 and $10 per million respectively and no fees, Q = 12,000 and C = $0.04. A $40 pilot then has T = 12,000,000. These are arithmetic examples. Record the actual inputs and T for each route. For ranked paid builds, set omp’s cost flag to the registered B.
+3. For the local ranked row, use the largest T in the registered paid roster as an explicit token limit. This keeps a terminating token check without inventing a local API tariff. Register local request limits as well. A local-only rehearsal can use a declared test limit and has no ranked slot.
+
+Before forwarding, reserve in one durable transaction the request's maximum possible billed USD and tokens, against a ledger shared by all callers for this run. Use a safe upper bound for the serialized input, the enforced output limit and the most expensive possible billing class for each charge. Admit only if **settled + outstanding + new maximum ≤ limit** on both applicable counters and within the campaign allowance. Equality is allowed. If other calls hold the remaining allowance, wait for their receipts and retry admission before declaring a cap stop. Missing bounds, unknown billing or an unreconciled prior call suspend admission. A restart recovers outstanding reservations. Reconcile once by call ID, release only verified unused amounts and reserve afresh for each billable retry. A subscription uses the same priced usage and limits even when its invoice has no per-call line. Track invoiced spend separately. Apply any higher applicable billable price in the spend guard. Keep keys outside the build.
+
+### Count the stop and set the ranked budget
+
+When either build limit prevents further requests, retain the receipt, stop the session and mark the budget outcome **`capped`**. Keep the underlying RFC-0003 end state, reason and charged party in the sealed record. Link an outside budget receipt with both limits, price revision, actual usage by type, spend, reservations and limiting counter. A system-charged cap stop fills its RFC-0027 slot even if useful files exist. Score the actual workspace through gate and integrity. A genuine infra failure retains the evidence and linked rerun allowed by RFC-0003. A gateway outage alone cannot establish a cap hit.
+
+Publish cap hits as distinct capped slots / five for each completed row, with both counts and the limiting counters. For pilots or an incomplete row show hits / system-charged builds observed, labelled provisional, and list all attempts and linked infra charges separately. A pilot never fills a ranked slot. Missing billing stays flagged. The first paid pilot needs validated cost telemetry, the scoped gateway and the owner's word before it spends.
+
+After the pilots, compare bills, token mix, cap-hit traces and provider quotas. The lead proposes one paid per-build ranked allowance, recalculated per-row ceilings and a campaign spending limit to the owner. Record the approved amounts **before** the first ranked slot. With five paid rows, five slots each and allowance B, reserve up to 25 × B for the counted builds. Itemize pilot spend, infra retries and RFC-0020 judging separately. Pause if campaign headroom cannot fund the registered allowance for the next slot. A mid-cohort change to B or T starts a new cohort. A judge budget needs separate owner approval for its providers, calls and tokens.
+
+## What ships it
+
+Archive the confirmed roster, versioned tariff and limits, an authorized reconciled pilot bill, and the ranked registration derived from the pilots. Show boundary admissions at equality, a concurrent request held then admitted after settlement, a refusal at each cap, recovery with an outstanding call, subscription accounting and a linked infra rerun. Recompute the totals from receipts, including a capped slot with a passing or failing gate. Release requires official container evidence. Jailed runs and derivatives stay private. Share only cleared records with hardware-role aliases.
+
+## Comparability note
+
+Compare five-slot rows under the same task, roster policy, effort pins, budget, price revision, eligible route and isolation. Display budget changes and cap-hit rates beside results. Retain separate cohorts across a change of timed network policy. A retrospective price estimate cannot reproduce the stopping decisions of a differently budgeted build. The score stays `score/0.3` until RFC-0031 ships.
 
 ## Dissent
 
-No lens opposed the cap; they differ only on when it is needed (before the first paid run, per delivery and the
-synthesis).
+Delivery wrote, “Before the first paid run: validate cost telemetry on one system and set a published cost cap as a safety stop, with the cap-hit rate reported.” Security said it “needs the owner's word because it ends runs, though it is not a time limit.” Both supported a cap.
 
-## To be specified
+## Open questions
 
-The roster file, the effort per model (from the owner), the token-ceiling calculation, enforcement mechanism and post-pilot campaign budget, how a capped run is recorded
-and counted, ship evidence and the comparability note.
+Which exact releases, access routes and effort mappings will the owner confirm? What ranked allowance can the pilot bills support, and how many builds stop on tokens before dollars? Record the answers with the registration.
 
 ## References
 
-- Synthesis: Consensus rules; Conditions, 0.9 RFC-0028 and owner decision 6; Evidence gaps (API cost).
-- Lenses: architecture (RFC-0022 Roster and budget), delivery (cost-cap condition), security (RFC-009 Supply chain
-  and spending caps).
-- Prior art: §1c AA-3D cost per scene; §3 ARC-AGI-3 cost cap; §6 pitfall 7.
+- [Design, owner decisions and question 5](../DESIGN.md) · [Council, architecture, delivery and security](../docs/council/2026-11-28-v0-council.md) · [Decision 6](README.md#decisions-2026-11-28)
+- [Run record](0002-run-record-v1.md) · [End states](0003-clean-room-run-protocol.md) · [Five slots](0027-repeats-and-uncertainty.md) · [Supply chain](0029-supply-chain.md) · [Process prices](0030-process-efficiency-ranking.md) · [Judge budget](0020-judge-panel-v1.md)
+- Local omp 19.2.1, `omp --help` (cost stop, thinking levels and supported flags).
