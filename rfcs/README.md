@@ -91,10 +91,10 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0016](0016-tamper-evident-record.md) | Tamper-evident record | Requests and responses captured at the relay outside the container; hash-chained snapshots; cosign-signed bundles | 0002, 0005 | Draft |
-| [0017](0017-capture-v1.md) | Capture v1 | Video of a scripted flow, fixed-time screenshots, a time-lapse from runner snapshots, the session export | 0013 | Draft |
-| [0018](0018-publication-privacy-scrub.md) | Publication privacy scrub | Fails closed; scans for paths, host names, addresses, terminal ids, git identity, company name, secrets; uses omp anonymize | 0002 | Draft |
-| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Show what the agent built, how the build evolved and when it first worked. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Draft |
+| [0016](0016-tamper-evident-record.md) | Tamper-evident record | Requests and responses captured at the relay outside the container; hash-chained snapshots; cosign-signed bundles | 0002, 0005 | Accepted |
+| [0017](0017-capture-v1.md) | Capture v1 | Video of a scripted flow, fixed-time screenshots, a time-lapse from runner snapshots, the session export | 0013 | Accepted |
+| [0018](0018-publication-privacy-scrub.md) | Publication privacy scrub | Fails closed; scans for paths, host names, addresses, terminal ids, git identity, company name, secrets; uses omp anonymize | 0002 | Accepted |
+| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Show what the agent built, how the build evolved and when it first worked. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Accepted (0.4 part) |
 
 - **Ships when:** RFC-0005 disposable containers are in place and the 0.4 milestones demonstrate an offline-verifiable signed record, task-1 capture, a fail-closed publication rehearsal and independently checked first-working bounds. Bubblewrap evidence stays private and unofficial.
 - **Comparability:** 0.4 keeps `score/0.3` and every 0.3 probe unchanged. The first-working interval is unscored.

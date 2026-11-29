@@ -1,6 +1,6 @@
 # RFC-0047: Demo, explorer and first working build
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.4 capture, lmark/2.0 game modes
 - **Prerequisites:** RFC-0002, RFC-0008, RFC-0016, RFC-0017. Game modes also require RFC-0039.
 - **Decisions:** [2 (sandbox), 3 (brand clearance), 8 (host aliases)](README.md#decisions-2026-11-28)
@@ -70,3 +70,10 @@ How wide are the intervals on runs with missed or unverified snapshots? Record t
 
 - [Arca decision and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [Council, architecture dissent](../docs/council/2026-11-28-v0-council.md)
 - [Run clock](0003-clean-room-run-protocol.md) · [App gate](0008-app-gate-v1.md) · [Signed evidence](0016-tamper-evident-record.md) · [Capture formats](0017-capture-v1.md) · [Game milestone](0039-task-02-game.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Scope.** Accepted for the 0.4 task-1 part. The 2.0 game modes stay Draft inside this RFC until RFC-0039 is
+  written in full.

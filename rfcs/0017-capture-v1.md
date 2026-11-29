@@ -1,6 +1,6 @@
 # RFC-0017: Capture v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.4 "Record and privacy"
 - **Prerequisites:** RFC-0013
 - **Decisions:** [2 (sandbox), 3 (brand clearance), 8 (host aliases)](README.md#decisions-2026-11-28)
@@ -63,3 +63,12 @@ How often do the five fixed stills catch an action still in flight across the ca
 
 - [Council synthesis, product, delivery, architecture and dissent](../docs/council/2026-11-28-v0-council.md) · [Prior art §§1c, 2 and 5, AA-3D and 3DMark](../docs/research/2026-11-28-prior-art.md)
 - [Task-1 starter](0004-task-01-starter-kit-v1.md) · [Gate](0008-app-gate-v1.md) · [Navigation](0013-task-01-probes-v1.md) · [First working build](0047-demo-explorer-and-first-working-build.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Point-in-time views in bubblewrap mode.** The builder picks the mechanism (a filesystem snapshot, a reflink or
+  plain copy followed by a change check, or a brief recorded freeze of the contestant's process tree). The choice is
+  written into the timing protocol and its pause or overhead is measured on the ship controls. A copy that the check
+  cannot prove coherent is a gap, as the text says; it is never repaired from a later state.

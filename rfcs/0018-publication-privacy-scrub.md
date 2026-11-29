@@ -1,6 +1,6 @@
 # RFC-0018: Publication privacy scrub
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.4 "Record and privacy"
 - **Prerequisites:** RFC-0002
 - **Decisions:** [2 (official runs), 3 (brand clearance), 8 (public host aliases)](README.md#decisions-2026-11-28)
@@ -65,3 +65,14 @@ Can the pinned OCR and frame review clear small, low-contrast labels in the capt
 
 - [Council synthesis and lenses](../docs/council/2026-11-28-v0-council.md) · [Arca decisions](README.md#decisions-2026-11-28)
 - [Brand and hidden fixtures](0004-task-01-starter-kit-v1.md) · [Sandbox eligibility](0005-run-sandbox.md) · [Owner preview](0007-owner-preview.md) · [Integrity disclosure](0015-integrity-scan-v1.md) · [Capture](0017-capture-v1.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Frame reviewer.** The reviewer of each distinct frame is a person or a model running locally on the build host or
+  the private verifier. Uncleared media or text is never sent to an external service for review: that is an outward
+  act. The cost of per-distinct-frame review is measured in the ship rehearsal; reducing it (for example sampling)
+  needs an RFC change, never a silent shortcut.
+- **OCR dependency.** Tesseract and its language data are added as pinned user-level files under the verifier root.
+  If that needs a system package or root, it is a host change and waits for the owner.
