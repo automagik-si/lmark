@@ -1,0 +1,6 @@
+{
+  "archive_sha256": "sha256:9bcda8cea95c0e0bc163deb7a260f74293f35c7b2ac2e05644805a631271b0ff",
+  "target_probe": "viewer.keyboard",
+  "collateral": {},
+  "mutation": "Disables keyboard adjustment of the compare wipe."
+}

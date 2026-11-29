@@ -1,0 +1,6 @@
+{
+  "archive_sha256": "sha256:9aafe7bc9835ffb8e589d7334af0843a8cabf84190998256cfb182f59b4ef0c1",
+  "target_probe": "viewer.offline",
+  "collateral": {},
+  "mutation": "Attempts a disallowed browser request from Methodology."
+}

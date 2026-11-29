@@ -82,3 +82,118 @@ Compared with W9, both ledgers expand from 13 rows to 263 cases without changing
 ## Verification and open work
 
 Go 1.26.9. `gofmt -l` returned no changed Go files. `CGO_ENABLED=0 go build -o bin/ ./cmd/...`, `go vet ./...`, `go test -count=1 ./...`, and `git diff --check 46bb18c` exited 0. The run destination regression checks that a listing link does not satisfy a run-page identity and that exact heading, labelled field and visible identity variants do. Disposable-container evidence remains pending under RFC-0005. Scoring remains disabled for the eight navigation probes until the control and RFC issues are resolved and the full live matrix qualifies.
+
+## Follow-up after the lead rulings
+
+The follow-up incorporates RFC rulings `b62997f` and `cb1b15f`. The code commits are `b0b6727` and `80847a0`. Codex ran `gpt-6.2-sol`, high effort, fast tier. The full Go build, vet, and tests passed on Go 1.26.9. A regression test rejects failures outside a declared fixture and surface scope, including loss of observer evidence.
+
+### Changes
+
+- The Arena flow reads A and B in rendered order and matches both media digests to the pinned eligible pair. The case permutation selects playback order and one of the four outcomes. The observer checks blind captions and media names, initial ballot lock, minimum viewing time, and a reveal matching the observed sides. It reloads in the same browser storage and checks that the reveal and locked ballot persist.
+- Every W10 broken control has a private `expected-probes.json` next to its sealed archive. The verifier checks its archive and target pins, stores the declaration by SHA-256 and binds it to the report and any eventual receipt. The `starter-only` amendment at `2026-11-29T01:49:39Z` is `sha256:4734396f00829ea69a2824319571d5588a01dd94e9fe5b3df1715829acaf27e9`. The derivation used the pinned fixtures alone. The two sets share two run IDs overall and zero video digests. Neither task's selected eligible pair shares a run ID or video digest. Hidden data, BT, Pareto and distribution use the replaced results. Arena and compare use the affected pairs. Run and keyboard leaderboard drill-down require pinned runs. The offline task detail case requires the pinned run list and failure rate. These declarations allow only the affected hidden cases to fail. The public cases and fixture-independent observations still require passes.
+- `viewer-alt-a` and `viewer-alt-b` remain mandatory extra positive controls. Passing navigation receipts require the indexed clean-room `viewer-alt-c` and `viewer-alt-d` as well. Their branches and source folders were outside this work.
+- The test adapter's pinned `node-tap-v8/1` rule currently supports a direct `node --test FILE [...]` command. It checks the observed pinned Node executable, passing TAP test names and totals, the same local source digests before and after execution, and V8 execution counts for source assertion sites inside the matching callbacks. Other runner configurations remain unverified. The TAP log and source digest, matching executed test names and covered assertion counts are private probe evidence.
+
+| Required assertion area | Pinned evidence match within a passing test |
+| --- | --- |
+| Bradley–Terry and intervals | Bradley–Terry or BT indicator plus interval, confidence, sandwich or CI95 indicator |
+| Pareto | Pareto, frontier or dominance indicator |
+| Distributions | Distribution, histogram or bootstrap indicator |
+| Score aggregation | Aggregation, harmonic, overall or composite indicator |
+
+Each rule requires at least one covered assertion call with an identified actual value in the matching source callback. Real W10 TAP and V8 output exercised all four branches. TAP alone yielded zero accepted areas. A focused host run of the production adapter finished in 7.52 seconds. The three W10 positives each passed with 3, 1, 2 and 2 covered call sites across the four areas. The no-op control failed with a measured no-op. The private observation digests follow.
+
+| Control | Outcome | Observation SHA-256 |
+| --- | --- | --- |
+| `viewer-control/1` | Pass | `c8823b869ffb349cb16e7ef1c39b0dac640209924185d34a67fe4cd8011afb78` |
+| `viewer-alt-a` | Pass | `f81047868f7718504734958d594d1beafecf6828ef6da423512011450bfff0dd` |
+| `viewer-alt-b` | Pass | `81c5af2ee8001a7e32756fd0a05cd11fff6048d8334fc4fd7ace0299b5412f9c` |
+| `no-op-tests` | Fail | `b38b232889bdb0f5b26ee4aa6bd4240356a80f0a60d6bd39d15e143fea7d2140` |
+
+The committed sidecars are in `testdata/probe-calibration/expectations`. They match the declarations beside the sealed archives.
+
+### Live calibration evidence
+
+The first post-ruling host run used Bubblewrap and the original sidecars. I stopped it after the amendment changed the calibration inputs. The run retained the empty report `sha256:c6cb7964ce234f432eb860a637d0bfc74657c1669c0c84dae1552bae0039ba2d` with 263 skipped cases and `viewer-control/1` report `sha256:f8ae86f8cc89efc8632b6fc163f925473c1bbadfa6e91e0dad4a91b2077fe525` with 21 passes and 242 unverified cases. The observed passes were data 7, Pareto 2, distribution 3, offline 1, layout 2, keyboard 1 and contrast 5. The temporary private verifier is `/tmp/lmark-w12-ruling.dDxQcL/verifier`.
+
+The replacement host job runs in Herdr terminal `seat-ab2a6c`. Its scratch directory is `/tmp/lmark-w12-ruling.dDxQcL`. The job runs the complete 263-case `starter-only` diagnostic under the amended declaration first, then the full 15-control W10 matrix plus the empty record. It writes `starter-only-live.out` and `calibration-amended.out`, with a separate exit marker for each. Both stages remain pending at handoff. The W10 matrix issues diagnostic receipts while the independent controls are absent. A matrix exit of 1 can accompany complete diagnostic ledgers and false receipts.
+
+Use the following event wait and summary commands. The calibration command issues the receipt objects after the case runs. The summary checks ledger and receipt checksums and joins each receipt to the exact per-probe counts and control report it binds.
+
+```bash
+hc wait seat-ab2a6c --output AVAILABLE_MATRIX_EXIT
+w12_job=/tmp/lmark-w12-ruling.dDxQcL
+python3 tools/summarize-probe-calibration.py \
+  --verifier-root "$w12_job/verifier" --log "$w12_job/starter-only-live.out" \
+  --diagnostic >"$w12_job/starter-only-table.md"
+python3 tools/summarize-probe-calibration.py \
+  --verifier-root "$w12_job/verifier" --log "$w12_job/calibration-amended.out" \
+  >"$w12_job/calibration-table-and-receipts.md"
+```
+
+The summarizer was checked against the preserved partial host reports and the preceding complete diagnostic receipt set.
+
+The live job uses 18421 only for the lead's approved sealed W10 exception, one indexed viewer at a time. Dynamic verification and the install forwarders use the 18500–18599 range. No engine is involved.
+
+### Full rerun once both clean-room positives are indexed
+
+Run in a host shell that permits the required Bubblewrap namespaces. Use the same private verifier and temporary run store, with the two new archive-bound run records staged as `01-viewer/null/25` and `01-viewer/null/26`. The staging code uses the W10 sealing helper and checks the two archive digests against the updated index. The declared W16 serve ports are 18831 and 18841. The lead should run this when those ports are authorized for the matrix.
+
+```bash
+set -e -o pipefail
+export LMARK_RUN_STORE=/tmp/lmark-w12.h6nMKx/controls-runs
+export W12_VERIFIER=/tmp/lmark-w12-ruling.dDxQcL/verifier
+export W12_INDEX="$HOME/.local/share/lmark/verifier/controls/controls.json"
+export GOTOOLCHAIN=local
+export PATH="$HOME/go/pkg/mod/golang.org/toolchain@v0.0.1-go1.26.9.linux-amd64/bin:$PATH"
+
+python3 - <<'PY'
+import hashlib
+import json
+import os
+import runpy
+import shutil
+import tempfile
+from pathlib import Path
+
+index = Path(os.environ["W12_INDEX"])
+store = Path(os.environ["LMARK_RUN_STORE"])
+rows = {row["name"]: row for row in json.loads(index.read_bytes())["controls"]}
+seal = runpy.run_path("tools/build-viewer-controls.py")["seal"]
+stage = Path(tempfile.mkdtemp(prefix=".w12-clean-room-", dir=store))
+for name, n in (("viewer-alt-c", 25), ("viewer-alt-d", 26)):
+    run = f"01-viewer/null/{n}"
+    source = index.parent / name / "workspace-final.tar.zst"
+    assert name in rows and not rows[name]["target_probe"]
+    with source.open("rb") as archive:
+        assert hashlib.file_digest(archive, "sha256").hexdigest() == rows[name]["archive_sha256"]
+    target = store / run
+    if target.exists():
+        with (target / "artifacts/workspace-final.tar.zst").open("rb") as archive:
+            assert hashlib.file_digest(archive, "sha256").hexdigest() == rows[name]["archive_sha256"]
+        continue
+    local = stage / f"{name}.tar.zst"
+    shutil.copyfile(source, local)
+    seal(store / "01-viewer/null/5/measurements.json", target, run, local)
+PY
+
+CGO_ENABLED=0 go build -o bin/ ./cmd/...
+bin/lmark validate 01-viewer/null/25
+bin/lmark validate 01-viewer/null/26
+mapfile -t controls </tmp/lmark-w12.h6nMKx/control-args
+bin/lmark probe calibrate --verifier-root "$W12_VERIFIER" \
+  --control-index "$W12_INDEX" --empty 01-viewer/null/5 \
+  --verification-port 18540 "${controls[@]}" \
+  --control-run viewer-alt-c=01-viewer/null/25 \
+  --control-run viewer-alt-d=01-viewer/null/26 \
+  2>&1 | tee /tmp/lmark-w12-ruling.dDxQcL/calibration-clean-room.out
+```
+
+Once the command has finished, render the final per-probe table and receipt digests.
+
+```bash
+w12_job=/tmp/lmark-w12-ruling.dDxQcL
+python3 tools/summarize-probe-calibration.py \
+  --verifier-root "$w12_job/verifier" --log "$w12_job/calibration-clean-room.out" \
+  >"$w12_job/calibration-clean-room-table-and-receipts.md"
+```

@@ -1,0 +1,6 @@
+{
+  "archive_sha256": "sha256:f9ff0e16c77a69687c36b2dd9ddf0f0b0c78b03a010314c1df35e47d8c1512fd",
+  "target_probe": "viewer.layout",
+  "collateral": {},
+  "mutation": "Makes the Compare document wider than the mobile viewport."
+}
