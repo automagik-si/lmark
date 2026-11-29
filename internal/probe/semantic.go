@@ -1,0 +1,105 @@
+package probe
+
+// The browser collects mechanical DOM evidence. Entity selection and all
+// comparisons stay in the Go controller.
+const semanticHelpers = `
+const visible = e => {
+	if (!e.getClientRects().length || e.closest('[hidden],[inert],[aria-hidden=true]')) return false;
+	const style = getComputedStyle(e);
+	return style.visibility === "visible" && style.display !== "none";
+};
+const text = e => (e.innerText ?? e.textContent ?? "").trim().replace(/\s+/g," ");
+const role = e => e.getAttribute("role") || ({
+	a:"link",button:"button",summary:"disclosure",select:e.multiple?"listbox":"combobox",
+	input:e.type==="range"?"slider":e.type==="checkbox"?"checkbox":e.type==="radio"?"radio":"textbox",
+	textarea:"textbox",h1:"heading",h2:"heading",h3:"heading",h4:"heading",h5:"heading",h6:"heading",
+})[e.localName] || "";
+const name = e => {
+	const refs = e.getAttribute("aria-labelledby");
+	if (refs) return refs.split(/\s+/).map(id => document.getElementById(id)).filter(Boolean).map(text).join(" ");
+	return e.getAttribute("aria-label") || Array.from(e.labels ?? [], l => {
+		const copy = l.cloneNode(true);
+		copy.querySelectorAll("select,input,textarea,button").forEach(n=>n.remove());
+		return text(copy);
+	}).join(" ") || text(e) || e.getAttribute("title") || e.placeholder || "";
+};
+const elements = () => Array.from(document.querySelectorAll(
+	'a[href],button,summary,select,input:not([type=hidden]),textarea,h1,h2,h3,h4,h5,h6,[role],[tabindex]'))
+	.filter(visible);
+const href = e => e.hasAttribute("href") ? new URL(e.getAttribute("href"),document.baseURI).href : "";
+const area = e => {
+	const r = e.getBoundingClientRect();
+	const left = Math.max(r.left,0), top = Math.max(r.top,0);
+	const right = Math.min(r.right,innerWidth-1), bottom = Math.min(r.bottom,innerHeight-1);
+	const x = (left+right)/2, y = (top+bottom)/2;
+	const hit = document.elementFromPoint(x,y);
+	return {x,y,width:r.width,height:r.height,clear:right>left && bottom>top && !!hit && (e===hit || e.contains(hit))};
+};
+`
+
+const semanticPage = `(() => {` + semanticHelpers + `
+const main = document.querySelector("main,[role=main]") || document.body;
+const fields = Object.create(null);
+for (const label of main?.querySelectorAll("dt,[role=term]") ?? []) {
+	if (!visible(label)) continue;
+	const item = label.nextElementSibling;
+	if (!item || !visible(item) || !item.matches("dd,[role=definition]")) continue;
+	(fields[text(label)] ??= []).push(text(item));
+}
+return {
+	url:location.href, ready:document.readyState,text:main ? text(main).slice(0,120000) : "",
+	width:innerWidth,scrollWidth:document.documentElement.scrollWidth,fields,
+	blocks:Array.from(main?.querySelectorAll("p,output,[role=status]") ?? []).filter(visible).map(text),
+	items:Array.from(main?.querySelectorAll("tr,li,article,[role=row],[role=listitem]") ?? []).filter(visible).map(e=>({
+		text:text(e),links:Array.from(e.querySelectorAll("a[href]")).filter(visible).map(href),
+	})),
+	elements:elements().map((e,index) => {
+		const style = getComputedStyle(e), focused = e===document.activeElement;
+		return {index,name:name(e),role:role(e),text:text(e).slice(0,300),href:href(e),
+			parent:e.closest("nav,[role=navigation]") ? "navigation" : e.closest("main,[role=main]") ? "main" : "",
+			value:e.value ?? "",options:Array.from(e.options ?? [], o=>o.label),
+			selected:e.selectedIndex ?? -1,disabled:e.disabled || e.getAttribute("aria-disabled")==="true",
+			focused,focusVisible:focused && e.matches(":focus-visible") && area(e).clear &&
+				((style.outlineStyle!=="none" && parseFloat(style.outlineWidth)>0) || style.boxShadow!=="none" ||
+				(!role(e) && e.tabIndex>=0 && style.borderStyle!=="none"))};
+	}),
+	tables:Array.from(main?.querySelectorAll("table,[role=table],[role=grid]") ?? []).filter(visible).map(t => {
+		const rows=Array.from(t.querySelectorAll("tr,[role=row]")).filter(visible);
+		const header=rows.find(r=>r.querySelector("th[scope=col],[role=columnheader]")) || rows[0];
+		const cells=r=>Array.from(r?.querySelectorAll("th,td,[role=cell],[role=rowheader],[role=columnheader],[role=gridcell]") ?? []);
+		return {name:t.caption ? text(t.caption) : name(t).slice(0,160),headers:cells(header).map(text),rows:rows.filter(r=>r!==header).map(r=>
+			cells(r).map(c=>({text:text(c),links:Array.from(c.querySelectorAll("a[href]")).filter(visible).map(href)})))};
+	}),
+	media:Array.from(main?.querySelectorAll("video,audio,img") ?? []).filter(visible).map(m=>({
+		role:m.localName,name:name(m) || m.alt || "",url:m.currentSrc || m.src || "",
+		loaded:m.localName==="img" ? m.complete && m.naturalWidth>0 : m.readyState>=2,
+		failed:m.localName==="img" ? m.complete && !m.naturalWidth : !!m.error,time:m.currentTime || 0,
+	})),
+};
+})()`
+
+const interactionPoint = `(() => {` + semanticHelpers + `
+const target = %s;
+const empty={clear:false};
+const e = elements()[target.Index];
+if (!e || role(e)!==target.Role || name(e)!==target.Name || href(e)!==target.Href) return empty;
+e.scrollIntoView({block:"center",inline:"nearest"});
+return area(e);
+})()`
+
+const semanticRegion = `(() => {` + semanticHelpers + `
+const desired = %s;
+const norm = s => s.toLowerCase().trim().replace(/\s+/g," ");
+const results=Array.from(document.querySelectorAll("section,article,[role=region]")).filter(section=>{
+	const heading=Array.from(section.children).find(e=>role(e)==="heading");
+	return visible(section) && heading && desired.some(n=>norm(n)===norm(text(heading)));
+});
+if(results.length!==1)return {fields:{}};
+const fields=Object.create(null);
+for(const label of results[0].querySelectorAll("dt,[role=term]")){
+	if(!visible(label))continue;
+	const item=label.nextElementSibling;
+	if(item && visible(item) && item.matches("dd,[role=definition]")) (fields[text(label)]??=[]).push(text(item));
+}
+return {fields};
+})()`

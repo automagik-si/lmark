@@ -71,7 +71,22 @@ func Cases(p Pins) []Case {
 		case "viewer.tests":
 			plan = append(plan, Case{ProbeID: d.ID, Key: "submission", Set: "public", Fixture: p.Public, Action: d.Action})
 		default:
-			plan = append(plan, Case{ProbeID: d.ID, Key: "navigation", Set: "public+hidden", Fixture: p.HiddenSet, Action: d.Action})
+			if p.Navigation != navigationVersion {
+				plan = append(plan, Case{ProbeID: d.ID, Key: "navigation", Set: "public+hidden", Fixture: p.HiddenSet, Action: d.Action})
+				continue
+			}
+			for _, set := range []string{"public", "hidden"} {
+				fixture := p.Public
+				if set == "hidden" {
+					fixture = p.HiddenFixtures
+				}
+				for _, key := range p.Coverage[set][d.ID] {
+					for _, view := range []gate.Viewport{{Width: 1440, Height: 900}, {Width: 390, Height: 844}} {
+						plan = append(plan, Case{ProbeID: d.ID, Key: set + "/" + strconv.Itoa(view.Width) + "/" + key,
+							Set: set, Fixture: fixture, View: &view, Action: d.Action})
+					}
+				}
+			}
 		}
 	}
 	return plan

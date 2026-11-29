@@ -14,12 +14,14 @@ import (
 )
 
 type Pins struct {
-	TaskVersion    string            `json:"task_version"`
-	Runtime        *string           `json:"runtime_digest"`
-	Public         *string           `json:"public_fixture_digest"`
-	HiddenSet      *string           `json:"hidden_set_digest"`
-	HiddenFixtures *string           `json:"hidden_fixture_digest"`
-	Reference      map[string]string `json:"reference_outputs"`
+	TaskVersion    string                         `json:"task_version"`
+	Runtime        *string                        `json:"runtime_digest"`
+	Public         *string                        `json:"public_fixture_digest"`
+	HiddenSet      *string                        `json:"hidden_set_digest"`
+	HiddenFixtures *string                        `json:"hidden_fixture_digest"`
+	Reference      map[string]string              `json:"reference_outputs"`
+	Navigation     string                         `json:"navigation_version,omitempty"`
+	Coverage       map[string]map[string][]string `json:"navigation_coverage,omitempty"`
 }
 
 type Bundle struct {
@@ -31,6 +33,9 @@ type Bundle struct {
 	Reference    string `json:"reference_outputs_sha256"`
 	Adapters     string `json:"measurement_adapters_sha256"`
 	Expectations string `json:"calibration_expectations_sha256"`
+	Navigation   string `json:"navigation_plan_sha256,omitempty"`
+	Axe          string `json:"axe_core_sha256,omitempty"`
+	AxeVersion   string `json:"axe_core_version,omitempty"`
 }
 
 func (s *Store) bundle(repo string, pins Pins, commit string) (string, error) {
@@ -69,17 +74,26 @@ func (s *Store) bundle(repo string, pins Pins, commit string) (string, error) {
 		}
 		return s.Put("bundle-components", manifest)
 	}
-	generator, err := sources("internal/probe/plan.go")
+	generator, err := sources("internal/probe/plan.go", "internal/probe/navigation_inputs.go")
 	if err != nil {
 		return "", err
 	}
 	adapters, err := sources("internal/gate/measure.go", "internal/gate/transfer.go", "internal/gate/view.go", "internal/gate/browser.go",
 		"internal/gate/cdp.go", "internal/gate/worker.go", "internal/gate/sandbox.go", "internal/gate/gate.go",
-		"internal/gate/lock.go", "internal/gate/registry.go")
+		"internal/gate/lock.go", "internal/gate/registry.go", "internal/gate/inspect.go",
+		"internal/probe/semantic.go", "internal/probe/navigation_assertions.go", "internal/probe/navigation_metrics.go",
+		"internal/probe/navigation_quality.go")
 	if err != nil {
 		return "", err
 	}
-	digest, err := s.Put("bundles", Bundle{"probes/1", commit, "sha256:" + binary, definitions, generator, reference, adapters, expectations})
+	plan, err := sources("internal/probe/navigation.go", "internal/probe/navigation_flows.go",
+		"internal/probe/navigation_inputs.go", "internal/probe/plan.go")
+	if err != nil {
+		return "", err
+	}
+	digest, err := s.Put("bundles", Bundle{Version: "probes/1", Commit: commit, Binary: "sha256:" + binary,
+		Definitions: definitions, Cases: generator, Reference: reference, Adapters: adapters, Expectations: expectations,
+		Navigation: plan, Axe: axeDigest, AxeVersion: axeVersion})
 	if err != nil {
 		return "", err
 	}

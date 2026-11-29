@@ -66,7 +66,7 @@ func (s *Store) receipt(p Report, id string) string {
 func (s *Store) checkReceipt(p Report, id, digest string) bool {
 	var r Receipt
 	if err := s.ReadObject("calibration-receipts", digest, &r); err != nil || r.Version != "probe-calibration/1" || !r.Passed ||
-		r.Probe != id || r.Bundle != p.Bundle || r.Isolation != p.Isolation || len(r.Controls) != 3 || len(r.Pins.Reference) != 3 {
+		r.Probe != id || r.Bundle != p.Bundle || r.Isolation != p.Isolation || len(r.Pins.Reference) != 3 {
 		return false
 	}
 	a, err := jcs.SHA256Key(r.Pins)
@@ -87,7 +87,10 @@ func (s *Store) checkReceipt(p Report, id, digest string) bool {
 			return false
 		}
 	}
-	return receiptPass(r)
+	if len(r.Controls) == 3 {
+		return implemented(id) && receiptPass(r)
+	}
+	return navigationReceiptPass(r)
 }
 
 func receiptPass(r Receipt) bool {

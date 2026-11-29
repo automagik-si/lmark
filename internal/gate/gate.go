@@ -59,7 +59,8 @@ type Options struct {
 	Output         string
 	Audit          bool
 	RecordSHA256   string
-	Port           int // optional private loopback port when the entry declares port 0
+	Port           int    // optional private loopback port when the entry declares port 0
+	PortRange      [2]int // optional allowed range for the app's declared serve port
 }
 
 type verification struct {
@@ -68,6 +69,7 @@ type verification struct {
 	measurements map[string]*Observation
 	cases        []MeasurementCase
 	transfer     *TransferObservation
+	inspection   *browserInspection
 	tc           jail.Toolchain
 	chrome       string
 	verdict      Verdict
@@ -239,6 +241,10 @@ func (v *verification) run(ctx context.Context) (err error) {
 		return nil
 	}
 	v.result("manifest", true, true, true, "required commands and local entry validated", "")
+	if lo, hi := v.PortRange[0], v.PortRange[1]; hi != 0 && cfg.Port != 0 && (cfg.Port < lo || cfg.Port > hi) {
+		v.check("sandbox", "unverified", nil, nil, "declared serve port outside the allowed verifier range", "metadata.json")
+		return nil
+	}
 	if err := v.verifyRuntime(); err != nil {
 		v.check("runtime", "unverified", nil, "task runtime digest", err.Error(), "metadata.json")
 		return nil
@@ -830,6 +836,11 @@ func (v *verification) serve(ctx context.Context, j jail.Jail, cfg app.Config, n
 	}
 	if v.transfer != nil {
 		view := v.transfer.Viewport
+		v.view(ctx, socket, name, port, cfg.Entry, viewport{view.Width, view.Height}, want, nil)
+		return
+	}
+	if v.inspection != nil {
+		view := v.inspection.view
 		v.view(ctx, socket, name, port, cfg.Entry, viewport{view.Width, view.Height}, want, nil)
 		return
 	}

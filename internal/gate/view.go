@@ -28,6 +28,7 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 		failSetup("could not prepare fresh browser sandbox")
 		return
 	}
+	defer os.RemoveAll(j.Root)
 	openedSite, err := unixSocket(site)
 	if err != nil {
 		failSetup("serve-only bridge unavailable")
@@ -82,6 +83,9 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 
 	o := newObserver(app.LoopbackURL(port), name, log)
 	o.audit = v.Audit
+	if v.inspection != nil && v.inspection.offline {
+		o.resources = map[requestKey]struct{}{}
+	}
 	if v.transfer != nil {
 		o.transfer = newTransferLedger()
 	}
@@ -143,6 +147,12 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	o.mu.Lock()
 	o.main = session
 	o.mu.Unlock()
+	if v.inspection != nil {
+		if err := initializeBrowserInspection(boot, c, session); err != nil {
+			failSetup("could not enable isolated browser measurements")
+			return
+		}
+	}
 	if err := c.call(boot, session, "Emulation.setDeviceMetricsOverride", map[string]any{
 		"width": size.w, "height": size.h, "deviceScaleFactor": 1, "mobile": false,
 	}, nil); err != nil {
@@ -192,6 +202,17 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	}
 	if v.transfer != nil {
 		v.measureTransfer(ctx, c, o, nav, name, size, want)
+		return
+	}
+	if v.inspection != nil {
+		browser := &Browser{Origin: o.origin, Entry: o.origin + entry, c: c, o: o, session: session, output: v.Output, name: name, site: site}
+		result := v.inspection.inspect(ctx, browser)
+		v.inspection.result = &result
+		o.mu.Lock()
+		if o.detached[session] || o.crashes != 0 {
+			o.network.Gap++
+		}
+		o.mu.Unlock()
 		return
 	}
 	if err := o.observe(ctx, c, at); err != nil {

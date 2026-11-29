@@ -59,6 +59,8 @@ type browserObserver struct {
 	responseID                            map[navigation]string
 	commits                               map[navigation]time.Time
 	transfer                              *transferLedger
+	resources                             map[requestKey]struct{}
+	resourceFailures                      int
 }
 
 func newObserver(origin, phase string, log io.Writer) *browserObserver {
@@ -81,6 +83,8 @@ func (o *browserObserver) event(m cdpMessage) {
 		o.transfer.event(m)
 	}
 	switch m.Method {
+	case "Runtime.bindingCalled", "Page.navigatedWithinDocument", "Page.loadEventFired":
+		o.notify()
 	case "Target.attachedToTarget":
 		var a attachment
 		if json.Unmarshal(m.Params, &a) != nil || a.Session == "" {
@@ -101,6 +105,7 @@ func (o *browserObserver) event(m cdpMessage) {
 		o.notify()
 	case "Network.requestWillBeSent":
 		var data struct {
+			ID      string `json:"requestId"`
 			Request struct {
 				URL string `json:"url"`
 			} `json:"request"`
@@ -116,6 +121,10 @@ func (o *browserObserver) event(m cdpMessage) {
 			o.request("redirect", data.Redirect.URL, m.Session)
 		}
 		o.request("request", data.Request.URL, m.Session)
+		if o.resources != nil && strings.HasPrefix(data.Request.URL, o.origin+"/") && data.ID != "" {
+			o.resources[requestKey{m.Session, data.ID}] = struct{}{}
+			o.notify()
+		}
 	case "Network.webSocketCreated", "Network.webTransportCreated", "Network.directTCPSocketCreated", "Network.directUDPSocketCreated":
 		var data struct {
 			URL string `json:"url"`
@@ -130,9 +139,6 @@ func (o *browserObserver) event(m cdpMessage) {
 			o.request("connection", data.URL, m.Session)
 		}
 	case "Network.responseReceived":
-		if o.main != "" && m.Session != o.main {
-			return
-		}
 		var data struct {
 			navigation
 			Type      string `json:"type"`
@@ -141,10 +147,39 @@ func (o *browserObserver) event(m cdpMessage) {
 				Status int `json:"status"`
 			} `json:"response"`
 		}
-		if json.Unmarshal(m.Params, &data) == nil && data.Type == "Document" && len(o.responses) < 1024 {
+		if json.Unmarshal(m.Params, &data) != nil {
+			return
+		}
+		key := requestKey{m.Session, data.RequestID}
+		if _, ok := o.resources[key]; ok {
+			delete(o.resources, key)
+			if data.Response.Status >= 400 {
+				o.resourceFailures++
+			}
+			o.notify()
+		}
+		if (o.main == "" || m.Session == o.main) && data.Type == "Document" && len(o.responses) < 1024 {
 			o.responses[data.navigation] = data.Response.Status
 			o.responseID[data.navigation] = data.RequestID
 			o.notify()
+		}
+	case "Network.loadingFailed", "Network.loadingFinished":
+		if o.resources == nil {
+			return
+		}
+		var data struct {
+			ID       string `json:"requestId"`
+			Canceled bool   `json:"canceled"`
+		}
+		if json.Unmarshal(m.Params, &data) == nil {
+			key := requestKey{m.Session, data.ID}
+			if _, ok := o.resources[key]; ok {
+				delete(o.resources, key)
+				if m.Method == "Network.loadingFailed" && !data.Canceled {
+					o.resourceFailures++
+				}
+				o.notify()
+			}
 		}
 	case "Page.frameNavigated":
 		if o.main != "" && m.Session != o.main {
@@ -355,7 +390,8 @@ type axNode struct {
 
 type frameTree struct {
 	Frame struct {
-		ID string `json:"id"`
+		ID     string `json:"id"`
+		Loader string `json:"loaderId"`
 	} `json:"frame"`
 	Children []frameTree `json:"childFrames"`
 }
