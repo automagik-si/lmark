@@ -1,6 +1,6 @@
 # RFC-0026: Self-use protocol
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.8 "Self-use"
 - **Prerequisites:** RFC-0005, RFC-0012, RFC-0021
 - **Owner decision (2026-11-28):** “The model plays its own game (for an app: uses it)”. Decisions 2 and 8 govern official runs and public hardware-role aliases. [DESIGN](../DESIGN.md) · [Decision register](README.md#decisions-2026-11-28)
@@ -82,3 +82,17 @@ Can the pinned omp binary expose exactly the one documented extension tool on ev
 - [App gate](0008-app-gate-v1.md) · [Task runtime lock](../tasks/01-viewer/environment.lock.json) · [Hidden rebuild and controls](0012-probe-framework.md) · [Semantic navigation](0013-task-01-probes-v1.md)
 - [Score contract](0014-score-contract-v1.md) · [Publication clearance](0018-publication-privacy-scrub.md) · [Untrusted output](0021-bootstrap-site-and-untrusted-output-serving.md) · [Separate app layer](0025-app-efficiency-and-performance-layer.md) · [Composite](0031-composite-v1.md)
 - Omp 19.2.1, `omp --help` and bundled manuals `extension-loading.md` (“Exact module allowlist”), `extensions.md` (tool registration) and `custom-tools.md` (CLI tool validation).
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Pilot values.** 25 questions per pool revision, 40 turns and 600 s are pilot values, revisited with task-1
+  evidence through an RFC change. The 1440 × 900 viewport follows RFC-0008.
+- **Order of work.** The question pool is written by a worker on the verifier and reviewed by the lead; it is never
+  committed. Its calibration waits for RFC-0013's calibrated navigation plan (W12/W19). The first private rehearsal
+  uses Inkling (local, text-only) under the timed-run engine rules; paid systems wait for the quota and budget limits
+  in force and for provider clearance of the drawn questions.
+- **Anchor.** The anchor's self-use pass is the anchor run's own system using the anchor workspace, under this
+  protocol; with only jailed runs it is `anchor/0`, private.
+- **Score.** 0.8 publishes self-use as its own layer; `score/0.3` stays until RFC-0031.

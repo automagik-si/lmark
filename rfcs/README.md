@@ -134,7 +134,7 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0026](0026-self-use-protocol.md) | Self-use protocol | Fresh browser-only omp session of the build system uses its hidden-set viewer. Report correct answers out of five, turns, time and modality. | 0005, 0012, 0021 | Draft |
+| [0026](0026-self-use-protocol.md) | Self-use protocol | Fresh browser-only omp session of the build system uses its hidden-set viewer. Report correct answers out of five, turns, time and modality. | 0005, 0012, 0021 | Accepted |
 
 - **Ships when:** RFC-0005 disposable containers enforce the separate output and model routes, and a verified same-system pass, rotation, checker and floor have ship evidence. Jailed rehearsals stay private and unofficial.
 - **Comparability:** self-use scores before 0.8 are void. Show self-use as a separate layer with modality. The score remains `score/0.3` until RFC-0031.
