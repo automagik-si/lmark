@@ -343,3 +343,29 @@ func publish(s *probe.Store, r *probe.Run, p *Snapshot) error {
 	}
 	return probe.Write(r.Root, Output, raw, false)
 }
+
+// VerifySnapshot resolves an archived score/0.3 snapshot for a sealed run
+// without publishing it or changing the original score.
+func VerifySnapshot(s *probe.Store, id string, binding probe.Binding) error {
+	if !probe.IsDigest(id) {
+		return errors.New("invalid score snapshot ID")
+	}
+	var snapshot Snapshot
+	if err := s.ReadJSON("snapshots/"+id[len("sha256:"):]+".json", &snapshot); err != nil {
+		return err
+	}
+	got, err := snapshotID(snapshot)
+	if err != nil || got != id || snapshot.ID != id || snapshot.Spec != Spec || snapshot.Binding != binding {
+		return errors.New("score snapshot does not match its digest or sealed run")
+	}
+	return nil
+}
+
+// BoundedHigher applies the existing lmark range to a nonnegative measure
+// relative to a positive reference, retaining full rational precision.
+func BoundedHigher(measure, reference *big.Rat) *string {
+	if r := ratio(measure, reference, false); r != nil {
+		return fraction(bounded(r))
+	}
+	return nil
+}

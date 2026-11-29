@@ -1,0 +1,13 @@
+{
+  "version": "judge/1",
+  "recipient": "judge-panel-local",
+  "settings": {"max_output_tokens": 16384},
+  "max_input_tokens": 8388608,
+  "deadline_ms": 100,
+  "judges": [
+    {"seat": "fable", "provider": "local-double", "model": "fable-control-1", "lab": "anthropic"},
+    {"seat": "astra", "provider": "local-double", "model": "astra-control-1", "lab": "openai"},
+    {"seat": "third", "provider": "local-double", "model": "independent-control-1", "lab": "independent-control"}
+  ],
+  "simulated_nanousd_per_token": {"input": 100, "cache_read": 50, "cache_write": 120, "output": 300, "reasoning": 300}
+}

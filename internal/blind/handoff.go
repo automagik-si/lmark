@@ -24,39 +24,50 @@ func (p Packager) Handoff(ctx context.Context, pin, recipient, order string, rec
 }
 
 func (p Packager) checked(ctx context.Context, pin, recipient, selected string) ([]byte, []inventory, error) {
+	_, orders, err := p.checkOrders(ctx, pin, recipient, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	order, ok := orders[selected]
+	if !ok {
+		return nil, nil, errors.New("requested order is unavailable")
+	}
+	return order.body, order.inventories, nil
+}
+
+func (p Packager) checkOrders(ctx context.Context, pin, recipient, expectedRequest string) (Package, map[string]CheckedOrder, error) {
 	bundle, err := p.loadPackage(pin)
-	if err != nil || bundle.Recipient != recipient {
-		return nil, nil, errors.New("private package or recipient does not match")
+	if err != nil || bundle.Recipient != recipient || expectedRequest != "" && bundle.Request != expectedRequest {
+		return Package{}, nil, errors.New("private package or recipient does not match")
 	}
 	dictionary := joinDictionary(p.Dictionary, bundle.Terms)
 	if p.policy(dictionary) != bundle.Policy {
-		return nil, nil, errors.New("judge text policy changed after scanning")
+		return Package{}, nil, errors.New("judge text policy changed after scanning")
 	}
 	all := make([]inventory, 0, len(bundle.Sides))
 	for _, side := range bundle.Sides {
 		x := side.Source
 		run, err := p.open(ctx, RunPlan{ID: x.RunID, Families: x.Families, Probe: x.Probe, Integrity: x.Integrity})
 		if err != nil {
-			return nil, nil, err
+			return Package{}, nil, err
 		}
 		dictionary.Identity = append(dictionary.Identity, run.identity...)
 		run.Close()
 		inv, err := readObject[inventory](p.Store, inventories, side.Inventory, 16<<20)
 		if err != nil || inv.Version != Version || inv.View != View || inv.Transformation != Transformation ||
 			x.Starter != bundle.Starter || x.TaskVersion != bundle.TaskVersion || !same(x, run.pin) || !same(x, inv.Source) {
-			return nil, nil, errors.New("source revision or blind inventory changed after scanning")
+			return Package{}, nil, errors.New("source revision or blind inventory changed after scanning")
 		}
 		all = append(all, inv)
 	}
 	scanPolicy := scrub.JudgeDictionaryPin(dictionary)
-	var body []byte
-	var ordered []inventory
+	checked := make(map[string]CheckedOrder, len(bundle.Orders))
 	for _, order := range orders(len(bundle.Sides)) {
 		rec, err := readObject[receipt](p.Store, receipts, bundle.Orders[order.name], 16<<20)
 		if err != nil || rec.Version != Version || rec.View != View || rec.Order != order.name ||
 			rec.Recipient != recipient || rec.Policy != bundle.Policy || rec.Request != bundle.Request || rec.Starter != bundle.Starter ||
 			rec.Scan.Exit != 0 || !scrub.ClearedJudgeReport(rec.Scan, p.ScannerDigest, scanPolicy) || rec.Body.Path != "request.json" {
-			return nil, nil, errors.New("judge body is missing a matching clean scrub receipt")
+			return Package{}, nil, errors.New("judge body is missing a matching clean scrub receipt")
 		}
 		var want []packageSide
 		var invs []inventory
@@ -64,31 +75,29 @@ func (p Packager) checked(ctx context.Context, pin, recipient, selected string) 
 			want, invs = append(want, bundle.Sides[i]), append(invs, all[i])
 		}
 		if !same(rec.Sides, want) {
-			return nil, nil, errors.New("scrub receipt differs from the verified order and inventories")
+			return Package{}, nil, errors.New("scrub receipt differs from the verified order and inventories")
 		}
 		raw, err := scrub.ReadPinned(p.Store.Root, objectPath(bodies, rec.Body.Digest), rec.Body.Digest, MaxBody)
 		if err != nil || int64(len(raw)) != rec.Body.Size {
-			return nil, nil, errors.New("checked request body changed after scanning")
+			return Package{}, nil, errors.New("checked request body changed after scanning")
 		}
 		var req request
 		if json.Unmarshal(raw, &req) != nil || req.Version != "judge-request/1" || req.View != View || req.Task != bundle.Task ||
 			req.Instructions != instructions || trustedRequestPin(req.Rubric, req.Schema, req.Settings) != bundle.Request ||
 			req.Tools == nil || len(req.Tools) != 0 || len(req.Sides) != len(want) {
-			return nil, nil, errors.New("request differs from the private judge view")
+			return Package{}, nil, errors.New("request differs from the private judge view")
 		}
 		for i, side := range req.Sides {
 			if side.Side != string(rune('A'+i)) || side.Handle != want[i].Handle || !invs[i].matches(side) {
-				return nil, nil, errors.New("request source or result differs from the inventory")
+				return Package{}, nil, errors.New("request source or result differs from the inventory")
 			}
 		}
-		if order.name == selected {
-			body, ordered = raw, invs
-		}
+		checked[order.name] = CheckedOrder{body: raw, inventories: invs, evidence: req.Sides, BodyDigest: rec.Body.Digest, Receipt: bundle.Orders[order.name]}
 	}
-	if body == nil || ctx.Err() != nil {
-		return nil, nil, errors.New("requested order is unavailable")
+	if err := ctx.Err(); err != nil {
+		return Package{}, nil, err
 	}
-	return body, ordered, nil
+	return bundle, checked, nil
 }
 
 func (p Packager) loadPackage(pin string) (Package, error) {
@@ -123,6 +132,8 @@ func (inv inventory) matches(side sideText) bool {
 		actual.addJSON("lmark.json", "manifest", side.Manifest)
 	}
 	original := side.Result
+	original.Execution = slices.Clone(original.Execution)
+	original.SoftFlags = slices.Clone(original.SoftFlags)
 	if original.Side != side.Side {
 		return false
 	}
@@ -152,13 +163,14 @@ func (inv inventory) matches(side sideText) bool {
 }
 
 type Citation struct {
-	Revision string `json:"revision"`
-	Archive  string `json:"archive"`
-	Path     string `json:"sealed_path"`
-	Digest   string `json:"sealed_file_sha256"`
-	First    int    `json:"first_line"`
-	Last     int    `json:"last_line"`
-	Masked   []int  `json:"masked_lines,omitempty"`
+	Revision         string `json:"revision"`
+	Archive          string `json:"archive"`
+	Path             string `json:"sealed_path"`
+	Digest           string `json:"sealed_file_sha256"`
+	First            int    `json:"first_line"`
+	Last             int    `json:"last_line"`
+	Masked           []int  `json:"masked_lines,omitempty"`
+	UnchangedStarter bool   `json:"unchanged_starter,omitempty"`
 }
 
 // Cite resolves an inclusive excerpt against the exact checked request and
@@ -167,22 +179,29 @@ func (p Packager) Cite(ctx context.Context, pin, recipient, order, side, path st
 	if side != "A" && side != "B" || !sourcePath(path) || first < 1 || last < first {
 		return Citation{}, errors.New("invalid blinded citation")
 	}
-	body, inv, err := p.checked(ctx, pin, recipient, order)
+	_, orders, err := p.checkOrders(ctx, pin, recipient, "")
+	if err != nil {
+		return Citation{}, err
+	}
+	return orders[order].cite(side, path, first, last, excerpt)
+}
+
+func (o CheckedOrder) cite(side, path string, first, last int, excerpt *string) (Citation, error) {
+	if side != "A" && side != "B" || !sourcePath(path) || first < 1 || last < first {
+		return Citation{}, errors.New("invalid blinded citation")
+	}
 	i := int(side[0] - 'A')
-	if err != nil || i >= len(inv) {
+	if i >= len(o.inventories) {
 		return Citation{}, errors.New("checked side is unavailable")
 	}
-	mapping, ok := inv[i].Lines[path]
+	inv := o.inventories[i]
+	mapping, ok := inv.Lines[path]
 	if !ok || last > mapping.Lines {
 		return Citation{}, errors.New("citation does not resolve to checked source lines")
 	}
 	if excerpt != nil {
-		var req request
-		if json.Unmarshal(body, &req) != nil {
-			return Citation{}, errors.New("checked citation body is unreadable")
-		}
 		// The inventory check already established exactly one file for the path.
-		for _, file := range req.Sides[i].Source {
+		for _, file := range o.evidence[i].Source {
 			if file.Path != path {
 				continue
 			}
@@ -195,6 +214,6 @@ func (p Packager) Cite(ctx context.Context, pin, recipient, order, side, path st
 			}
 		}
 	}
-	return Citation{inv[i].Source.Revision, inv[i].Source.Source, mapping.Original, mapping.Digest,
-		first, last, slices.DeleteFunc(slices.Clone(mapping.Masked), func(n int) bool { return n < first || n > last })}, nil
+	return Citation{inv.Source.Revision, inv.Source.Source, mapping.Original, mapping.Digest,
+		first, last, slices.DeleteFunc(slices.Clone(mapping.Masked), func(n int) bool { return n < first || n > last }), mapping.UnchangedStarter}, nil
 }

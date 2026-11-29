@@ -66,8 +66,10 @@ func (p Packager) project(ctx context.Context, run *frozenRun, dictionary scrub.
 	for _, pin := range p.HiddenDigests {
 		hidden[pin] = true
 	}
+	starterDigests := make(map[string]bool, len(run.starter))
 	for _, pin := range run.starter {
 		delete(hidden, pin)
+		starterDigests[pin] = true
 	}
 	limited := &io.LimitedReader{R: decoder, N: maxUnpacked + 1}
 	tree := tar.NewReader(limited)
@@ -188,7 +190,7 @@ func (p Packager) project(ctx context.Context, run *frozenRun, dictionary scrub.
 			return view, inv, nil, errors.New("judge side exceeds its text limit")
 		}
 		view.Source = append(view.Source, entry)
-		inv.Lines[visible] = lineMap{name, pin, len(lines), masked}
+		inv.Lines[visible] = lineMap{name, pin, len(lines), masked, starterDigests[pin]}
 		inv.add("tree/"+visible, "source", []byte(body))
 		assets = append(assets, scrub.TextAsset{Path: visible, Data: []byte(body)})
 	}
