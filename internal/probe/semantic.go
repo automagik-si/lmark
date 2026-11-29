@@ -71,7 +71,7 @@ return {
 			parent:e.closest("nav,[role=navigation]") ? "navigation" : e.closest("main,[role=main]") ? "main" : "",
 			value:e.value ?? "",options:Array.from(e.options ?? [], o=>o.label),
 			optionValues:Array.from(e.options ?? [], o=>o.value),
-			selected:e.selectedIndex ?? -1,disabled:e.disabled || e.getAttribute("aria-disabled")==="true",
+			selected:e.selectedIndex ?? -1,tabIndex:e.tabIndex ?? -1,disabled:e.disabled || e.getAttribute("aria-disabled")==="true",
 			focused,focusVisible:focused && e.matches(":focus-visible") && area(e).clear &&
 				((style.outlineStyle!=="none" && parseFloat(style.outlineWidth)>0) || style.boxShadow!=="none" ||
 				(!role(e) && e.tabIndex>=0 && style.borderStyle!=="none"))};

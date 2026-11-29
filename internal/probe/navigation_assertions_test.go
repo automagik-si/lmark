@@ -79,3 +79,14 @@ func TestHumanReadableRunLinksAndOptions(t *testing.T) {
 		t.Fatal("duplicate option values are ambiguous")
 	}
 }
+
+func TestFocusIndicatorAppliesToKeyboardStops(t *testing.T) {
+	anchor := element{Role: "heading", TabIndex: -1}
+	if requiresFocusIndicator(anchor, false) {
+		t.Fatal("programmatic focus on a heading is not an interactive step")
+	}
+	if !requiresFocusIndicator(element{Role: "slider", TabIndex: 0}, false) ||
+		!requiresFocusIndicator(element{Role: "button", TabIndex: -1}, true) {
+		t.Fatal("keyboard destinations and the required control must show focus")
+	}
+}
