@@ -167,14 +167,25 @@ func (r *Runner) collect(dir string, j jail.Jail) error {
 
 func collectArchive(dir string, j jail.Jail) error {
 	tarPath := filepath.Join(dir, workspaceArchive)
-	if _, err := os.Stat(tarPath); err != nil {
-		cmd := exec.Command("tar", "--sort=name", "--numeric-owner", "--owner=0", "--group=0", "-I", "zstd -19 -T0 -q",
-			"-cf", tarPath, "-C", j.Work(), ".")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("workspace archive: %v %s", err, lastN(string(out), 300))
-		}
+	if _, err := os.Stat(tarPath); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
 	}
-	return nil
+	stage, err := os.CreateTemp(filepath.Dir(tarPath), ".workspace-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(stage.Name())
+	if err := stage.Close(); err != nil {
+		return err
+	}
+	cmd := exec.Command("tar", "--sort=name", "--numeric-owner", "--owner=0", "--group=0", "-I", "zstd -19 -T0 -q",
+		"-cf", stage.Name(), "-C", j.Work(), ".")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("workspace archive: %v %s", err, lastN(string(out), 300))
+	}
+	return os.Rename(stage.Name(), tarPath)
 }
 
 func writeManifest(dir, runID string) error {

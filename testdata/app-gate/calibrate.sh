@@ -48,11 +48,18 @@ check() {
     return 1
   fi
   case "$name" in
-    good) jq -e '.passed and all(.checks[]; .status == "pass")' "$scratch/$name.json" >/dev/null ;;
+    good)
+      jq -e '.passed and all(.checks[]; .status == "pass")' "$scratch/$name.json" >/dev/null
+      jq -e '.["public.1440_observed_target_types"] | .worker > 0 and .service_worker > 0' "$dir/metadata.json" >/dev/null
+      ;;
     public-only) jq -e '.checks["public.1440.data"].status == "pass" and .checks["hidden.1440.data"].status == "fail" and .checks["hidden.390.data"].status == "fail"' "$scratch/$name.json" >/dev/null ;;
     blank-mobile) jq -e '.checks["public.1440.pixels"].status == "pass" and .checks["public.390.pixels"].status == "fail" and .checks["hidden.390.pixels"].status == "fail"' "$scratch/$name.json" >/dev/null ;;
     delayed-exception) jq -e '.checks["public.1440.console"].status == "fail" and .checks["hidden.390.console"].status == "fail"' "$scratch/$name.json" >/dev/null ;;
-    denied-egress) jq -e '.checks.egress.status == "fail" and .checks.egress.observed > 0' "$scratch/$name.json" >/dev/null ;;
+    denied-egress)
+      jq -e '.checks.egress.status == "fail" and .checks.egress.observed > 0' "$scratch/$name.json" >/dev/null
+      rg -q 'process-tree connect non-loopback denied' "$dir/public.serve.network.log"
+      rg -q 'chromium request external-origin denied' "$dir/public.1440.cdp.network.log"
+      ;;
     null) jq -e '.checks.manifest.status == "fail"' "$scratch/$name.json" >/dev/null ;;
   esac
   printf '%s gate exit %s, sealed record validates\n' "$name" "$observed"

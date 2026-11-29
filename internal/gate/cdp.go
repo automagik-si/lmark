@@ -68,10 +68,22 @@ func openCDP(conn net.Conn, event func(cdpMessage)) *cdp {
 	return c
 }
 
-func (c *cdp) call(ctx context.Context, session, method string, params any, result any) error {
+type reply struct {
+	id       int
+	method   string
+	response <-chan cdpMessage
+}
+
+func (c *cdp) forget(id int) {
+	c.mu.Lock()
+	delete(c.waiting, id)
+	c.mu.Unlock()
+}
+
+func (c *cdp) send(ctx context.Context, session, method string, params any) (reply, error) {
 	data, err := json.Marshal(params)
 	if err != nil {
-		return err
+		return reply{}, err
 	}
 	response := make(chan cdpMessage, 1)
 	c.mu.Lock()
@@ -79,14 +91,14 @@ func (c *cdp) call(ctx context.Context, session, method string, params any, resu
 	id := c.next
 	c.waiting[id] = response
 	c.mu.Unlock()
-	defer func() { c.mu.Lock(); delete(c.waiting, id); c.mu.Unlock() }()
 	msg := cdpMessage{ID: id, Session: session, Method: method}
 	if params != nil {
 		msg.Params = data
 	}
 	data, err = json.Marshal(msg)
 	if err != nil {
-		return err
+		c.forget(id)
+		return reply{}, err
 	}
 	c.writeMu.Lock()
 	deadline, _ := ctx.Deadline()
@@ -97,20 +109,34 @@ func (c *cdp) call(ctx context.Context, session, method string, params any, resu
 	_, err = c.conn.Write(append(data, 0))
 	c.writeMu.Unlock()
 	if err != nil {
-		return fmt.Errorf("%s: CDP write failed", method)
+		c.forget(id)
+		return reply{}, fmt.Errorf("%s: CDP write failed", method)
 	}
+	return reply{id, method, response}, nil
+}
+
+func (c *cdp) receive(ctx context.Context, r reply, result any) error {
+	defer c.forget(r.id)
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("%s: %w", method, ctx.Err())
+		return fmt.Errorf("%s: %w", r.method, ctx.Err())
 	case <-c.closed:
-		return fmt.Errorf("%s: Chromium CDP closed", method)
-	case m := <-response:
+		return fmt.Errorf("%s: Chromium CDP closed", r.method)
+	case m := <-r.response:
 		if m.Error != nil {
-			return fmt.Errorf("%s: Chromium CDP error %d", method, m.Error.Code)
+			return fmt.Errorf("%s: Chromium CDP error %d", r.method, m.Error.Code)
 		}
 		if result != nil {
 			return json.Unmarshal(m.Result, result)
 		}
 		return nil
 	}
+}
+
+func (c *cdp) call(ctx context.Context, session, method string, params any, result any) error {
+	pending, err := c.send(ctx, session, method, params)
+	if err != nil {
+		return err
+	}
+	return c.receive(ctx, pending, result)
 }

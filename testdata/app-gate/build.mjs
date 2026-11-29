@@ -18,7 +18,10 @@ const mobile = scenario === 'blank-mobile' ? '@media(max-width:500px){main{displ
 const exception = scenario === 'delayed-exception'
   ? '<script>setTimeout(() => { throw Error("fixture exception"); }, 5000)</script>' : '';
 const egress = scenario === 'denied-egress'
-  ? '<script>fetch("http://example.invalid/gate-observation").catch(() => {})</script>' : '';
+  ? '<script>new Worker("/worker.js")</script>' : '';
+const localTargets = scenario === 'good'
+  ? '<iframe title="local frame" src="/frame"></iframe><script>new Worker("/worker.js"); navigator.serviceWorker.register("/service.js")</script>'
+  : '';
 writeFileSync('index.html', `<!doctype html><html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,"><title>Calibration standings</title>
@@ -29,4 +32,4 @@ ul{padding:0;list-style:none} li{margin:8px 0;padding:12px;background:#d8e6ef;bo
 ${mobile}
 </style>
 <main><h1>Calibration standings</h1><ul>${names.map(n => '<li>' + escape(n) + '</li>').join('')}</ul></main>
-${exception}${egress}</html>`);
+${localTargets}${exception}${egress}</html>`);

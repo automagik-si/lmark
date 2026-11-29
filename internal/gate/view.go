@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
@@ -109,13 +110,17 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 		}
 		o.mu.Lock()
 		defer o.mu.Unlock()
+		if o.cdpErr != nil {
+			v.metadata(name+"_observer_error", o.cdpErr.Error())
+		}
 		if o.cdpErr != nil || o.pending != 0 {
 			o.network.Gap++
 		}
 		v.mergeNetwork(o.network)
 		v.metadata(name+"_chromium_network", o.network)
+		v.metadata(name+"_observed_target_types", maps.Clone(o.activeTypes))
 	}()
-	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach, nil); err != nil {
+	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach(false), nil); err != nil {
 		failSetup(err.Error())
 		return
 	}

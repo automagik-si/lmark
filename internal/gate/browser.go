@@ -38,6 +38,7 @@ type navigation struct {
 }
 
 type browserObserver struct {
+	activeTypes                           map[string]int
 	origin                                string
 	phase                                 string
 	log                                   io.Writer
@@ -56,7 +57,7 @@ type browserObserver struct {
 }
 
 func newObserver(origin, phase string, log io.Writer) *browserObserver {
-	return &browserObserver{origin: origin, phase: phase, log: log, attached: make(chan attachment, 256),
+	return &browserObserver{origin: origin, phase: phase, log: log, activeTypes: map[string]int{}, attached: make(chan attachment, 256),
 		ready: make(chan attachment, 256), changed: make(chan struct{}, 1), detached: map[string]bool{},
 		responses: map[navigation]int{}, commits: map[navigation]time.Time{}}
 }
@@ -201,9 +202,15 @@ func (o *browserObserver) request(kind, raw string) {
 	}
 }
 
-var autoAttach = map[string]any{
-	"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
-	"filter": []map[string]any{{"type": "browser", "exclude": true}, {"type": "tab", "exclude": true}, {}},
+func autoAttach(nested bool) map[string]any {
+	filter := []map[string]any{{"type": "browser", "exclude": true}, {"type": "tab", "exclude": true}}
+	if nested {
+		// The browser-level session already owns service workers. Attaching to the
+		// same paused worker from its page creates a second debugger pause.
+		filter = append(filter, map[string]any{"type": "service_worker", "exclude": true})
+	}
+	filter = append(filter, map[string]any{})
+	return map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": filter}
 }
 
 func (o *browserObserver) configure(ctx context.Context, c *cdp) {
@@ -217,8 +224,11 @@ func (o *browserObserver) configure(ctx context.Context, c *cdp) {
 			err := o.enable(ctx, c, a)
 			o.mu.Lock()
 			o.pending--
+			if err == nil {
+				o.activeTypes[a.Target.Kind]++
+			}
 			if err != nil && !o.detached[a.Session] {
-				o.cdpErr = errors.Join(o.cdpErr, err)
+				o.cdpErr = errors.Join(o.cdpErr, fmt.Errorf("%s observer: %w", a.Target.Kind, err))
 			} else if err != nil && !a.Waiting {
 				o.network.Gap++
 			}
@@ -237,20 +247,41 @@ func (o *browserObserver) configure(ctx context.Context, c *cdp) {
 func (o *browserObserver) enable(ctx context.Context, c *cdp, a attachment) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	methods := []string{"Network.enable", "Runtime.enable"}
+	type initCommand struct {
+		method string
+		params any
+	}
+	empty := map[string]any{}
+	commands := []initCommand{{"Network.enable", empty}, {"Runtime.enable", empty}}
 	switch a.Target.Kind {
 	case "page", "iframe", "webview", "background_page":
-		methods = append(methods, "Page.enable", "Log.enable", "Inspector.enable")
+		commands = append(commands, initCommand{"Page.enable", empty}, initCommand{"Log.enable", empty},
+			initCommand{"Inspector.enable", empty}, initCommand{"Target.setAutoAttach", autoAttach(true)})
+	case "worker":
+		commands = append(commands, initCommand{"Target.setAutoAttach", autoAttach(true)})
 	}
-	for _, method := range methods {
-		if err := c.call(ctx, a.Session, method, nil, nil); err != nil {
+	commands = append(commands, initCommand{"Runtime.runIfWaitingForDebugger", empty})
+	// Set up the observers before sending the resume command. Chromium may only
+	// acknowledge commands on a newly started worker once its thread resumes.
+	replies := make([]reply, 0, len(commands))
+	defer func() {
+		for _, r := range replies {
+			c.forget(r.id)
+		}
+	}()
+	for _, cmd := range commands {
+		r, err := c.send(ctx, a.Session, cmd.method, cmd.params)
+		if err != nil {
+			return err
+		}
+		replies = append(replies, r)
+	}
+	for _, r := range replies {
+		if err := c.receive(ctx, r, nil); err != nil {
 			return err
 		}
 	}
-	if err := c.call(ctx, a.Session, "Target.setAutoAttach", autoAttach, nil); err != nil {
-		return err
-	}
-	return c.call(ctx, a.Session, "Runtime.runIfWaitingForDebugger", nil, nil)
+	return nil
 }
 
 func (o *browserObserver) entry(ctx context.Context, c *cdp, nav navigation) (time.Time, int, error) {
