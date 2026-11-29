@@ -1,7 +1,11 @@
 import math
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 import gate
+import gate3_coding
 from gate3 import (MAX_RECORDED_MASS, TAU, TAUS, coarse_kl, distribution, flip_groups,
                    score_prompt, summarize)
 from gate2 import group_rules
@@ -85,3 +89,27 @@ class Gate3Tests(unittest.TestCase):
         tables = [{"groups": {"short": {"pass": value}, "8k": {"pass": False}, "150k": {"pass": True}},
                    "pass": False} for value in (False, True, False)]
         self.assertEqual(flip_groups(tables), ["short"])
+
+
+class CodingRequestTests(unittest.TestCase):
+    def test_first_slot_uses_valid_cache_salt_and_cannot_repeat(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            (directory / "window-entry.json").touch()
+            request = Mock()
+            request.complete.return_value = {"token_ids": [gate.EOS], "finish_reason": "stop"}
+            manifest = {"coding": {"intervals": {"ids": [200001]}}}
+            outcome = {"tokens": [gate.EOS], "passed": True, "exit_status": 0}
+            with (
+                patch.object(gate, "VLLM", return_value=request) as client,
+                patch.object(gate, "load_tokenizer"),
+                patch.object(gate3_coding, "idle_stack"),
+                patch.object(gate3_coding, "coding_result", return_value=outcome),
+            ):
+                gate3_coding.collect(directory, directory, manifest, "intervals")
+                salt, = client.call_args.args
+                self.assertLessEqual(len(salt), 128)
+                self.assertFalse(set("@/\\\0").intersection(salt))
+                with self.assertRaises(FileExistsError):
+                    gate3_coding.collect(directory, directory, manifest, "intervals")
+                request.complete.assert_called_once_with([200001], 8192)

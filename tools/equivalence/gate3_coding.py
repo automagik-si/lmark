@@ -86,7 +86,7 @@ def collect(source, output, manifest, key):
     result["coding"][key] = attempt
     gate.write(path, result)
     try:
-        choice = gate.VLLM(f"{gate2.MANIFEST_SHA}:gate/3:coding:{key}").complete(record["ids"], gate2.CAP)
+        choice = gate.VLLM(f"{gate2.MANIFEST_SHA}:gate-3:coding:{key}").complete(record["ids"], gate2.CAP)
         attempt.update(coding_result(interpreter, tokenizer, record, key, choice["token_ids"]),
                        finish_reason=choice["finish_reason"], attempt_status="complete")
         if key == "cents":
