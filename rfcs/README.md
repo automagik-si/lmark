@@ -143,12 +143,12 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0027](0027-repeats-and-uncertainty.md) | Repeats and uncertainty | N>=5, bootstrap intervals over runs, pass^N, rank range; best run is a showcase only | 0014 | Draft (stub) |
+| [0027](0027-repeats-and-uncertainty.md) | Repeats and uncertainty | First five eligible builds, exact run-bootstrap intervals and rank ranges, pass^5 and a separate showcase | 0014 | Draft |
 | [0028](0028-roster-and-budget.md) | Roster and budget | Six systems; effort fixed per model; US$40 per paid pilot build plus a tariff-derived token ceiling; cap-hit rate published | 0002, 0027 | Draft (stub) |
-| [0029](0029-supply-chain.md) | Supply chain | npm through the logging proxy; lockfile required; rebuild only in the sandbox; soft flags for install scripts and very new packages | 0005 | Draft (stub) |
+| [0029](0029-supply-chain.md) | Supply chain | Registry-only Go proxy, verified lock and offline sandbox rebuild, blind review of scripts, recent releases and unknown names | 0005 | Draft |
 | [0030](0030-process-efficiency-ranking.md) | Process-efficiency ranking | Separate from the score: wall time, tokens, API-equivalent cost, energy in kWh for local models (never $0), Pareto charts | 0006, 0028 | Draft (stub) |
 | [0031](0031-composite-v1.md) | Composite v1 | Weights confirmed by the owner; bounded mapping for judge and arena; earlier runs rescored where possible | 0014, 0020, 0023, 0025, 0026 | Draft (stub) |
-| [0032](0032-style-control.md) | Style control | Covariates in the Bradley-Terry fit | 0023 | Draft (stub) |
+| [0032](0032-style-control.md) | Style control | Raw and style-controlled system ratings from the same ballots, adjusted for authored lines and UI controls | 0023 | Draft |
 
 ### 1.0 "Public launch"
 
@@ -295,4 +295,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.6: [0021](0021-bootstrap-site-and-untrusted-output-serving.md), [0022](0022-arena-protocol-and-backend.md), [0023](0023-arena-rating.md)
 - Full RFCs, 0.7: [0024](0024-m5-pro-protocol.md), [0025](0025-app-efficiency-and-performance-layer.md)
 - Full RFCs, 0.8: [0026](0026-self-use-protocol.md)
+- Full RFCs, 0.9: [0027](0027-repeats-and-uncertainty.md), [0029](0029-supply-chain.md), [0032](0032-style-control.md)
 - The roadmap tables above list the other RFCs and their current status.
