@@ -1,6 +1,6 @@
 # RFC-0058: Serving-stack equivalence and decode profile
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.2 "Fast and stable"
 - **Prerequisites:** RFC-0006, RFC-0009, RFC-0010
 - **Owner decisions:** 2 (jailed runs), 4 (real task times), 8 (hardware-role aliases). Arca scope approved 2026-11-29.
@@ -119,3 +119,16 @@ Which differences, if any, trace to the SM89 patches? How much of the 25 ms esti
 - [Run protocol](0003-clean-room-run-protocol.md) · [Serving telemetry](0006-process-and-serving-telemetry.md) · [App gate](0008-app-gate-v1.md)
 - [Serving tuning protocol](0009-serving-tuning-protocol.md) · [Stability bar](0010-stability-bar.md) · [Roster and effort](0028-roster-and-budget.md)
 - [Task-1 run record](../releases/lmark-0.1.md) · [P1–P4 functional checks](../docs/reports/2026-11-29-engine-tests-p1-p4.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands); the owner approved the plan itself
+("go ahead", relayed by the orchestrator seat seat-8f5c69).
+
+- **Pilot thresholds.** Top-1 agreement of at least 90% and a mean absolute logprob difference of at most 0.20 nats
+  per length group, and five coding tasks passing on both engines, are uncalibrated pilot values. The first gate run
+  records the measured spread; a change of threshold after that is a versioned clarification, never a silent edit.
+- **Order is binding.** No speed arm (D) runs before (A) passes, and (A) reruns after every arm that changes the
+  serving stack. A failing (A) stops speed work until the patch at fault is found.
+- **Engine windows.** Engine work starts only while the owner's terminals are idle, keeps one GPU workload at a time,
+  changes nothing outside the GPU container and restores the agent-serving engine afterwards.
