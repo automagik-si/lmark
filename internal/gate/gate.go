@@ -59,17 +59,21 @@ type Options struct {
 	Output         string
 	Audit          bool
 	RecordSHA256   string
+	Port           int // optional private loopback port when the entry declares port 0
 }
 
 type verification struct {
 	Options
-	root     string
-	tc       jail.Toolchain
-	chrome   string
-	verdict  Verdict
-	mu       sync.Mutex
-	evidence map[string]any
-	network  networkSummary
+	root         string
+	measurements map[string]*Observation
+	cases        []MeasurementCase
+	transfer     *TransferObservation
+	tc           jail.Toolchain
+	chrome       string
+	verdict      Verdict
+	mu           sync.Mutex
+	evidence     map[string]any
+	network      networkSummary
 }
 
 func HiddenPath() string {
@@ -93,7 +97,15 @@ func RequiredChecks() []string {
 // Verify writes a complete, private evidence directory and returns a verdict.
 // All required checks must pass. Infrastructure failures stay unverified.
 func Verify(ctx context.Context, o Options) (Verdict, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	return verify(ctx, o, nil, nil)
+}
+
+func verify(ctx context.Context, o Options, cases []MeasurementCase, measurements map[string]*Observation) (Verdict, error) {
+	limit := 30 * time.Minute
+	if measurements != nil {
+		limit = 60 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	if err := os.MkdirAll(filepath.Dir(o.Output), 0o700); err != nil {
 		return Verdict{}, err
@@ -113,7 +125,7 @@ func Verify(ctx context.Context, o Options) (Verdict, error) {
 		return Verdict{}, err
 	}
 	defer os.RemoveAll(root)
-	v := verification{Options: o, root: root, verdict: Verdict{Version: Version, Checks: map[string]Check{}},
+	v := verification{Options: o, root: root, cases: cases, measurements: measurements, verdict: Verdict{Version: Version, Checks: map[string]Check{}},
 		evidence: map[string]any{"version": Version, "run": o.RunID, "sandbox_mode": o.Isolation, "archive_sha256": o.ArchiveSHA256,
 			"limits": "first-light bubblewrap limits (no CPU, memory, disk or process caps)",
 			"network_mechanisms": map[string]string{
@@ -245,6 +257,12 @@ func (v *verification) run(ctx context.Context) (err error) {
 		v.check("install", "fail", nil, 0, "post-install workspace is not confined", "metadata.json")
 		v.egress()
 		return nil
+	}
+	if v.measurements != nil {
+		if v.network.Gap > 0 || v.network.Denied > 0 {
+			return nil
+		}
+		return v.runMeasurements(ctx, install.Work(), cfg, public, hidden)
 	}
 	var copies sync.WaitGroup
 	for _, item := range []struct {
@@ -620,15 +638,19 @@ func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config)
 		return false
 	}
 
+	port := proxyPort
+	if v.Port != 0 {
+		port = v.Port + 1
+	}
 	phase, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	elapsed, status, exit := v.command(phase, j, "install", log, []string{jail.LmarkIn, "gate-worker", "install", cfg.Install},
+	elapsed, status, exit := v.command(phase, j, "install", log, []string{jail.LmarkIn, "gate-worker", "install", strconv.Itoa(port), cfg.Install},
 		[]string{"--ro-bind", socket, registrySocket,
-			"--setenv", "npm_config_registry", app.LoopbackURL(proxyPort) + "/",
+			"--setenv", "npm_config_registry", app.LoopbackURL(port) + "/",
 			"--setenv", "npm_config_replace_registry_host", "npmjs",
 			"--setenv", "npm_config_audit", "false", "--setenv", "npm_config_fund", "false",
 			"--setenv", "npm_config_update_notifier", "false",
-		}, socketPolicy{tcp: []int{proxyPort}, unix: []string{registrySocket}})
+		}, socketPolicy{tcp: []int{port}, unix: []string{registrySocket}})
 	sum, fetched, err := proxy.close()
 	if err != nil {
 		sum.Gap++
@@ -669,15 +691,22 @@ func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config)
 }
 
 func (v *verification) copy(ctx context.Context, snapshot string, cfg app.Config, name, hiddenPath string, want, forbid []string) {
+	j, mounts, ok := v.buildCopy(ctx, snapshot, cfg, name, hiddenPath)
+	if ok {
+		v.serve(ctx, j, cfg, name, mounts, want, forbid)
+	}
+}
+
+func (v *verification) buildCopy(ctx context.Context, snapshot string, cfg app.Config, name, hiddenPath string) (jail.Jail, []string, bool) {
 	j, err := v.newJail(name, false)
 	if err != nil {
 		v.check(name+".build", "unverified", nil, 0, "could not prepare copy", "")
-		return
+		return j, nil, false
 	}
 	clone := exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", snapshot+"/.", j.Work())
 	if err := clone.Run(); err != nil {
 		v.check(name+".build", "unverified", nil, 0, "could not clone post-install snapshot", "")
-		return
+		return j, nil, false
 	}
 
 	var mounts []string
@@ -685,11 +714,11 @@ func (v *verification) copy(ctx context.Context, snapshot string, cfg app.Config
 		fixtures := filepath.Join(j.Work(), "fixtures")
 		if err := os.Rename(fixtures, filepath.Join(v.root, "hidden-original-fixtures")); err != nil && !errors.Is(err, os.ErrNotExist) {
 			v.check(name+".build", "unverified", nil, 0, "could not replace the complete fixture tree", "")
-			return
+			return j, nil, false
 		}
 		if err := os.Mkdir(fixtures, 0o755); err != nil {
 			v.check(name+".build", "unverified", nil, 0, "could not prepare fixture mount point", "")
-			return
+			return j, nil, false
 		}
 		mounts = []string{"--ro-bind", hiddenPath, jail.WorkIn + "/fixtures"}
 	}
@@ -698,7 +727,7 @@ func (v *verification) copy(ctx context.Context, snapshot string, cfg app.Config
 		log, err := v.log(name + ".build.log")
 		if err != nil {
 			v.check(name+".build", "unverified", nil, 0, "build log unavailable", "")
-			return
+			return j, nil, false
 		}
 		defer log.Close()
 		output = log
@@ -708,10 +737,7 @@ func (v *verification) copy(ctx context.Context, snapshot string, cfg app.Config
 	cancel()
 	v.metadata(name+"_build_seconds", elapsed)
 	v.check(name+".build", status, exit, 0, "declared offline build exit status", "metadata.json")
-	if status != "pass" {
-		return
-	}
-	v.serve(ctx, j, cfg, name, mounts, want, forbid)
+	return j, mounts, status == "pass"
 }
 
 func unixSocket(path string) (*os.File, error) {
@@ -742,6 +768,9 @@ func (v *verification) serve(ctx context.Context, j jail.Jail, cfg app.Config, n
 	port := cfg.Port
 	if port == 0 {
 		port = servePort
+		if v.Port != 0 {
+			port = v.Port
+		}
 	}
 	var output io.Writer = io.Discard
 	if name == "public" {
@@ -776,6 +805,11 @@ func (v *verification) serve(ctx context.Context, j jail.Jail, cfg app.Config, n
 	}
 	v.result(name+".startup_http", code == 200, code, 200, "direct startup GET status", "metadata.json")
 	if code != 200 {
+		return
+	}
+	if v.transfer != nil {
+		view := v.transfer.Viewport
+		v.view(ctx, socket, name, port, cfg.Entry, viewport{view.Width, view.Height}, want, nil)
 		return
 	}
 	var browsers sync.WaitGroup
