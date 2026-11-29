@@ -30,16 +30,17 @@ const (
 
 // RunRelay is the run's own relay process.
 type RunRelay struct {
-	PID       int    `json:"pid"`
-	Port      int    `json:"port"`
-	Bin       string `json:"bin"`
-	BinSHA256 string `json:"bin_sha256"`
-	Log       string `json:"log"`
-	Stats     string `json:"stats"`
-	StartedAt TS     `json:"started_at"`
-	StoppedAt TS     `json:"stopped_at"`
-	StopHow   string `json:"stop_how,omitempty"`
-	StopSent  TS     `json:"stop_sent_at"`
+	AuditModels bool   `json:"audit_models,omitempty"`
+	PID         int    `json:"pid"`
+	Port        int    `json:"port"`
+	Bin         string `json:"bin"`
+	BinSHA256   string `json:"bin_sha256"`
+	Log         string `json:"log"`
+	Stats       string `json:"stats"`
+	StartedAt   TS     `json:"started_at"`
+	StoppedAt   TS     `json:"stopped_at"`
+	StopHow     string `json:"stop_how,omitempty"`
+	StopSent    TS     `json:"stop_sent_at"`
 }
 
 // URL is the relay's base URL (without /v1).
@@ -86,6 +87,10 @@ func sparePort() (int, error) {
 // StartRelay starts the run's relay as a detached process (it outlives `lmark prepare` until `lmark run` stops
 // it) and waits until it accepts connections.
 func StartRelay(dir string, port int, nullAgent bool) (*RunRelay, error) {
+	return startRelay(dir, port, nullAgent, false)
+}
+
+func startRelay(dir string, port int, nullAgent, auditModels bool) (*RunRelay, error) {
 	bin := RelayBin()
 	if _, err := os.Stat(bin); err != nil {
 		return nil, fmt.Errorf("lmark-relay not found at %s (build ./cmd/lmark-relay)", bin)
@@ -99,7 +104,7 @@ func StartRelay(dir string, port int, nullAgent bool) (*RunRelay, error) {
 	} else if !portFree(port) {
 		return nil, fmt.Errorf("relay port %d is taken", port)
 	}
-	rr := &RunRelay{Port: port, Bin: bin, BinSHA256: sha256File(bin), Log: filepath.Join(dir, RelayLogPath),
+	rr := &RunRelay{AuditModels: auditModels, Port: port, Bin: bin, BinSHA256: sha256File(bin), Log: filepath.Join(dir, RelayLogPath),
 		Stats: filepath.Join(dir, RelayStatsPath)}
 	for _, p := range []string{rr.Log, rr.Stats, filepath.Join(dir, RelayOutPath)} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -113,6 +118,9 @@ func StartRelay(dir string, port int, nullAgent bool) (*RunRelay, error) {
 	defer out.Close()
 	args := []string{strconv.Itoa(port), strconv.Itoa(EnginePort), "--log", rr.Log, "--stats", rr.Stats,
 		"--incus-target", serving.IncusTarget, "--incus-project", serving.IncusProject}
+	if auditModels {
+		args = append(args, "--audit-models")
+	}
 	if nullAgent {
 		args = append(args, "--null-agent")
 	}

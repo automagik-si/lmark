@@ -141,3 +141,15 @@ func TestTaskVersion(t *testing.T) {
 		t.Errorf("task_version %s want %s", a, want)
 	}
 }
+
+func TestAuditTimingProtocolIsOptIn(t *testing.T) {
+	labels := map[string]any{}
+	record := map[string]any{"run": map[string]any{"labels": labels}}
+	if _, ok := Protocol(record)["integrity_audit"]; ok {
+		t.Fatal("the legacy protocol acquired an audit flag")
+	}
+	labels["integrity_audit"] = "strace/1"
+	if got := Protocol(record)["integrity_audit"]; got != "strace/1" {
+		t.Fatalf("the audited timing protocol lost its version: %v", got)
+	}
+}

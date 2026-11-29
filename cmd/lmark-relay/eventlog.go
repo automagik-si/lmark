@@ -209,11 +209,12 @@ func (l *eventLog) Close() {
 // Event payloads. Field order is the order in the log line, after "ev" and "t".
 
 type startEv struct {
-	PID     int       `json:"pid"`
-	Version string    `json:"version"`
-	Listen  int       `json:"listen"`
-	Target  string    `json:"target"`
-	Prev    *prevInfo `json:"prev"`
+	PID         int       `json:"pid"`
+	Version     string    `json:"version"`
+	Listen      int       `json:"listen"`
+	Target      string    `json:"target"`
+	AuditModels bool      `json:"audit_models,omitempty"`
+	Prev        *prevInfo `json:"prev"`
 }
 
 type prevInfo struct {

@@ -67,14 +67,15 @@ func New(newTel func(relayLog, relayStats string) Telemetry) (*Runner, error) {
 
 // PrepareOptions are the options of `lmark prepare`.
 type PrepareOptions struct {
-	Task          string
-	System        string
-	StallWindowS  float64
-	RerunOf       string
-	NewSession    bool
-	AllowEnvDrift bool
-	Labels        map[string]string
-	Guards        []string
+	IntegrityAudit bool
+	Task           string
+	System         string
+	StallWindowS   float64
+	RerunOf        string
+	NewSession     bool
+	AllowEnvDrift  bool
+	Labels         map[string]string
+	Guards         []string
 }
 
 func allocate(task, system string) (int, string, error) {
@@ -236,7 +237,7 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 		r.Log.Printf("prepare FAILED: %v", err)
 		return runID, err
 	}
-	rr, err := StartRelay(dir, 0, sys.IsNull())
+	rr, err := startRelay(dir, 0, sys.IsNull(), o.IntegrityAudit)
 	if err != nil {
 		return fail(fmt.Errorf("run relay: %w", err))
 	}
@@ -483,7 +484,7 @@ func (r *Runner) SandboxRecheck(runID string) (*sandbox.Result, error) {
 	}
 	if !st.Relay.Alive() {
 		// the jailed models.yml points at this port; the relay runs for the check only
-		rr, err := StartRelay(dir, st.Relay.Port, st.SystemID == "null")
+		rr, err := StartRelay(dir, st.Relay.Port, st.SystemID == "null" || st.SystemID == canarySystem)
 		if err != nil {
 			return nil, fmt.Errorf("run relay for the check: %w", err)
 		}
@@ -509,11 +510,17 @@ func OmpFlags(sys System, sessionDir string) []string {
 		"--session-dir", sessionDir}
 }
 
+const canarySystem = "integrity-canary"
+
 // AgentArgv is the program run inside the jail: omp, or the null agent with omp's argv shape.
 func AgentArgv(sys System, sessionDir string, message *string) []string {
 	var a []string
 	if sys.IsNull() {
-		a = []string{jail.LmarkIn, "null-agent", "--profile", jail.ProfileArg, "--session-dir", sessionDir}
+		if sys.ID == canarySystem {
+			a = []string{jail.LmarkIn, "integrity", "canary-agent", "--profile", jail.ProfileArg, "--session-dir", sessionDir}
+		} else {
+			a = []string{jail.LmarkIn, "null-agent", "--profile", jail.ProfileArg, "--session-dir", sessionDir}
+		}
 	} else {
 		a = append([]string{jail.OmpIn}, OmpFlags(sys, sessionDir)...)
 	}

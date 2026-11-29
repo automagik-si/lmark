@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"automagik.si/lmark/internal/app"
+	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/taskmanifest"
 )
@@ -56,6 +57,8 @@ type Options struct {
 	ArchiveSHA256  string
 	HiddenFixtures string
 	Output         string
+	Audit          bool
+	RecordSHA256   string
 	Port           int // optional private loopback port when the entry declares port 0
 }
 
@@ -98,6 +101,9 @@ func Verify(ctx context.Context, o Options) (Verdict, error) {
 }
 
 func verify(ctx context.Context, o Options, cases []MeasurementCase, measurements map[string]*Observation) (Verdict, error) {
+	if !o.Audit {
+		o.Audit, o.RecordSHA256 = sealedAuditOptIn(o)
+	}
 	limit := 30 * time.Minute
 	if measurements != nil {
 		limit = 60 * time.Minute
@@ -142,9 +148,17 @@ func verify(ctx context.Context, o Options, cases []MeasurementCase, measurement
 		v.verdict.Passed = v.verdict.Passed && check.Status == "pass"
 	}
 	v.evidence["network_counts"] = v.network
+	if o.Audit && o.RecordSHA256 != "" {
+		v.evidence["record_sha256"] = o.RecordSHA256
+	}
 	if err := errors.Join(taskmanifest.WriteJSON(filepath.Join(stage, "metadata.json"), v.evidence),
 		taskmanifest.WriteJSON(filepath.Join(stage, verdictFile), v.verdict)); err != nil {
 		return v.verdict, err
+	}
+	if o.Audit && o.RecordSHA256 != "" {
+		if err := audit.ChecksumBundle(stage, o.RunID, o.RecordSHA256); err != nil {
+			return v.verdict, err
+		}
 	}
 	return v.verdict, os.Rename(stage, destination)
 }
@@ -519,6 +533,14 @@ func labelDigests(labels []string) []string {
 }
 
 func (v *verification) tracePhase(p *process, name string, policy socketPolicy) {
+	if p.policy != nil {
+		p.policy.Network = policy.audit()
+		if policy.browser {
+			v.metadata(name+"_integrity_policy", *p.policy)
+		} else if err := audit.Collect(p.trace, filepath.Join(v.Output, name+".audit.jsonl"), *p.policy); err != nil {
+			v.metadata(name+"_integrity_error", "could not write complete phase spool")
+		}
+	}
 	out, err := v.log(name + ".network.log")
 	if err != nil {
 		v.mergeNetwork(networkSummary{Gap: 1})
@@ -533,14 +555,39 @@ func (v *verification) tracePhase(p *process, name string, policy socketPolicy) 
 }
 
 func (v *verification) start(ctx context.Context, j jail.Jail, phase string, out io.Writer, argv, setup []string, extra ...*os.File) (*process, error) {
-	p, err := startProcess(j, filepath.Join(v.root, "trace"), phase, out, argv, setup, extra...)
+	var policy *audit.Policy
+	if v.Audit {
+		if err := audit.OutsideMounts(v.Output, j, setup); err != nil {
+			v.mergeNetwork(networkSummary{Gap: 1})
+			v.metadata(phase+"_integrity_error", "spool would overlap the sandbox mounts")
+			return nil, err
+		}
+		actor := "contestant"
+		if strings.HasSuffix(phase, ".browser") {
+			actor = "browser-observer"
+		}
+		prefix := "gate."
+		if v.measurements != nil {
+			prefix = "probe."
+		}
+		p := audit.ForJail(j, v.RunID, prefix+phase, actor, argv[0],
+			audit.SocketPolicy{Browser: actor == "browser-observer"}, setup)
+		policy = &p
+	}
+	p, err := startProcess(j, filepath.Join(v.root, "trace"), phase, out, argv, setup, policy, extra...)
 	if err != nil {
 		v.mergeNetwork(networkSummary{Gap: 1})
+		if policy != nil {
+			v.metadata(phase+"_integrity_error", "monitored process failed to start")
+		}
 		return nil, err
 	}
 	if err := p.ready(ctx); err != nil {
 		p.stop()
 		v.mergeNetwork(networkSummary{Gap: 1})
+		if policy != nil {
+			v.metadata(phase+"_integrity_error", "monitored sandbox did not report ready")
+		}
 		return nil, err
 	}
 	return p, nil
@@ -648,13 +695,17 @@ func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config)
 	if status != "pass" {
 		return false
 	}
-	if err := after.verify(j.Work(), fetched); err != nil {
+	graph, err := after.verify(j.Work(), fetched)
+	if err != nil {
 		v.check("lock", "fail", nil, "installed dependency graph matches the lock", err.Error(), "metadata.json")
 		return false
 	}
 	if after.Format == "empty" && sum.Allowed+sum.Denied != 0 {
 		v.check("lock", "fail", sum.Allowed+sum.Denied, 0, "lock-free install attempted registry fetches", "registry.network.log")
 		return false
+	}
+	if v.Audit {
+		v.metadata("verified_installed_graph", graph)
 	}
 	v.result("lock", true, after.Format, "unchanged lock with matching install, or empty graph", "post-install dependency graph verified", "metadata.json")
 	return true

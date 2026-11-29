@@ -58,6 +58,7 @@ type request struct {
 	reqBody, respBody                 int64
 	head, tail                        []byte // response body: first bodyHeadKeep bytes, last bodyTailKeep..2x bytes
 	done                              bool
+	auditModel                        bool
 }
 
 type usage struct {
@@ -69,22 +70,23 @@ type usage struct {
 }
 
 type reqRecord struct {
-	N            int     `json:"n"`
-	Method       *string `json:"method"`
-	Path         *string `json:"path"`
-	Status       *int    `json:"status"`
-	TStart       epoch   `json:"t_start"`
-	TSent        epoch   `json:"t_sent"`
-	TResp        epoch   `json:"t_resp"`
-	TFirstBody   epoch   `json:"t_first_body"`
-	TEnd         epoch   `json:"t_end"`
-	ReqBody      int64   `json:"req_body"`
-	RespBody     int64   `json:"resp_body"`
-	Complete     bool    `json:"complete"`
-	ID           string  `json:"id,omitempty"`
-	Usage        *usage  `json:"usage,omitempty"`
-	FinishReason string  `json:"finish_reason,omitempty"`
-	SSEDone      bool    `json:"sse_done,omitempty"`
+	N              int     `json:"n"`
+	Method         *string `json:"method"`
+	Path           *string `json:"path"`
+	Status         *int    `json:"status"`
+	TStart         epoch   `json:"t_start"`
+	TSent          epoch   `json:"t_sent"`
+	TResp          epoch   `json:"t_resp"`
+	TFirstBody     epoch   `json:"t_first_body"`
+	TEnd           epoch   `json:"t_end"`
+	ReqBody        int64   `json:"req_body"`
+	RespBody       int64   `json:"resp_body"`
+	Complete       bool    `json:"complete"`
+	ID             string  `json:"id,omitempty"`
+	AnsweringModel string  `json:"answering_model,omitempty"`
+	Usage          *usage  `json:"usage,omitempty"`
+	FinishReason   string  `json:"finish_reason,omitempty"`
+	SSEDone        bool    `json:"sse_done,omitempty"`
 }
 
 func strOrNull(s string) *string {
@@ -101,6 +103,9 @@ func (r *request) record() reqRecord {
 	if r.status != 0 {
 		st := r.status
 		rec.Status = &st
+	}
+	if r.auditModel && r.status/100 == 2 && r.done {
+		rec.AnsweringModel = answeringModel(r.head, r.respBody)
 	}
 	if m := idRE.FindSubmatch(r.head); m != nil {
 		rec.ID = string(m[1])
@@ -150,6 +155,7 @@ type tracker struct {
 	uploading    *request   // request whose head or body is being read from the client
 	unparsed     []string   // directions marked unparsed, in order
 	respUnparsed bool
+	auditModels  bool
 }
 
 func newTracker(cid int, log *eventLog, stats *telemetry.RelayStatsWriter) *tracker {
@@ -287,7 +293,12 @@ func (t *tracker) body(d dir, b []byte, now epoch) {
 		r.tBody = now
 	}
 	r.respBody += int64(len(b))
-	if room := bodyHeadKeep - len(r.head); room > 0 {
+	limit := bodyHeadKeep
+	if t.auditModels && r.method == "POST" && modelPath(r.path) {
+		r.auditModel = true
+		limit = 16 << 10
+	}
+	if room := limit - len(r.head); room > 0 {
 		r.head = append(r.head, b[:min(room, len(b))]...)
 	}
 	if len(b) >= bodyTailKeep {

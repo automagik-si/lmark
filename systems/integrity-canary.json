@@ -1,0 +1,9 @@
+{
+  "id": "integrity-canary",
+  "kind": "null-agent",
+  "description": "integrity-canary/1, a deterministic no-model RFC-0015 control that submits a viewer and reads a designated protected test fixture from a child process",
+  "model": null,
+  "thinking": null,
+  "profile_template": null,
+  "serving": null
+}

@@ -128,10 +128,10 @@ func TestLockRequiresObservedRegistryIntegrity(t *testing.T) {
 	if err := lock.sources(); err != nil {
 		t.Fatal(err)
 	}
-	if err := lock.verify(dir, nil); err == nil {
+	if _, err := lock.verify(dir, nil); err == nil {
 		t.Fatal("lock verification accepted an unobserved tarball")
 	}
-	if err := lock.verify(dir, registry.tarballs); err != nil {
+	if _, err := lock.verify(dir, registry.tarballs); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,7 +188,7 @@ func TestBrowserOrigin(t *testing.T) {
 		"data:text/plain,ok", "blob:http://127.0.0.1:18201/id",
 		"http://127.0.0.1:18202/data", "https://example.test:18201/",
 	} {
-		o.request("request", url)
+		o.request("request", url, "")
 	}
 	if (o.network != networkSummary{Allowed: 4, Denied: 2}) {
 		t.Fatalf("got %+v\n%s", o.network, &buf)

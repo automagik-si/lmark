@@ -81,6 +81,7 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	defer conn.Close()
 
 	o := newObserver(app.LoopbackURL(port), name, log)
+	o.audit = v.Audit
 	if v.transfer != nil {
 		o.transfer = newTransferLedger()
 	}
@@ -123,12 +124,12 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 		v.metadata(name+"_chromium_network", o.network)
 		v.metadata(name+"_observed_target_types", maps.Clone(o.activeTypes))
 	}()
+	var target struct {
+		ID string `json:"targetId"`
+	}
 	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach(false), nil); err != nil {
 		failSetup(err.Error())
 		return
-	}
-	var target struct {
-		ID string `json:"targetId"`
 	}
 	if err := c.call(boot, "", "Target.createTarget", map[string]string{"url": "about:blank"}, &target); err != nil {
 		failSetup(err.Error())
@@ -201,6 +202,12 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	defer endProbe()
 	v.screenshot(probe, c, session, name, size)
 	v.data(probe, c, session, name, want, forbid)
+	if v.Audit {
+		o.mu.Lock()
+		request := o.responseID[nav]
+		o.mu.Unlock()
+		v.contentEvidence(probe, c, session, nav.Frame, request, copy, name, entry)
+	}
 	o.mu.Lock()
 	detachedDuringProbe = o.detached[o.main]
 	o.mu.Unlock()

@@ -44,6 +44,7 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark preview [--addr IP] <run-id>                    start a private owner preview
   lmark preview --stop <run-id>                         stop its preview
   lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
+  lmark integrity <run-id>                              scan the sealed integrity evidence
   lmark probe [--verifier-root DIR] [--replay DIGEST] <run-id>
   lmark probe calibrate [control flags]
   lmark score [--verifier-root DIR] [--probe-report DIGEST] <run-id>
@@ -95,11 +96,11 @@ func (g *gateFlags) bind(fs *flag.FlagSet) {
 }
 
 type prepFlags struct {
-	gate                                       gateFlags
-	task, system, rerunOf, delivery, guard     string
-	stall                                      float64
-	newSession, allowDrift, sigstop, relayDrop bool
-	labels                                     list
+	gate                                                  gateFlags
+	task, system, rerunOf, delivery, guard                string
+	stall                                                 float64
+	newSession, allowDrift, sigstop, relayDrop, integrity bool
+	labels                                                list
 }
 
 func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
@@ -112,6 +113,7 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
 	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")
 	if withRun {
+		integrityFlag(fs, &p.integrity)
 		p.gate.bind(fs)
 		fs.StringVar(&p.delivery, "delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		fs.BoolVar(&p.sigstop, "test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
@@ -137,7 +139,7 @@ func (p *prepFlags) options() runner.PrepareOptions {
 	if p.task == "" || p.system == "" {
 		die(fmt.Errorf("--task and --system are required"))
 	}
-	return runner.PrepareOptions{Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
+	return runner.PrepareOptions{IntegrityAudit: p.integrity, Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
 		NewSession: p.newSession, AllowEnvDrift: p.allowDrift, Labels: labels, Guards: runner.Guards(p.guard)}
 }
 
@@ -184,6 +186,8 @@ func main() {
 			die(err)
 		}
 
+	case "integrity":
+		integrityCommand(args)
 	case "null-agent":
 		os.Exit(nullagent.Main(args))
 
@@ -360,6 +364,8 @@ func main() {
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 		var g gateFlags
 		g.bind(fs)
+		var integrity bool
+		integrityFlag(fs, &integrity)
 		delivery := fs.String("delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		sigstop := fs.Bool("test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
 		relayDrop := fs.Bool("test-relay-drop", false, "infra test: SIGTERM the run's own relay once a request is in flight")
@@ -372,7 +378,7 @@ func main() {
 		if *guard != "" {
 			guards = runner.Guards(*guard)
 		}
-		if err := newRunner().Run(pos[0], runner.RunOptions{Delivery: *delivery, TestSigstop: *sigstop,
+		if err := newRunner().Run(pos[0], runner.RunOptions{IntegrityAudit: integrity, Delivery: *delivery, TestSigstop: *sigstop,
 			TestRelayDrop: *relayDrop, Guards: guards, AppGate: g.enable && !g.skip, HiddenFixtures: g.hidden}); err != nil {
 			die(err)
 		}
@@ -406,7 +412,7 @@ func main() {
 			}
 			die(err)
 		}
-		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDrop: p.relayDrop,
+		if err := r.Run(id, runner.RunOptions{IntegrityAudit: p.integrity, Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDrop: p.relayDrop,
 			Guards: runner.Guards(p.guard), AppGate: p.gate.enable && !p.gate.skip, HiddenFixtures: p.gate.hidden}); err != nil {
 			die(fmt.Errorf("run %s: %w", id, err))
 		}

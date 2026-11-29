@@ -94,11 +94,15 @@ func TimeKeyInput(taskVersion, configKey string, hosts, environment, protocol ma
 func Protocol(record map[string]any) map[string]any {
 	prompt := asMap(record["prompt"])
 	watchdog := asMap(asMap(record["times"])["watchdog"])
-	return map[string]any{
+	protocol := map[string]any{
 		"version":        ProtocolVersion,
 		"delivery":       prompt["delivery"],
 		"stall_window_s": watchdog["stall_window_s"],
 	}
+	if labels := asMap(asMap(record["run"])["labels"]); labels["integrity_audit"] == "strace/1" {
+		protocol["integrity_audit"] = labels["integrity_audit"]
+	}
+	return protocol
 }
 
 // Keys holds the three comparability keys of a record.

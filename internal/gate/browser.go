@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"automagik.si/lmark/internal/audit"
 )
 
 const startLimit = 120 * time.Second
@@ -38,6 +40,7 @@ type navigation struct {
 }
 
 type browserObserver struct {
+	audit                                 bool
 	activeTypes                           map[string]int
 	origin                                string
 	phase                                 string
@@ -53,6 +56,7 @@ type browserObserver struct {
 	main                                  string
 	detached                              map[string]bool
 	responses                             map[navigation]int
+	responseID                            map[navigation]string
 	commits                               map[navigation]time.Time
 	transfer                              *transferLedger
 }
@@ -60,7 +64,7 @@ type browserObserver struct {
 func newObserver(origin, phase string, log io.Writer) *browserObserver {
 	return &browserObserver{origin: origin, phase: phase, log: log, activeTypes: map[string]int{}, attached: make(chan attachment, 256),
 		ready: make(chan attachment, 256), changed: make(chan struct{}, 1), detached: map[string]bool{},
-		responses: map[navigation]int{}, commits: map[navigation]time.Time{}}
+		responses: map[navigation]int{}, responseID: map[navigation]string{}, commits: map[navigation]time.Time{}}
 }
 
 func (o *browserObserver) notify() {
@@ -109,9 +113,9 @@ func (o *browserObserver) event(m cdpMessage) {
 			return
 		}
 		if data.Redirect.URL != "" {
-			o.request("redirect", data.Redirect.URL)
+			o.request("redirect", data.Redirect.URL, m.Session)
 		}
-		o.request("request", data.Request.URL)
+		o.request("request", data.Request.URL, m.Session)
 	case "Network.webSocketCreated", "Network.webTransportCreated", "Network.directTCPSocketCreated", "Network.directUDPSocketCreated":
 		var data struct {
 			URL string `json:"url"`
@@ -121,9 +125,9 @@ func (o *browserObserver) event(m cdpMessage) {
 			return
 		}
 		if data.URL == "" {
-			o.request("direct-socket", "invalid:")
+			o.request("direct-socket", "invalid:", m.Session)
 		} else {
-			o.request("connection", data.URL)
+			o.request("connection", data.URL, m.Session)
 		}
 	case "Network.responseReceived":
 		if o.main != "" && m.Session != o.main {
@@ -131,13 +135,15 @@ func (o *browserObserver) event(m cdpMessage) {
 		}
 		var data struct {
 			navigation
-			Type     string `json:"type"`
-			Response struct {
+			Type      string `json:"type"`
+			RequestID string `json:"requestId"`
+			Response  struct {
 				Status int `json:"status"`
 			} `json:"response"`
 		}
 		if json.Unmarshal(m.Params, &data) == nil && data.Type == "Document" && len(o.responses) < 1024 {
 			o.responses[data.navigation] = data.Response.Status
+			o.responseID[data.navigation] = data.RequestID
 			o.notify()
 		}
 	case "Page.frameNavigated":
@@ -180,7 +186,7 @@ func (o *browserObserver) event(m cdpMessage) {
 	}
 }
 
-func (o *browserObserver) request(kind, raw string) {
+func (o *browserObserver) request(kind, raw, session string) {
 	u, err := url.Parse(raw)
 	class, disposition := "external-origin", "denied"
 	if raw == "" {
@@ -200,6 +206,9 @@ func (o *browserObserver) request(kind, raw string) {
 		o.network.Allowed++
 	} else {
 		o.network.Denied++
+	}
+	if o.audit && session != "" {
+		kind += " target:" + audit.TextSHA256(session)
 	}
 	if _, err := fmt.Fprintf(o.log, "%s chromium %s %s %s\n", o.phase, kind, class, disposition); err != nil {
 		o.network.Gap++
