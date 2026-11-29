@@ -1,4 +1,4 @@
-"""Run W49 preflight and capture steps inside gpu-workbench."""
+"""Run W52 preflight and capture steps inside gpu-workbench."""
 import argparse
 import ctypes
 import importlib.metadata
@@ -18,7 +18,7 @@ import runtime
 MANIFEST = Path("/models/results/w38-preflight.lhzNDQ/inkling-equivalence-1/manifest.json")
 MANIFEST_SHA = "7f87b072411efbd053f5bd234ef67f689ab7c954ce740429135c6348763ae311"
 PROMPTS = (8192, 150000)
-UNIT = "w49-decode-profile"
+UNIT = "w52-decode-profile"
 GPU_UTIL = "0.97"
 NSYS = "/usr/local/bin/nsys"
 LAUNCH_OPTIONS = ("--trace=cuda,nvtx,osrt,nccl", "--cuda-graph-trace=node", "--nccl-trace=api,gpu",
@@ -111,7 +111,7 @@ def queues():
 
 
 def session(output):
-    return f"w49-{output.suffix[1:]}"
+    return f"w52-{output.suffix[1:]}"
 
 
 def start(output):
@@ -215,8 +215,8 @@ def main():
     parser.add_argument("--phase", choices=("prime", "before", "trace", "after"))
     args = parser.parse_args()
     output = args.output
-    if output.parent != Path("/models/results") or not output.name.startswith("w49-decode.") or output.stat().st_mode & 0o777 != 0o700:
-        raise ValueError("expected a private W49 workbench directory")
+    if output.parent != Path("/models/results") or not output.name.startswith("w52-decode.") or output.stat().st_mode & 0o777 != 0o700:
+        raise ValueError("expected a private W52 workbench directory")
     if args.action == "snapshot":
         print(json.dumps(snapshot()))
     elif args.action == "restore":
