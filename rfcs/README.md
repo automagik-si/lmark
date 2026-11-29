@@ -188,13 +188,13 @@ declared non-comparable.
 | [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Three load ramps against 16.7 ms and a 20-loop frame-rate stability test | 0039 | Accepted |
 | [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | Equal-weight mean of two task composites with an exact five-slot bootstrap within each task | 0031 | Accepted |
 | [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Accepted |
-| [0056](0056-task-02-score-contract.md) | Task-02 score contract | Six anchor-relative game layers, including reference GPU time per frame, sustained frame rate and verified self-play. | 0014, 0031, 0039, 0041, 0042 | Draft |
+| [0056](0056-task-02-score-contract.md) | Task-02 score contract | Six anchor-relative game layers, including reference GPU time per frame, sustained frame rate and verified self-play. | 0014, 0031, 0039, 0041, 0042 | Accepted |
 
 **2.x pilots**
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0048](0048-cross-play-matrix.md) | Cross-play matrix | Measure how readily different systems can play a game and how well each system plays across games. | 0026, 0027, 0039, two playable systems | Draft |
+| [0048](0048-cross-play-matrix.md) | Cross-play matrix | Measure how readily different systems can play a game and how well each system plays across games. | 0026, 0027, 0039, two playable systems | Accepted |
 | [0050](0050-novel-rules-and-generated-variants.md) | Novel rules and generated variants | Measure whether a system can learn an invented rule system or language from fresh documentation. | 0012, 0027, 0035, 0049 | Draft (stub) |
 | [0052](0052-self-verification-and-completion-claims.md) | Self-verification and completion claims | Compare the agent’s completion claims with independent acceptance checks. | 0002, 0003, 0012, 0016, known acceptance checks | Draft (stub) |
 | [0053](0053-adaptation-to-task-and-tool-changes.md) | Adaptation to task and tool changes | Measure recovery after a requirement changes or a tool fails during a task. | 0003, 0012, 0027, 0049, checkpointed tasks | Draft (stub) |

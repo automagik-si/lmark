@@ -1,6 +1,6 @@
 # RFC-0048: Cross-play matrix
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.x, first pilot after 2.0
 - **Prerequisites:** RFC-0026, RFC-0027, RFC-0039 and at least two systems with playable games.
 
@@ -77,3 +77,11 @@ How often can the verifier establish a winning trace for an independently design
 
 - [Decision brief and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [Restricted self-use](0026-self-use-protocol.md) · [Run-bootstrap intervals](0027-repeats-and-uncertainty.md)
 - [Game, step mode and race checker](0039-task-02-game.md) · [Task-02 score contract](0056-task-02-score-contract.md) · [Multi-task aggregation](0042-multi-task-aggregation.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Unscored.** Game clarity and player skill are separate rankings, never in the score. Five seeds per cell is a
+  pilot value. Paid players wait for the owner's keys and spend; non-omp players for RFC-0037.

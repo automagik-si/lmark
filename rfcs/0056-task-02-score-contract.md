@@ -1,6 +1,6 @@
 # RFC-0056: Task-02 score contract
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.0 "Game task"
 - **Prerequisites:** RFC-0014, RFC-0031, RFC-0039, RFC-0041, RFC-0042
 - **Decisions:** RFC-0031 fixes the six weights. Decisions 2, 3, 5, 7 and 8 govern isolation, clearance, voting, judging and publication. [Decision register](README.md#decisions-2026-11-28)
@@ -82,3 +82,13 @@ Can the reference observer verify full GPU-stage coverage across independently w
 
 - [Score contract](0014-score-contract-v1.md) · [Six layers and weights](0031-composite-v1.md) · [Task aggregation and open dependency](0042-multi-task-aggregation.md)
 - [Game evidence](0039-task-02-game.md) · [Load and stability](0041-load-ramps-and-stability-loops.md) · [Reference protocol](0024-m5-pro-protocol.md) · [Self-use](0026-self-use-protocol.md) · [Repeats](0027-repeats-and-uncertainty.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Pending checks.** GPU ms per presented frame enters the efficiency layer only after calibration shows that
+  independent engines' timed stages cover comparable work; until then that layer is pending. The game anchor
+  (`anchor/0` while jailed) needs a positive self-play reference.
+- **Weights** are RFC-0031's within the task and RFC-0042's across tasks; a change is a versioned RFC change.
