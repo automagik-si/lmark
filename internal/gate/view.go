@@ -123,14 +123,16 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 		v.metadata(name+"_chromium_network", o.network)
 		v.metadata(name+"_observed_target_types", maps.Clone(o.activeTypes))
 	}()
-	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach(false), nil); err != nil {
-		failSetup(err.Error())
-		return
-	}
 	var target struct {
 		ID string `json:"targetId"`
 	}
+	// Creating a renderer can wait for it to finish startup. The initial
+	// document is trusted about:blank; arm observers before Page.navigate.
 	if err := c.call(boot, "", "Target.createTarget", map[string]string{"url": "about:blank"}, &target); err != nil {
+		failSetup(err.Error())
+		return
+	}
+	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach(false), nil); err != nil {
 		failSetup(err.Error())
 		return
 	}
