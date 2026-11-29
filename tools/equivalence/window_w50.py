@@ -26,13 +26,14 @@ def stage():
     return path
 
 
-def run(output, approval):
+def run(output, approval, *, capture_only=False):
     script = str(output / "conv_mix_optest.py")
     snapshot_script = str(W48 / "equivalence/gate3_coding.py")
     env = (f"PYTHONPATH={W48 / 'equivalence'}", "TRITON_NO_PDL=1", "HF_HUB_OFFLINE=1",
            "TRANSFORMERS_OFFLINE=1", "VLLM_ENABLE_V1_MULTIPROCESSING=0", "PYTHONDONTWRITEBYTECODE=1",
            "CUDA_VISIBLE_DEVICES=0,1", "VLLM_WORKER_MULTIPROC_METHOD=spawn")
     unit = output.name.replace(".", "-")
+    actions = ("capture",) if capture_only else ("synthetic", "capture")
     guards = OwnerEvents(output / "operator-stop")
     original = None
 
@@ -61,7 +62,7 @@ def run(output, approval):
             raise ValueError("owner guard denied the engine window")
         say("window start; lead go-ahead", approval, "private evidence", str(output))
         subprocess.run((*INCUS, "systemctl", "stop", "serve-agent"), check=True, timeout=105)
-        for action in ("synthetic", "capture"):
+        for action in actions:
             no_compute_processes()
             boundary()
             say("running", action)
@@ -75,7 +76,7 @@ def run(output, approval):
     finally:
         try:
             if original is not None:
-                for action in ("synthetic", "capture"):
+                for action in actions:
                     name = f"{unit}-{action}"
                     active = subprocess.run((*INCUS, "systemctl", "is-active", "--quiet", name),
                                             timeout=15).returncode == 0
@@ -109,7 +110,7 @@ def run(output, approval):
     subprocess.run((*INCUS, "env", *env, "CUDA_VISIBLE_DEVICES=", "nice", "-n", "15", PYTHON,
                     script, "check-captures", str(output)), check=True, timeout=300)
     verdict = True
-    for arm in ("synthetic", "captured"):
+    for arm in (("captured",) if capture_only else ("synthetic", "captured")):
         evidence = json.loads(subprocess.check_output((*INCUS, "cat", str(output / f"{arm}.json")), timeout=30))
         say(arm, "evidence", json.dumps(evidence, separators=(",", ":")))
         verdict = verdict and all("mismatch" not in row and "state_mismatch" not in row for row in evidence.values())
@@ -120,5 +121,6 @@ def run(output, approval):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lead-go", required=True, help="reference to the lead's explicit authorization")
+    parser.add_argument("--capture-only", action="store_true", help="use the previously completed synthetic arm")
     args = parser.parse_args()
-    run(stage(), args.lead_go)
+    run(stage(), args.lead_go, capture_only=args.capture_only)
