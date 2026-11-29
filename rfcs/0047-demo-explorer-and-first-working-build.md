@@ -78,7 +78,7 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands).
 - **Scope.** Accepted for the 0.4 task-1 part. The 2.0 game modes stay Draft inside this RFC until RFC-0039 is
   written in full.
 
-## 2.0 game milestone — Draft
+## 2.0 game milestone — Accepted (2026-11-29)
 
 - **Version:** lmark/2.0 "Game task"
 - **Prerequisites:** The Accepted 0.4 milestone above and RFC-0039. Use RFC-0024 for reference capture.
@@ -115,3 +115,6 @@ Architecture's “time to first working version computed offline from shadow sna
 ### References for 2.0
 
 [Game and pass contract](0039-task-02-game.md) · [Capture formats](0017-capture-v1.md) · [Reference measurements](0024-m5-pro-protocol.md) · [Untrusted output](0021-bootstrap-site-and-untrusted-output-serving.md) · [Publication scrub](0018-publication-privacy-scrub.md)
+
+- **Acceptance of the 2.0 part (2026-11-29).** Accepted by the lmark Lead under the owner's delegation (owner veto
+  stands), with RFC-0039.

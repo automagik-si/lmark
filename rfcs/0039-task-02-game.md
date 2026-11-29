@@ -1,6 +1,6 @@
 # RFC-0039: Task-02 game spec and gate
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.0 "Game task" (MAJOR)
 - **Prerequisites:** RFC-0012, RFC-0017, RFC-0024
 - **Owner decision (2026-11-28):** “The model plays its own game (for an app: uses it).” Decisions 2 and 8 govern official containers and hardware-role aliases. [Design](../DESIGN.md) · [Decision register](README.md#decisions-2026-11-28)
@@ -129,3 +129,17 @@ Will the scene-pixel and one-second progress checks accept independently built d
 - [Launch](0003-clean-room-run-protocol.md) · [Starter and manifest](0004-task-01-starter-kit-v1.md) · [Sandbox](0005-run-sandbox.md) · [App gate](0008-app-gate-v1.md) · [Admitted harness rows](0037-harness-rows.md)
 - [Probe framework](0012-probe-framework.md) · [Task-1 probe pattern](0013-task-01-probes-v1.md) · [Capture](0017-capture-v1.md) · [Reference measurements](0024-m5-pro-protocol.md) · [Self-use](0026-self-use-protocol.md) · [Hidden siblings](0035-hidden-siblings-and-contamination.md)
 - [GPU energy](0040-m5-pro-gpu-energy.md) · [Load and stability](0041-load-ramps-and-stability-loops.md) · [Multi-task aggregation](0042-multi-task-aggregation.md) · [Demo, explorer and first working build](0047-demo-explorer-and-first-working-build.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Prompt.** The proposed message (SHA-256 `82b5dca7...`) is built on the owner's own draft. It is frozen for
+  the task-2 kit, and the owner may revise it before the first comparative task-2 run; a revision then is a new task
+  version with no runs to void. His original draft file stays as it is.
+- **Hidden material.** The task-2 kit adds its own gitignore rule for `tasks/02-game/hidden/` before any private
+  material is created, and keeps it outside every jail mount.
+- **Owner gates.** Reference timings on the owner's Mac (RFC-0024), any non-omp harness (RFC-0037) and paid play
+  each wait for his word. Agents never run on his Mac.
+- **Pilot values.** The 60-second watch, 40 turns and 600 s of play, and the six equal probe weights are pilot values.

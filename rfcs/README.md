@@ -183,11 +183,11 @@ declared non-comparable.
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0039](0039-task-02-game.md) | Task-02 game spec and gate | Original WebGPU engine and procedural assets. Seeded camera route, frame and GPU timings, screenshots, agent step interface and rendered-scene gate | 0012, 0017, 0024 | Draft |
+| [0039](0039-task-02-game.md) | Task-02 game spec and gate | Original WebGPU engine and procedural assets. Seeded camera route, frame and GPU timings, screenshots, agent step interface and rendered-scene gate | 0012, 0017, 0024 | Accepted |
 | [0040](0040-m5-pro-gpu-energy.md) | GPU energy on the M5 Pro without root | Ships only with demonstrated repeatability or the owner's word on a root sampler | 0024 | Draft (stub) |
 | [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Performance headroom for the game | 0039 | Draft (stub) |
 | [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | One score over two tasks | 0031 | Draft (stub) |
-| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Draft |
+| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Accepted |
 
 **2.x pilots**
 
