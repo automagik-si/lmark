@@ -1,6 +1,6 @@
 # RFC-0004: Task-01 starter kit v1
 
-- **Status:** Accepted (2026-11-28, lmark Lead under the owner's delegation; the owner can veto)
+- **Status:** Shipped (2026-11-29, lmark/0.1; accepted 2026-11-28 under the owner's delegation)
 - **Version:** lmark/0.1 "First light"
 - **Prerequisites:** RFC-0001
 - **Decision:** [3 · Brand clearance](README.md#decisions-2026-11-28)

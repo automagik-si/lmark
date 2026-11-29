@@ -1,6 +1,6 @@
 # RFC-0007: Owner preview
 
-- **Status:** Accepted (2026-11-28, lmark Lead under the owner's delegation; the owner can veto)
+- **Status:** Shipped (2026-11-29, lmark/0.1; accepted 2026-11-28 under the owner's delegation)
 - **Version:** lmark/0.1 "First light"
 - **Prerequisites:** RFC-0004, RFC-0005
 - **Decision:** [2 · Private first-light preview](README.md#decisions-2026-11-28)

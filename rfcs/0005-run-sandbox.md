@@ -1,6 +1,6 @@
 # RFC-0005: Run sandbox
 
-- **Status:** Accepted (2026-11-28, lmark Lead under the owner's delegation; the owner can veto)
+- **Status:** Shipped (2026-11-29, lmark/0.1: the first-light bubblewrap jail; the disposable containers required before an official run are not built yet; accepted 2026-11-28 under the owner's delegation)
 - **Version:** lmark/0.1 first-light jail, disposable container by lmark/0.3
 - **Prerequisites:** RFC-0002
 - **Decision:** [2 · First-light jail and official container](README.md#decisions-2026-11-28)

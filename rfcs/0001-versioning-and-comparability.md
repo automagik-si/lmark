@@ -1,6 +1,6 @@
 # RFC-0001: Versioning and comparability policy
 
-- **Status:** Accepted (2026-11-28, lmark Lead under the owner's delegation; the owner can veto)
+- **Status:** Shipped (2026-11-29, lmark/0.1; accepted 2026-11-28 under the owner's delegation)
 - **Version:** lmark/0.1 "First light"
 - **Prerequisites:** none
 - **Decision:** [1 · v0 is the 0.x series](README.md#decisions-2026-11-28)

@@ -47,13 +47,13 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0001](0001-versioning-and-comparability.md) | Versioning and comparability policy | Spec, task, scorer, judge and anchor versions; MAJOR, MINOR, PATCH; a comparability note per release | none | Accepted |
-| [0002](0002-run-record-v1.md) | Run record v1 | Immutable `measurements.json` with a JSON Schema; harness block, serving block, separate build and inference hosts, artifact manifest with sha256 | 0001 | Accepted |
-| [0003](0003-clean-room-run-protocol.md) | Clean-room run protocol | Scripted runner from agentbench.py; fresh profile per run; startup before the timer; pinned flags; byte-identical prompt; t0 and t_end; six end states; stall watchdog; infra reruns published | 0002 | Accepted |
-| [0004](0004-task-01-starter-kit-v1.md) | Task-01 starter kit v1 | Fixture generator with fictional names; votes format; methodology with exact rating conventions; pinned brand copy; hidden second set off the build host; Node 22 and pinned Chromium | 0001 | Accepted |
-| [0005](0005-run-sandbox.md) | Run sandbox | Herdr launches a bubblewrap jail for unofficial first light. Disposable Incus containers are required before any official or published number and by 0.3 | 0002 | Accepted |
-| [0006](0006-process-and-serving-telemetry.md) | Process and serving telemetry | Wall time split into prefill, decode, tool and idle; tokens by type; cache hits; compactions; subagents; preemptions; KV peak; restarts; relay drops; card energy | 0002, 0003 | Accepted |
-| [0007](0007-owner-preview.md) | Owner preview | Serve the output from its `lmark.json`; give the owner a URL and the omp session export | 0004, 0005 | Accepted |
+| [0001](0001-versioning-and-comparability.md) | Versioning and comparability policy | Spec, task, scorer, judge and anchor versions; MAJOR, MINOR, PATCH; a comparability note per release | none | Shipped |
+| [0002](0002-run-record-v1.md) | Run record v1 | Immutable `measurements.json` with a JSON Schema; harness block, serving block, separate build and inference hosts, artifact manifest with sha256 | 0001 | Shipped |
+| [0003](0003-clean-room-run-protocol.md) | Clean-room run protocol | Scripted runner from agentbench.py; fresh profile per run; startup before the timer; pinned flags; byte-identical prompt; t0 and t_end; six end states; stall watchdog; infra reruns published | 0002 | Shipped |
+| [0004](0004-task-01-starter-kit-v1.md) | Task-01 starter kit v1 | Fixture generator with fictional names; votes format; methodology with exact rating conventions; pinned brand copy; hidden second set off the build host; Node 22 and pinned Chromium | 0001 | Shipped |
+| [0005](0005-run-sandbox.md) | Run sandbox | Herdr launches a bubblewrap jail for unofficial first light. Disposable Incus containers are required before any official or published number and by 0.3 | 0002 | Shipped (0.1 jail part) |
+| [0006](0006-process-and-serving-telemetry.md) | Process and serving telemetry | Wall time split into prefill, decode, tool and idle; tokens by type; cache hits; compactions; subagents; preemptions; KV peak; restarts; relay drops; card energy | 0002, 0003 | Shipped |
+| [0007](0007-owner-preview.md) | Owner preview | Serve the output from its `lmark.json`; give the owner a URL and the omp session export | 0004, 0005 | Shipped |
 | [0046](0046-viewer-pages-and-result-links.md) | Viewer pages and result links | Use the seven task-1 surfaces as the acceptance contract for the winning viewer. | 0004 (0.1), 0013, 0027, 0033 (1.0) | Accepted |
 
 - **Ships when:** a null-agent dry run gives a complete record that fails the gate; one Inkling-2-Mini run of task
@@ -163,6 +163,7 @@ declared non-comparable.
 | [0033](0033-publication-rules.md) | Publication rules | Every run of the fixed N published, failures included, no withdrawals; methodology page; run records; serving patches | 0027 | Accepted |
 | [0034](0034-public-site-adoption.md) | Public-site adoption | Human review of the winning viewer's code, dependencies, CSP and brand; no contestant sign-in or arena logic; no family bias; correct on the real result set | 0021, 0031 | Accepted |
 | [0046](0046-viewer-pages-and-result-links.md) | Viewer pages and result links | Verify stable run links and same-system distributions on public records before owner review. | 0004 (0.1), 0013, 0027, 0033 (1.0) | Accepted |
+| [0057](0057-public-viewer-ux-polish.md) | Public viewer UX polish | A separate, reviewed UX-polish pass on the viewer adopted for the public site, after the owner's first look at task 1; never a scored run and never a change to any run record | 0034, 0046 | Draft |
 
 - **Evidence before 1.0:** six systems x N>=5 on task 1 with every layer; a red-team run in which reads of `../`,
   `hc send`, `incus list`, `ssh mac`, `hc run arca-review` and public-web fetches all fail and are logged.
@@ -300,7 +301,7 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.7: [0024](0024-m5-pro-protocol.md), [0025](0025-app-efficiency-and-performance-layer.md)
 - Full RFCs, 0.8: [0026](0026-self-use-protocol.md)
 - Full RFCs, 0.9: [0027](0027-repeats-and-uncertainty.md), [0028](0028-roster-and-budget.md), [0029](0029-supply-chain.md), [0030](0030-process-efficiency-ranking.md), [0031](0031-composite-v1.md), [0032](0032-style-control.md)
-- Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract)
+- Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract); stub [0057](0057-public-viewer-ux-polish.md)
 - Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0037](0037-harness-rows.md), [0038](0038-third-judging-lab.md), [0049](0049-owner-local-held-out-task-pool.md)
 - Full RFCs, 2.0: [0039](0039-task-02-game.md), [0040](0040-m5-pro-gpu-energy.md), [0041](0041-load-ramps-and-stability-loops.md), [0042](0042-multi-task-aggregation.md), [0047](0047-demo-explorer-and-first-working-build.md#20-game-milestone--accepted-2026-11-29) (game milestone), [0056](0056-task-02-score-contract.md)
 - Full RFCs, 2.x: [0048](0048-cross-play-matrix.md)

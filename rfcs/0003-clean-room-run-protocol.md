@@ -1,6 +1,6 @@
 # RFC-0003: Clean-room run protocol
 
-- **Status:** Accepted (2026-11-28, lmark Lead under the owner's delegation; the owner can veto)
+- **Status:** Shipped (2026-11-29, lmark/0.1; accepted 2026-11-28 under the owner's delegation)
 - **Version:** lmark/0.1 "First light"
 - **Prerequisites:** RFC-0002
 - **Decisions:** [2 and 6 · Launch mode and paid-build cap](README.md#decisions-2026-11-28). Open question 1 concerns the scripted runner.
