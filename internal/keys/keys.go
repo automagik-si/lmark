@@ -106,6 +106,9 @@ func Protocol(record map[string]any) map[string]any {
 	if policy, ok := labels["record_capture"].(string); ok && policy != "" {
 		protocol["record_capture"] = policy
 	}
+	if policy := labels["supply_chain"]; policy == "agent-loopback/1" {
+		protocol["supply_chain"] = policy
+	}
 	return protocol
 }
 

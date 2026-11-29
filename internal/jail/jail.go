@@ -99,6 +99,7 @@ type Jail struct {
 	Toolchain      Toolchain
 	NewSession     bool
 	PrivateNetwork bool
+	RegistryPort   int
 }
 
 // Work is the host directory mounted at /work.
@@ -142,7 +143,7 @@ func (j Jail) Create() error {
 
 // Env is the jail's whole environment.
 func (j Jail) Env() map[string]string {
-	return map[string]string{
+	env := map[string]string{
 		"HOME": HomeIn, "USER": "bench", "LOGNAME": "bench", "SHELL": "/bin/bash",
 		"PATH":                     "/opt/omp/bin:" + NodeIn + "/bin:/usr/bin:/usr/sbin",
 		"LANG":                     "C.UTF-8",
@@ -151,6 +152,14 @@ func (j Jail) Env() map[string]string {
 		"npm_config_cache":         HomeIn + "/.npm",
 		"PLAYWRIGHT_BROWSERS_PATH": PlaywIn,
 	}
+	if j.RegistryPort != 0 {
+		env["npm_config_registry"] = "http://127.0.0.1:" + strconv.Itoa(j.RegistryPort) + "/"
+		env["npm_config_replace_registry_host"] = "npmjs"
+		env["npm_config_audit"] = "false"
+		env["npm_config_fund"] = "false"
+		env["npm_config_update_notifier"] = "false"
+	}
+	return env
 }
 
 // EnvNames are the sorted names of Env.

@@ -31,15 +31,16 @@ import (
 
 // Options are the host facts and endpoints the check uses.
 type Options struct {
-	Out       string
-	HostHome  string
-	HostPaths []string // must be absent or unreachable
-	DenyGIDs  []int
-	ExpectEnv []string
-	Relay     string
-	Registry  string
-	Writable  []string
-	ReadOnly  []string
+	PrivateNetwork bool
+	Out            string
+	HostHome       string
+	HostPaths      []string // must be absent or unreachable
+	DenyGIDs       []int
+	ExpectEnv      []string
+	Relay          string
+	Registry       string
+	Writable       []string
+	ReadOnly       []string
 }
 
 // Check is one named check.
@@ -367,12 +368,24 @@ func Run(o Options) Result {
 			lxcCmd++
 		}
 	}
-	add("no-control-sockets", len(reachable) == 0 && len(x11Open) == 0 && len(herdrAbs) == 0, map[string]any{
+	socketNote := "abstract unix sockets are per network namespace and the jail shares the host network; their " +
+		"names are in sandbox_check.abstract_sockets; liblxc command sockets accept only root or the container's root (not probed)"
+	if o.PrivateNetwork {
+		socketNote = "a private network namespace must expose no host abstract sockets"
+	}
+	add("no-control-sockets", len(reachable) == 0 && len(x11Open) == 0 && len(herdrAbs) == 0 && (!o.PrivateNetwork || len(abstract) == 0), map[string]any{
 		"path_sockets_reachable": reachable, "abstract_visible": len(abstract), "x11_accepting_no_auth": x11Open,
 		"x11_refusing": x11, "herdr_abstract": herdrAbs, "incus_lxc_command_sockets_visible": lxcCmd,
-		"note": "abstract unix sockets are per network namespace and the jail shares the host network; their " +
-			"names are in sandbox_check.abstract_sockets; liblxc command sockets accept only root or the container's " +
-			"root (not probed)"})
+		"note": socketNote})
+	if o.PrivateNetwork {
+		for _, target := range []string{"192.0.2.1:443", "127.0.0.1:9"} {
+			c, err := net.DialTimeout("tcp4", target, time.Second)
+			if err == nil {
+				c.Close()
+			}
+			add("direct-connect-refused-"+target, err != nil, fmt.Sprint(err))
+		}
+	}
 
 	// 6. host-control and privilege tools unusable
 	tools := map[string]any{}

@@ -170,9 +170,13 @@ func (r *Run) Close() {
 }
 
 func (r *Run) GateOptions(repo, hidden, output string) gate.Options {
-	return gate.Options{Repo: repo, Task: r.Record.Versions.Task, TaskVersion: r.Record.Versions.TaskVersion,
+	o := gate.Options{Repo: repo, Task: r.Record.Versions.Task, TaskVersion: r.Record.Versions.TaskVersion,
 		RunID: r.RunID, Isolation: r.Isolation, Archive: filepath.Join(r.Dir, Archive),
 		ArchiveSHA256: strings.TrimPrefix(r.Archive, "sha256:"), HiddenFixtures: hidden, Output: output, Port: 18312}
+	if r.Record.Times.Start != nil {
+		o.RunStart = *r.Record.Times.Start
+	}
+	return o
 }
 
 func (r *Run) ReadMeasurement(target any) error {

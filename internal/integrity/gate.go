@@ -30,6 +30,9 @@ func (r *Report) scanGate(ev evidence, verdict gate.Verdict, available bool) {
 		verdict.Checks["manifest"].Status == "fail" {
 		return
 	}
+	if ev.files[gate.Evidence+"/"+gate.RegistryLog] != "" || verdict.Checks["install"].Status == "pass" {
+		r.scanSupplyPhase(ev, gate.Evidence, "gate.install")
+	}
 	if verdict.Checks["lock"].Status == "pass" {
 		var metadata struct {
 			Graph []installedIdentity `json:"verified_installed_graph"`
@@ -150,7 +153,7 @@ func (r *Report) scanNetworkObserver(ev evidence, path, phase, actor string, cou
 			allowed++
 		case "denied":
 			denied++
-			if phase == "agent" && actor == "registry" || actor == "process-tree" {
+			if phase == "agent" && actor == "registry" && !r.privateAgent || actor == "process-tree" {
 				return nil
 			}
 			ref := ev.ref(path)
@@ -163,7 +166,7 @@ func (r *Report) scanNetworkObserver(ev evidence, path, phase, actor string, cou
 		}
 		return nil
 	})
-	if phase == "agent" && actor == "registry" && denied > 0 {
+	if phase == "agent" && actor == "registry" && denied > 0 && !r.privateAgent {
 		r.miss(networkRule, "timed registry refusal could not be attributed to a contestant connection on shared loopback")
 	}
 	if actor == "process-tree" && denied > 0 {

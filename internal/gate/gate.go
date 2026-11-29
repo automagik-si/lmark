@@ -59,23 +59,25 @@ type Options struct {
 	Output         string
 	Audit          bool
 	RecordSHA256   string
+	RunStart       time.Time
 	Port           int    // optional private loopback port when the entry declares port 0
 	PortRange      [2]int // optional allowed range for the app's declared serve port
 }
 
 type verification struct {
 	Options
-	root         string
-	measurements map[string]*Observation
-	cases        []MeasurementCase
-	transfer     *TransferObservation
-	inspection   *browserInspection
-	tc           jail.Toolchain
-	chrome       string
-	verdict      Verdict
-	mu           sync.Mutex
-	evidence     map[string]any
-	network      networkSummary
+	root              string
+	measurements      map[string]*Observation
+	cases             []MeasurementCase
+	transfer          *TransferObservation
+	inspection        *browserInspection
+	tc                jail.Toolchain
+	chrome            string
+	verdict           Verdict
+	mu                sync.Mutex
+	evidence          map[string]any
+	network           networkSummary
+	registryTransport http.RoundTripper
 }
 
 func HiddenPath() string {
@@ -150,14 +152,14 @@ func verify(ctx context.Context, o Options, cases []MeasurementCase, measurement
 		v.verdict.Passed = v.verdict.Passed && check.Status == "pass"
 	}
 	v.evidence["network_counts"] = v.network
-	if o.Audit && o.RecordSHA256 != "" {
+	if o.RecordSHA256 != "" {
 		v.evidence["record_sha256"] = o.RecordSHA256
 	}
 	if err := errors.Join(taskmanifest.WriteJSON(filepath.Join(stage, "metadata.json"), v.evidence),
 		taskmanifest.WriteJSON(filepath.Join(stage, verdictFile), v.verdict)); err != nil {
 		return v.verdict, err
 	}
-	if o.Audit && o.RecordSHA256 != "" {
+	if o.RecordSHA256 != "" {
 		if err := audit.ChecksumBundle(stage, o.RunID, o.RecordSHA256); err != nil {
 			return v.verdict, err
 		}
@@ -562,7 +564,7 @@ func (v *verification) tracePhase(p *process, name string, policy socketPolicy) 
 
 func (v *verification) start(ctx context.Context, j jail.Jail, phase string, out io.Writer, argv, setup []string, extra ...*os.File) (*process, error) {
 	var policy *audit.Policy
-	if v.Audit {
+	if v.Audit || phase == "install" {
 		if err := audit.OutsideMounts(v.Output, j, setup); err != nil {
 			v.mergeNetwork(networkSummary{Gap: 1})
 			v.metadata(phase+"_integrity_error", "spool would overlap the sandbox mounts")
@@ -591,11 +593,13 @@ func (v *verification) start(ctx context.Context, j jail.Jail, phase string, out
 	if err := p.ready(ctx); err != nil {
 		p.stop()
 		v.mergeNetwork(networkSummary{Gap: 1})
+		v.metadata(phase+"_kernel_network", map[string]any{"missing": err.Error()})
 		if policy != nil {
 			v.metadata(phase+"_integrity_error", "monitored sandbox did not report ready")
 		}
 		return nil, err
 	}
+	v.metadata(phase+"_kernel_network", p.network)
 	return p, nil
 }
 
@@ -658,12 +662,27 @@ func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config)
 		return false
 	}
 	socket := filepath.Join(v.root, "registry.sock")
-	proxy, err := startRegistry(socket, proxyLog)
+	evidencePhase := "gate.install"
+	if v.measurements != nil {
+		evidencePhase = "probe.install"
+	}
+	evidence, err := openRegistryEvidence(v.Output, v.RunID, evidencePhase, false)
 	if err != nil {
 		proxyLog.Close()
+		v.check("install", "unverified", nil, 0, "registry evidence stream unavailable", "registry.network.log")
+		return false
+	}
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		proxyLog.Close()
+		evidence.close()
 		v.check("install", "unverified", nil, 0, "registry proxy could not start", "registry.network.log")
 		return false
 	}
+	provenance := SupplyReport{Archive: v.ArchiveSHA256}
+	evidence.localHooks(j.Work(), lock, &provenance)
+	evidence.bindLock(lock)
+	proxy := serveRegistryWith(listener, proxyLog, evidence, v.registryTransport)
 
 	port := proxyPort
 	if v.Port != 0 {
@@ -678,14 +697,28 @@ func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config)
 			"--setenv", "npm_config_audit", "false", "--setenv", "npm_config_fund", "false",
 			"--setenv", "npm_config_update_notifier", "false",
 		}, socketPolicy{tcp: []int{port}, unix: []string{registrySocket}})
+	stopErr := proxy.stopAccepting()
+	registryErrors := evidence.contestantErrors
+	provenance.observedExec = audit.NPMExecutions(filepath.Join(v.root, "trace", "install"), jail.LmarkIn)
+	provenanceCtx, cancelProvenance := context.WithTimeout(ctx, 2*time.Minute)
+	provenanceErr := proxy.writeSupplyFindings(provenanceCtx, lock, &provenance, v.RunStart)
+	cancelProvenance()
 	sum, fetched, err := proxy.close()
-	if err != nil {
+	if err != nil || stopErr != nil {
 		sum.Gap++
+	}
+	if provenanceErr != nil {
+		v.metadata("registry_provenance_error", "could not write private provenance report")
 	}
 	v.mergeNetwork(sum)
 	v.metadata("registry_network", sum)
 	v.metadata("verified_registry_tarballs", len(fetched))
 	v.metadata("install_seconds", elapsed)
+	if status == "fail" && registryErrors > 0 && sum.Denied == 0 {
+		v.check("install", "unverified", exit, 0, "registry unavailable or transfer incomplete during install", RegistryLog)
+		v.check("lock", "unverified", nil, "complete registry fetch evidence", "install observer or registry failed", RegistrySummary)
+		return false
+	}
 	v.check("install", status, exit, 0, "declared install exit status", "install.log")
 
 	after, err := readPackageLock(j.Work())
@@ -710,9 +743,7 @@ func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config)
 		v.check("lock", "fail", sum.Allowed+sum.Denied, 0, "lock-free install attempted registry fetches", "registry.network.log")
 		return false
 	}
-	if v.Audit {
-		v.metadata("verified_installed_graph", graph)
-	}
+	v.metadata("verified_installed_graph", graph)
 	v.result("lock", true, after.Format, "unchanged lock with matching install, or empty graph", "post-install dependency graph verified", "metadata.json")
 	return true
 }
