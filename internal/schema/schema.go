@@ -13,6 +13,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"sort"
+
+	"automagik.si/lmark/internal/gate"
 )
 
 type M = map[string]any
@@ -414,7 +416,7 @@ func Build() M {
 		"terminal":         str(),
 		"error":            str(),
 	}, true, "Owner preview result (RFC-0007).")
-	gate := obj(M{
+	previewGate := obj(M{
 		"version": M{"const": "preview-check/1"},
 		"passed":  boolean,
 		"checks": obj(M{
@@ -422,6 +424,24 @@ func Build() M {
 			"serve.started": boolean, "serve.entry_status": boolean,
 		}, false, ""),
 	}, true, "First-light preview verdict (RFC-0007).")
+
+	scalar := M{"type": []string{"string", "number", "boolean"}}
+	gateCheck := func(status M) M {
+		return M{"type": "object", "additionalProperties": false, "required": []string{"status"},
+			"properties": M{"status": status, "observed": scalar, "limit": scalar, "reason": str(), "evidence": str()},
+			"anyOf":      []M{{"required": []string{"reason"}}, {"required": []string{"evidence"}}}}
+	}
+	appGate := func(passed bool, check string) M {
+		checkProps := M{}
+		for _, name := range gate.RequiredChecks() {
+			checkProps[name] = M{"$ref": "#/$defs/" + check}
+		}
+		return obj(M{
+			"version": M{"const": gate.Version}, "passed": M{"const": passed},
+			"checks": obj(checkProps, false, ""),
+		}, false, "App gate verdict (RFC-0008).")
+	}
+	gate := M{"type": []any{"object", "null"}, "oneOf": []M{previewGate, appGate(false, "appGateCheck"), appGate(true, "appGatePass")}}
 
 	root := obj(M{
 		"versions":        versions,
@@ -440,6 +460,10 @@ func Build() M {
 		"manifest_sha256": M{"type": "string", "pattern": shaPattern},
 		"missing":         missing,
 	}, false, "")
+	root["$defs"] = M{
+		"appGateCheck": gateCheck(enum([]string{"pass", "fail", "skipped", "unverified"}, false)),
+		"appGatePass":  gateCheck(M{"const": "pass"}),
+	}
 	root["$schema"] = "https://json-schema.org/draft/2020-12/schema"
 	root["$id"] = "https://lmark.automagik.si/schemas/measurements-1.schema.json"
 	root["title"] = "lmark run record, measurements/1 (RFC-0002)"

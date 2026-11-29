@@ -349,6 +349,11 @@ func Dir(dir string) Result {
 		return Result{{N: 1, Name: "schema", Problems: []string{"run directory unavailable: " + err.Error()}}}
 	}
 	defer lock.Close()
+	return DirLocked(dir)
+}
+
+// DirLocked runs the six checks when the caller already holds the directory lock.
+func DirLocked(dir string) Result {
 	data, err := os.ReadFile(filepath.Join(dir, "measurements.json"))
 	if err != nil {
 		return Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json unreadable: " + err.Error()}}}

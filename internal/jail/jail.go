@@ -254,7 +254,7 @@ func (j Jail) Mounts() []Mount {
 }
 
 // Argv is the bwrap argv that runs program inside the jail.
-func (j Jail) Argv(program []string) []string {
+func (j Jail) Argv(program []string, setup ...string) []string {
 	a := []string{"bwrap", "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup",
 		"--hostname", Hostname, "--clearenv"}
 	if j.PrivateNetwork {
@@ -283,6 +283,7 @@ func (j Jail) Argv(program []string) []string {
 			a = append(a, "--symlink", mt.Source, mt.Target)
 		}
 	}
+	a = append(a, setup...)
 	a = append(a, "--remount-ro", "/", "--chdir", WorkIn, "--")
 	return append(a, program...)
 }

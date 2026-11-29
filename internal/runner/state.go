@@ -74,6 +74,7 @@ type State struct {
 	RerunOf      string            `json:"rerun_of,omitempty"`
 	Labels       map[string]string `json:"labels"`
 	Phase        string            `json:"phase"`
+	AppGate      bool              `json:"app_gate,omitempty"`
 	Errors       []string          `json:"errors"`
 	StallWindowS float64           `json:"stall_window_s"`
 	NewSession   bool              `json:"new_session"`
