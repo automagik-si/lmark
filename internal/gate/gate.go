@@ -25,7 +25,6 @@ import (
 	"automagik.si/lmark/internal/app"
 	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/jail"
-	"automagik.si/lmark/internal/sandbox"
 	"automagik.si/lmark/internal/taskmanifest"
 )
 
@@ -594,17 +593,13 @@ func (v *verification) start(ctx context.Context, j jail.Jail, phase string, out
 	if err := p.ready(ctx); err != nil {
 		p.stop()
 		v.mergeNetwork(networkSummary{Gap: 1})
+		v.metadata(phase+"_kernel_network", map[string]any{"missing": err.Error()})
 		if policy != nil {
 			v.metadata(phase+"_integrity_error", "monitored sandbox did not report ready")
 		}
 		return nil, err
 	}
-	network, err := sandbox.ObserveNetwork(p.pid.Pid)
-	if err != nil {
-		v.metadata(phase+"_kernel_network", map[string]any{"missing": err.Error()})
-	} else {
-		v.metadata(phase+"_kernel_network", network)
-	}
+	v.metadata(phase+"_kernel_network", p.network)
 	return p, nil
 }
 

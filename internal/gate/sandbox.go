@@ -11,21 +11,25 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/jail"
+	"automagik.si/lmark/internal/sandbox"
 )
 
 type process struct {
-	policy *audit.Policy
-	cmd    *exec.Cmd
-	info   *os.File
-	pid    *os.Process
-	done   chan struct{}
-	err    error
-	trace  string
+	policy  *audit.Policy
+	cmd     *exec.Cmd
+	info    *os.File
+	unblock *os.File
+	pid     *os.Process
+	network sandbox.Network
+	done    chan struct{}
+	err     error
+	trace   string
 }
 
 func startProcess(j jail.Jail, trace, phase string, output io.Writer, argv, setup []string, policy *audit.Policy, extra ...*os.File) (*process, error) {
@@ -50,7 +54,16 @@ func startProcess(j jail.Jail, trace, phase string, output io.Writer, argv, setu
 		info.Close()
 		return nil, err
 	}
-	setup = append(setup, "--unshare-user", "--disable-userns", "--info-fd", "3", "--seccomp", "4")
+	block, unblock, err := os.Pipe()
+	if err != nil {
+		info.Close()
+		return nil, err
+	}
+	defer block.Close()
+	// Hold the sandbox before it can exec contestant or browser code.
+	// An existing browser descriptor keeps its original position.
+	setup = append(setup, "--unshare-user", "--disable-userns", "--info-fd", "3", "--seccomp", "4",
+		"--block-fd", strconv.Itoa(5+len(extra)))
 	args := []string{"--kill-on-exit", "-f", "-ff", "-s", "0", "-v", "-yy", "-o", filepath.Join(trace, phase),
 		"-e", "trace=execve,%network,io_uring_setup"}
 	jailArgv := j.Argv(argv, setup...)
@@ -62,14 +75,15 @@ func startProcess(j jail.Jail, trace, phase string, output io.Writer, argv, setu
 		args = append(args, jailArgv...)
 	}
 	cmd := exec.Command("strace", args...)
-	cmd.ExtraFiles = append([]*os.File{ready, filter}, extra...)
+	cmd.ExtraFiles = append(append([]*os.File{ready, filter}, extra...), block)
 	cmd.Stdout, cmd.Stderr = output, output
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
 		info.Close()
+		unblock.Close()
 		return nil, err
 	}
-	p := &process{cmd: cmd, info: info, done: make(chan struct{}), trace: filepath.Join(trace, phase), policy: policy}
+	p := &process{cmd: cmd, info: info, unblock: unblock, done: make(chan struct{}), trace: filepath.Join(trace, phase), policy: policy}
 	go func() { p.err = cmd.Wait(); close(p.done) }()
 	return p, nil
 }
@@ -94,6 +108,22 @@ func (p *process) ready(ctx context.Context) error {
 	}
 	var err error
 	p.pid, err = os.FindProcess(info.Child)
+	if err != nil {
+		return err
+	}
+	p.network, err = sandbox.ObserveNetwork(info.Child)
+	if err != nil {
+		return err
+	}
+	if err := p.network.VerifyLoopback(); err != nil {
+		return err
+	}
+	_, err = p.unblock.Write([]byte{1})
+	if err != nil {
+		return err
+	}
+	err = p.unblock.Close()
+	p.unblock = nil
 	return err
 }
 
@@ -115,6 +145,9 @@ func (p *process) stop() {
 	}
 	if p.pid != nil {
 		p.pid.Release()
+	}
+	if p.unblock != nil {
+		p.unblock.Close()
 	}
 }
 
