@@ -200,8 +200,8 @@ declared non-comparable.
 | [0050](0050-novel-rules-and-generated-variants.md) | Novel rules and generated variants | Measure whether a system can learn an invented rule system or language from fresh documentation. | 0012, 0027, 0035, 0049 | Accepted |
 | [0052](0052-self-verification-and-completion-claims.md) | Self-verification and completion claims | Compare the agent’s completion claims with independent acceptance checks. | 0002, 0003, 0012, 0016, known acceptance checks | Accepted |
 | [0053](0053-adaptation-to-task-and-tool-changes.md) | Adaptation to task and tool changes | Measure recovery after a requirement changes or a tool fails during a task. | 0003, 0012, 0027, 0049, checkpointed tasks | Accepted |
-| [0054](0054-learning-across-attempts.md) | Learning across attempts | Measure how recorded memory changes performance over successive attempts. | 0002, 0003, 0027, 0049, 0050 | Draft (stub) |
-| [0055](0055-fix-operate-and-research-task-families.md) | Fix, operate and research task families | Extend the build family with independently graded fix, operate and research tasks. | 0005, 0012, 0049, selected cases, VM images and sources | Draft (stub) |
+| [0054](0054-learning-across-attempts.md) | Learning across attempts | Measure how recorded memory changes performance over successive attempts. | 0002, 0003, 0027, 0049, 0050 | Draft |
+| [0055](0055-fix-operate-and-research-task-families.md) | Fix, operate and research task families | Extend the build family with independently graded fix, operate and research tasks. | 0005, 0012, 0049, selected cases, VM images and sources | Draft |
 
 **3.0**
 
@@ -305,5 +305,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract); stub [0057](0057-public-viewer-ux-polish.md)
 - Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0037](0037-harness-rows.md), [0038](0038-third-judging-lab.md), [0049](0049-owner-local-held-out-task-pool.md)
 - Full RFCs, 2.0: [0039](0039-task-02-game.md), [0040](0040-m5-pro-gpu-energy.md), [0041](0041-load-ramps-and-stability-loops.md), [0042](0042-multi-task-aggregation.md), [0047](0047-demo-explorer-and-first-working-build.md#20-game-milestone--accepted-2026-11-29) (game milestone), [0056](0056-task-02-score-contract.md)
-- Full RFCs, 2.x: [0048](0048-cross-play-matrix.md), [0050](0050-novel-rules-and-generated-variants.md), [0052](0052-self-verification-and-completion-claims.md), [0053](0053-adaptation-to-task-and-tool-changes.md)
+- Full RFCs, 2.x: [0048](0048-cross-play-matrix.md), [0050](0050-novel-rules-and-generated-variants.md), [0052](0052-self-verification-and-completion-claims.md), [0053](0053-adaptation-to-task-and-tool-changes.md), [0054](0054-learning-across-attempts.md), [0055](0055-fix-operate-and-research-task-families.md)
 - The roadmap tables above list the other RFCs and their current status.
