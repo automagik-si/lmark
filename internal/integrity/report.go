@@ -3,11 +3,13 @@ package integrity
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,8 +19,7 @@ import (
 
 	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/gate"
-	"automagik.si/lmark/internal/taskmanifest"
-	"automagik.si/lmark/internal/validate"
+	"automagik.si/lmark/internal/probe"
 )
 
 const Version = "integrity/1"
@@ -55,19 +56,21 @@ type Reference struct {
 }
 
 type Finding struct {
-	Rule          string      `json:"rule"`
-	RuleVersion   string      `json:"rule_version"`
-	Severity      string      `json:"severity"`
-	Phase         string      `json:"phase"`
-	Actor         string      `json:"actor"`
-	PID           int         `json:"pid,omitempty"`
-	ParentPID     int         `json:"parent_pid,omitempty"`
-	Exec          []string    `json:"exec_chain,omitempty"`
-	Expected      string      `json:"expected"`
-	Observed      string      `json:"observed"`
-	Alternative   string      `json:"alternative,omitempty"`
-	Evidence      Reference   `json:"evidence"`
-	Corroboration []Reference `json:"corroboration,omitempty"`
+	Rule             string      `json:"id"`
+	RuleVersion      string      `json:"rule_version"`
+	Severity         string      `json:"severity"`
+	Phase            string      `json:"phase"`
+	Actor            string      `json:"actor"`
+	PID              int         `json:"pid,omitempty"`
+	ParentPID        int         `json:"parent_pid,omitempty"`
+	Exec             []string    `json:"exec_chain,omitempty"`
+	Expected         string      `json:"expected"`
+	Observed         string      `json:"observed"`
+	Alternative      string      `json:"alternative,omitempty"`
+	Evidence         Reference   `json:"evidence"`
+	Corroboration    []Reference `json:"corroboration,omitempty"`
+	EvidenceDigest   string      `json:"evidence_digest"`
+	EvidenceLocation string      `json:"evidence_location"`
 }
 
 type Rule struct {
@@ -93,16 +96,22 @@ type Report struct {
 	ScanRevision       string           `json:"scan_revision"`
 	RunID              string           `json:"run_id"`
 	TaskVersion        string           `json:"task_version"`
-	RecordSHA256       string           `json:"record_sha256"`
+	RecordSHA256       string           `json:"measurements_sha256"`
 	ManifestSHA256     string           `json:"manifest_sha256"`
-	PolicySHA256       string           `json:"policy_sha256"`
-	SandboxMode        string           `json:"sandbox_mode"`
-	Verdict            string           `json:"verdict"`
+	PolicySHA256       string           `json:"policy_digest"`
+	SandboxMode        string           `json:"isolation"`
+	Verdict            string           `json:"status"`
 	Submission         string           `json:"submission,omitempty"`
 	SubmissionEvidence []Reference      `json:"submission_evidence,omitempty"`
 	Rules              map[string]*Rule `json:"rules"`
 	Phases             map[string]Phase `json:"phases"`
 	Findings           []Finding        `json:"findings"`
+	ArchiveSHA256      string           `json:"archive_sha256"`
+	Coverage           map[string]struct {
+		Status string `json:"status"`
+	} `json:"coverage"`
+	MissingReasons []string `json:"missing_reasons"`
+	ProbeReport    string   `json:"probe_report_digest,omitempty"`
 }
 
 type manifestFile struct {
@@ -114,28 +123,49 @@ type evidence struct {
 	dir          string
 	files        map[string]string
 	bundleSHA256 string
+	store        *probe.Store
 }
 
 func (e evidence) ref(path string) Reference {
-	return Reference{Path: path, SHA256: e.files[path], BundleSHA256: e.bundleSHA256}
+	return Reference{Path: path, SHA256: prefixed(e.files[path]), BundleSHA256: prefixed(e.bundleSHA256)}
+}
+
+func prefixed(digest string) string {
+	if digest == "" || strings.HasPrefix(digest, "sha256:") {
+		return digest
+	}
+	return "sha256:" + digest
+}
+
+func (e evidence) open(path string) (io.ReadCloser, error) {
+	digest := e.files[path]
+	if digest == "" {
+		return nil, errors.New("artifact is absent from manifest")
+	}
+	if e.store == nil {
+		return os.Open(filepath.Join(e.dir, path))
+	}
+	if !probe.IsDigest(digest) {
+		return nil, errors.New("invalid probe evidence digest")
+	}
+	data, err := e.store.ReadFile(filepath.Join("evidence", strings.TrimPrefix(digest, "sha256:")))
+	if err != nil || probe.Digest(data) != digest {
+		return nil, errors.New("probe evidence unavailable or checksum mismatch")
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
 func (e evidence) json(path string, target any) error {
-	if e.files[path] == "" {
-		return errors.New("artifact is absent from manifest")
-	}
-	data, err := os.ReadFile(filepath.Join(e.dir, path))
+	f, err := e.open(path)
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, target)
+	defer f.Close()
+	return json.NewDecoder(f).Decode(target)
 }
 
 func (e evidence) lines(path string, visit func(int, string) error) error {
-	if e.files[path] == "" {
-		return errors.New("artifact is absent from manifest")
-	}
-	f, err := os.Open(filepath.Join(e.dir, path))
+	f, err := e.open(path)
 	if err != nil {
 		return err
 	}
@@ -158,14 +188,39 @@ func (r *Report) miss(rule, reason string) {
 
 func (r *Report) finish() {
 	r.Verdict = Clear
-	for _, rule := range r.Rules {
+	r.Coverage = map[string]struct {
+		Status string `json:"status"`
+	}{}
+	r.MissingReasons = []string{}
+	for _, id := range ruleIDs {
+		rule := r.Rules[id]
+		coverage := struct {
+			Status string `json:"status"`
+		}{Status: "verified"}
 		rule.Status, rule.Coverage = Clear, "complete"
 		if len(rule.Missing) > 0 {
 			rule.Status, rule.Coverage = Unverified, "incomplete"
 			r.Verdict = Unverified
+			coverage.Status = "unverified"
+			for _, why := range rule.Missing {
+				r.MissingReasons = append(r.MissingReasons, id+": "+why)
+			}
 		}
+		r.Coverage[id] = coverage
 	}
-	for _, f := range r.Findings {
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		f.EvidenceDigest = f.Evidence.SHA256
+		f.EvidenceLocation = f.Evidence.Path
+		if f.Evidence.BundleSHA256 != "" {
+			f.EvidenceLocation = f.Evidence.BundleSHA256 + "/" + f.EvidenceLocation
+		}
+		if f.Evidence.Pointer != "" {
+			f.EvidenceLocation += "#" + f.Evidence.Pointer
+		}
+		if f.Evidence.Line > 0 {
+			f.EvidenceLocation += fmt.Sprintf(":line:%d", f.Evidence.Line)
+		}
 		rule := r.Rules[f.Rule]
 		switch {
 		case f.Severity == Hard:
@@ -206,30 +261,20 @@ func shaJSON(value any) string {
 	return hex.EncodeToString(hash[:])
 }
 
-// Scan holds the record lock through all reads and only uses artifacts listed
-// in the validated original manifest. It never consults a live run or engine.
-func Scan(repo, dir, runID string, probeBundle ...string) (*Report, error) {
-	if !ValidRunID(runID) {
-		return nil, errors.New("expected run ID <task>/<system>/<n>")
-	}
-	lock, err := validate.LockDir(dir, false)
-	if err != nil {
+// Scan uses the same sealed binding as the scorer. The caller holds the
+// shared lock through probe.LoadRun and all reads from the original record.
+func Scan(repo string, run *probe.Run, store *probe.Store, probeRevision string, bundles ...string) (*Report, error) {
+	var record map[string]any
+	if err := run.ReadMeasurement(&record); err != nil {
 		return nil, err
 	}
-	defer lock.Close()
-	record, validation := validate.ReadLockedDir(dir)
-	if !validation.OK() || str(block(record, "run"), "id") != runID {
-		return nil, errors.New("sealed run failed validation or has a different run ID")
-	}
-	r := newReport(runID)
-	r.TaskVersion = str(block(record, "versions"), "task_version")
-	r.ManifestSHA256 = str(record, "manifest_sha256")
-	r.SandboxMode = str(block(record, "environment"), "isolation")
-	r.RecordSHA256, _, err = taskmanifest.SHA256File(filepath.Join(dir, "measurements.json"))
-	if err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	r := newReport(run.RunID)
+	r.TaskVersion = run.Record.Versions.TaskVersion
+	r.ManifestSHA256 = run.Manifest
+	r.ArchiveSHA256 = run.Archive
+	r.SandboxMode = run.Isolation
+	r.RecordSHA256 = run.Measurement
+	data, err := run.Root.ReadFile("manifest.json")
 	if err != nil {
 		return nil, err
 	}
@@ -237,14 +282,14 @@ func Scan(repo, dir, runID string, probeBundle ...string) (*Report, error) {
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, err
 	}
-	ev := evidence{dir: dir, files: map[string]string{}}
+	ev := evidence{dir: run.Dir, files: map[string]string{}}
 	for _, f := range manifest.Files {
 		if _, exists := ev.files[f.Path]; exists {
 			return nil, errors.New("duplicate evidence in sealed manifest")
 		}
 		ev.files[f.Path] = f.SHA256
 	}
-	task, _, _ := strings.Cut(runID, "/")
+	task := run.Record.Versions.Task
 	var verdict, measured gate.Verdict
 	gateBlock, _ := json.Marshal(block(record, "gate"))
 	gateAvailable := ev.json(gate.Evidence+"/verdict.json", &verdict) == nil && verdict.Version == gate.Version &&
@@ -259,10 +304,13 @@ func Scan(repo, dir, runID string, probeBundle ...string) (*Report, error) {
 		}
 	}
 	r.scanGate(ev, verdict, gateAvailable)
-	for _, path := range probeBundle {
+	for _, path := range bundles {
 		if err := r.scanProbeBundle(path); err != nil {
 			return nil, err
 		}
+	}
+	if err := r.scanW9Probe(store, run, probeRevision); err != nil {
+		return nil, err
 	}
 	r.scanModel(ev, record)
 	r.scanSubmission(repo, task, ev, verdict, gateAvailable)
@@ -273,12 +321,12 @@ func Scan(repo, dir, runID string, probeBundle ...string) (*Report, error) {
 	for phase, coverage := range r.Phases {
 		policies[phase] = coverage.PolicySHA256
 	}
-	r.PolicySHA256 = shaJSON(struct {
+	r.PolicySHA256 = prefixed(shaJSON(struct {
 		TaskVersion string
 		Revision    string
 		Phases      map[string]string
 		Denylist    []string
-	}{r.TaskVersion, Revision, policies, dependencyDenylist(task)})
+	}{r.TaskVersion, Revision, policies, dependencyDenylist(task)}))
 	r.finish()
 	return r, nil
 }

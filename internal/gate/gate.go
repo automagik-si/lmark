@@ -552,21 +552,36 @@ func (v *verification) tracePhase(p *process, name string, policy socketPolicy) 
 func (v *verification) start(ctx context.Context, j jail.Jail, phase string, out io.Writer, argv, setup []string, extra ...*os.File) (*process, error) {
 	var policy *audit.Policy
 	if v.Audit {
+		if err := audit.OutsideMounts(v.Output, j, setup); err != nil {
+			v.mergeNetwork(networkSummary{Gap: 1})
+			v.metadata(phase+"_integrity_error", "spool would overlap the sandbox mounts")
+			return nil, err
+		}
 		actor := "contestant"
 		if strings.HasSuffix(phase, ".browser") {
 			actor = "browser-observer"
 		}
-		p := audit.ForJail(j, v.RunID, "gate."+phase, actor, argv[0], audit.SocketPolicy{}, setup)
+		prefix := "gate."
+		if v.measurements != nil {
+			prefix = "probe."
+		}
+		p := audit.ForJail(j, v.RunID, prefix+phase, actor, argv[0], audit.SocketPolicy{}, setup)
 		policy = &p
 	}
 	p, err := startProcess(j, filepath.Join(v.root, "trace"), phase, out, argv, setup, policy, extra...)
 	if err != nil {
 		v.mergeNetwork(networkSummary{Gap: 1})
+		if policy != nil {
+			v.metadata(phase+"_integrity_error", "monitored process failed to start")
+		}
 		return nil, err
 	}
 	if err := p.ready(ctx); err != nil {
 		p.stop()
 		v.mergeNetwork(networkSummary{Gap: 1})
+		if policy != nil {
+			v.metadata(phase+"_integrity_error", "monitored sandbox did not report ready")
+		}
 		return nil, err
 	}
 	return p, nil

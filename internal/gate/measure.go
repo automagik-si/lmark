@@ -3,6 +3,8 @@ package gate
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"automagik.si/lmark/internal/app"
+	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/jail"
 )
 
@@ -62,12 +65,37 @@ type TestObservation struct {
 // Measure rebuilds the archive through the gate's own install and offline
 // copies, then observes the requested cases in the supplied order.
 func Measure(ctx context.Context, o Options, cases []MeasurementCase) (map[string]*Observation, error) {
+	if !o.Audit {
+		o.Audit, o.RecordSHA256 = sealedAuditOptIn(o)
+	}
 	results := make(map[string]*Observation, len(cases))
 	for _, c := range cases {
 		results[c.Name] = &Observation{Outcome: "unverified", Reason: "offline probe prerequisites could not be reproduced"}
 	}
 	_, err := verify(ctx, o, cases, results)
 	return results, err
+}
+
+// Probe callers hold the read lock on the run containing this sealed archive.
+func sealedAuditOptIn(o Options) (bool, string) {
+	if filepath.ToSlash(filepath.Join(filepath.Base(filepath.Dir(o.Archive)), filepath.Base(o.Archive))) != "artifacts/workspace-final.tar.zst" {
+		return false, ""
+	}
+	path := filepath.Join(filepath.Dir(filepath.Dir(o.Archive)), "measurements.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, ""
+	}
+	var record struct {
+		Run struct {
+			ID     string            `json:"id"`
+			Labels map[string]string `json:"labels"`
+		} `json:"run"`
+	}
+	if json.Unmarshal(data, &record) != nil || record.Run.ID != o.RunID || record.Run.Labels["integrity_audit"] != "strace/1" {
+		return false, ""
+	}
+	return true, fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 }
 
 func (v *verification) runMeasurements(ctx context.Context, installed string, cfg app.Config, public, hidden []string) error {
@@ -203,7 +231,7 @@ func (r *testRunnerObserver) observed() []string {
 		scanner := bufio.NewScanner(f)
 		scanner.Buffer(make([]byte, 4096), 1<<20)
 		for scanner.Scan() {
-			if match := successfulExec.FindStringSubmatch(scanner.Text()); match != nil && match[1] != "/bin/bash" && match[1] != "/usr/bin/bwrap" {
+			if match := successfulExec.FindStringSubmatch(audit.UntimedLine(scanner.Text())); match != nil && match[1] != "/bin/bash" && match[1] != "/usr/bin/bwrap" {
 				executables = append(executables, match[1])
 			}
 		}

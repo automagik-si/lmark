@@ -52,28 +52,13 @@ func probeScoreCommand(command string, args []string) error {
 	if err != nil {
 		return err
 	}
-	if *hidden == "" {
-		*hidden = filepath.Join(taskmanifest.MainCheckout(), "tasks", "01-viewer", "hidden", "fixtures")
-	}
+	*hidden = hiddenFixtures(*hidden)
 	commit, _ := runner.RunnerCommit(repo)
 	if commit == "" {
 		return fmt.Errorf("lmark scorer checkout has no Git revision")
 	}
-	var runtimeMounts []string
-	if _, lock, err := taskmanifest.Load(repo, "01-viewer"); err == nil {
-		home, _ := os.UserHomeDir()
-		for _, name := range []string{"node", "chromium"} {
-			pin, _ := lock[name].(map[string]any)
-			if path, ok := pin["path"].(string); ok {
-				if suffix, ok := strings.CutPrefix(path, "~/"); ok {
-					path = filepath.Join(home, suffix)
-				}
-				runtimeMounts = append(runtimeMounts, path)
-			}
-		}
-	}
 	runs := runner.Store()
-	s, err := probe.OpenStore(*root, repo, runs, runner.JailRoot(), append(runtimeMounts, *hidden)...)
+	s, err := openVerifier(*root, repo, *hidden)
 	if err != nil {
 		return err
 	}
@@ -132,4 +117,28 @@ func probeScoreCommand(command string, args []string) error {
 		fmt.Printf("  %s\n", reason)
 	}
 	return nil
+}
+
+func hiddenFixtures(path string) string {
+	if path != "" {
+		return path
+	}
+	return filepath.Join(taskmanifest.MainCheckout(), "tasks", "01-viewer", "hidden", "fixtures")
+}
+
+func openVerifier(root, repo, hidden string) (*probe.Store, error) {
+	var runtimeMounts []string
+	if _, lock, err := taskmanifest.Load(repo, "01-viewer"); err == nil {
+		home, _ := os.UserHomeDir()
+		for _, name := range []string{"node", "chromium"} {
+			pin, _ := lock[name].(map[string]any)
+			if path, ok := pin["path"].(string); ok {
+				if suffix, ok := strings.CutPrefix(path, "~/"); ok {
+					path = filepath.Join(home, suffix)
+				}
+				runtimeMounts = append(runtimeMounts, path)
+			}
+		}
+	}
+	return probe.OpenStore(root, repo, runner.Store(), runner.JailRoot(), append(runtimeMounts, hidden)...)
 }

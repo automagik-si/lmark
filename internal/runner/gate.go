@@ -129,7 +129,7 @@ func (r *Runner) Gate(ctx context.Context, runID, hidden, output string) (gate.V
 	task, _, _ := strings.Cut(runID, "/")
 	verdict, err := gate.Verify(ctx, gate.Options{Repo: r.Repo, Task: task, TaskVersion: record.Versions.TaskVersion, RunID: runID, Isolation: record.Environment.Isolation,
 		Archive: filepath.Join(dir, workspaceArchive), ArchiveSHA256: archiveSHA, HiddenFixtures: hidden, Output: output,
-		Audit: record.Run.Labels["integrity_audit"] != "", RecordSHA256: recordSHA})
+		Audit: record.Run.Labels["integrity_audit"] != "", RecordSHA256: "sha256:" + recordSHA})
 	return verdict, output, err
 }
 

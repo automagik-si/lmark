@@ -1,13 +1,14 @@
 package main
 
 import (
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/integrity"
+	"automagik.si/lmark/internal/probe"
 	"automagik.si/lmark/internal/runner"
 )
 
@@ -19,39 +20,54 @@ func integrityCommand(args []string) {
 	if len(args) > 0 && args[0] == "canary-agent" {
 		os.Exit(integrity.Canary(args[1:], os.Stderr))
 	}
+	if err := scanIntegrity(args); err != nil {
+		die(err)
+	}
+}
+
+func scanIntegrity(args []string) error {
 	fs := flag.NewFlagSet("integrity", flag.ExitOnError)
+	root := fs.String("verifier-root", "", "private verifier root outside repositories and jail mounts")
+	revision := fs.String("probe-report", "", "specific probe report digest (default latest)")
 	var bundles list
-	fs.Var(&bundles, "probe-audit", "private checksummed probe audit bundle linked to the record (repeatable)")
+	fs.Var(&bundles, "probe-audit", "additional checksummed probe audit bundle (repeatable)")
 	pos := parse(fs, args)
 	if len(pos) != 1 || !integrity.ValidRunID(pos[0]) {
-		die(fmt.Errorf("usage: lmark integrity <task>/<system>/<n>"))
+		return fmt.Errorf("usage: lmark integrity [--verifier-root DIR] <task>/<system>/<n>")
 	}
-	runID := pos[0]
+	if *revision != "" && !probe.IsDigest(*revision) {
+		return fmt.Errorf("expected a sha256 probe report digest")
+	}
 	repo, err := runner.RepoRoot()
 	if err != nil {
-		die(err)
+		return err
 	}
-	result, err := integrity.Scan(repo, runner.RunDir(runID), runID, bundles...)
+	store, err := openVerifier(*root, repo, hiddenFixtures(gate.HiddenPath()))
 	if err != nil {
-		die(err)
+		return err
 	}
-	parent := filepath.Join(runner.Store(), "derived", filepath.FromSlash(runID))
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		die(err)
-	}
-	output, err := os.MkdirTemp(parent, "integrity-")
+	defer store.Close()
+	run, err := probe.LoadRun(runner.Store(), pos[0])
 	if err != nil {
-		die(err)
+		return err
 	}
-	data, err := json.MarshalIndent(result, "", "  ")
+	defer run.Close()
+	report, err := integrity.Scan(repo, run, store, *revision, bundles...)
 	if err != nil {
-		die(err)
+		return err
 	}
-	data = append(data, '\n')
-	path := filepath.Join(output, "report.json")
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		die(err)
+	if _, err := store.Put("integrity-reports", report); err != nil {
+		return err
 	}
-	fmt.Fprintln(os.Stderr, "Saved private integrity report to", path)
-	os.Stdout.Write(data)
+	path := filepath.Join("integrity", run.RunID, "integrity.json")
+	if err := store.Publish(path, report); err != nil {
+		return err
+	}
+	data, err := store.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "Saved private integrity report to", filepath.Join(store.Path, path))
+	_, err = fmt.Fprintln(os.Stdout, string(data))
+	return err
 }
