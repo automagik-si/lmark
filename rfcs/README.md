@@ -207,10 +207,13 @@ declared non-comparable.
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0043](0043-cross-version-progress-index.md) | Cross-version progress index | IRT with anchor systems re-run at each major | none named | Draft (stub) |
-| [0044](0044-task-retirement.md) | Task retirement for saturation | Retire tasks that stop separating systems | none named | Draft (stub) |
-| [0045](0045-submission-trust-tiers.md) | Submission trust tiers | Verified vs community boards | none named | Draft (stub) |
-| [0051](0051-expert-time-ladder-and-horizon.md) | Expert-time ladder and 80% horizon | Estimate the expert task duration at which a system succeeds on 80% of tasks. | 0027, 0049, graded ladder and expert times | Draft (stub) |
+| [0043](0043-cross-version-progress-index.md) | Cross-version progress index | Calibrate an equal-task IRT scale with five fresh anchor builds per system and task at each MAJOR. | 0001, 0014, 0027, 0028, 0042 | Draft |
+| [0044](0044-task-retirement.md) | Task retirement for saturation | Review score separation, arena preference and ceiling share. Remove a retired task at the next MAJOR and preserve its published history. | 0023, 0027, 0033, 0035, 0042 | Draft |
+| [0045](0045-submission-trust-tiers.md) | Submission trust tiers | After owner-authorized intake, verify signed submissions by independent reproduction. Keep community entries off ranked boards. | 0015, 0016, 0018, 0027, 0033 | Draft |
+| [0051](0051-expert-time-ladder-and-horizon.md) | Expert-time ladder and 80% horizon | Fit success against measured expert time. Show coverage and mark unsupported crossings unmeasured. | 0027, 0049, graded ladder and expert times | Draft |
+
+- **Comparability.** RFC-0014's frozen anchor is the only cross-version link until RFC-0043 ships. A retired task stays in the current MAJOR's composite. The expert-time horizon is reported separately.
+- **Evidence and owner gates.** Official numbers require disposable containers. Jailed results stay private. Opening submissions and recruiting experts each wait for the owner's typed word.
 
 **Outside the roadmap:** agents on the owner's Mac (DESIGN.md open question 4). Security says never; the other
 lenses deferred it to 2.0. It stays out "until security's objection is answered" (Conflict resolution 9).
@@ -306,4 +309,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0037](0037-harness-rows.md), [0038](0038-third-judging-lab.md), [0049](0049-owner-local-held-out-task-pool.md)
 - Full RFCs, 2.0: [0039](0039-task-02-game.md), [0040](0040-m5-pro-gpu-energy.md), [0041](0041-load-ramps-and-stability-loops.md), [0042](0042-multi-task-aggregation.md), [0047](0047-demo-explorer-and-first-working-build.md#20-game-milestone--accepted-2026-11-29) (game milestone), [0056](0056-task-02-score-contract.md)
 - Full RFCs, 2.x: [0048](0048-cross-play-matrix.md), [0050](0050-novel-rules-and-generated-variants.md), [0052](0052-self-verification-and-completion-claims.md), [0053](0053-adaptation-to-task-and-tool-changes.md), [0054](0054-learning-across-attempts.md), [0055](0055-fix-operate-and-research-task-families.md)
+- Full RFCs, 3.0: [0043](0043-cross-version-progress-index.md), [0044](0044-task-retirement.md), [0045](0045-submission-trust-tiers.md), [0051](0051-expert-time-ladder-and-horizon.md)
 - The roadmap tables above list the other RFCs and their current status.
