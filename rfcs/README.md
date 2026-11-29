@@ -144,10 +144,10 @@ From the synthesis Conditions:
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
 | [0027](0027-repeats-and-uncertainty.md) | Repeats and uncertainty | First five eligible builds, exact run-bootstrap intervals and rank ranges, pass^5 and a separate showcase | 0014 | Accepted |
-| [0028](0028-roster-and-budget.md) | Roster and budget | Six systems; effort fixed per model; US$40 per paid pilot build plus a tariff-derived token ceiling; cap-hit rate published | 0002, 0027 | Draft |
+| [0028](0028-roster-and-budget.md) | Roster and budget | Six systems; effort fixed per model; US$40 per paid pilot build plus a tariff-derived token ceiling; cap-hit rate published | 0002, 0027 | Accepted |
 | [0029](0029-supply-chain.md) | Supply chain | Registry-only Go proxy, verified lock and offline sandbox rebuild, blind review of scripts, recent releases and unknown names | 0005 | Accepted |
-| [0030](0030-process-efficiency-ranking.md) | Process-efficiency ranking | Separate from the score: wall time, tokens, API-equivalent cost, energy in kWh for local models (never $0), Pareto charts | 0006, 0028 | Draft |
-| [0031](0031-composite-v1.md) | Composite v1 | Weights confirmed by the owner; bounded mapping for judge and arena; earlier runs rescored where possible | 0014, 0020, 0023, 0025, 0026 | Draft |
+| [0030](0030-process-efficiency-ranking.md) | Process-efficiency ranking | Separate from the score: wall time, tokens, API-equivalent cost, energy in kWh for local models (never $0), Pareto charts | 0006, 0028 | Accepted |
+| [0031](0031-composite-v1.md) | Composite v1 | Weights confirmed by the owner; bounded mapping for judge and arena; earlier runs rescored where possible | 0014, 0020, 0023, 0025, 0026 | Accepted |
 | [0032](0032-style-control.md) | Style control | Raw and style-controlled system ratings from the same ballots, adjusted for authored lines and UI controls | 0023 | Accepted |
 
 - **Ships when:** Official disposable-container builds supply a confirmed six-system roster and five registered slots per system, reconciled budget and process records, both arena fits specified in RFC-0032, and a reproducible six-layer composite under owner-confirmed weights and a sufficient dated arena cut. All six RFCs require their own ship evidence. Jailed evidence stays private.

@@ -1,6 +1,6 @@
 # RFC-0031: Composite v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0014, RFC-0020, RFC-0023, RFC-0025, RFC-0026
 - **Owner decisions:** [2, 5, 7 and 8](README.md#decisions-2026-11-28). The owner retains the choice of weights.
@@ -83,3 +83,15 @@ Will the owner confirm the six proposed weights? Will the frozen anchor have pos
 - [Design and proposed weights](../DESIGN.md) · [Council, synthesis and dissent](../docs/council/2026-11-28-v0-council.md) · [Prior art §§2 and 5](../docs/research/2026-11-28-prior-art.md)
 - [Versioning](0001-versioning-and-comparability.md) · [Score contract](0014-score-contract-v1.md) · [Judge panel](0020-judge-panel-v1.md) · [Arena rating](0023-arena-rating.md)
 - [App measures](0025-app-efficiency-and-performance-layer.md) · [Self-use](0026-self-use-protocol.md) · [Repeats](0027-repeats-and-uncertainty.md) · [Style control](0032-style-control.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). The mechanism is accepted; the
+values marked pending below are the owner's words and stay proposals until he confirms them.
+
+- **Pending the owner.** The six weights (judge 25, human perception 20, probes 20, output efficiency 15, output
+  performance 10, self-use 10) are DESIGN.md's proposal. No composite is computed for publication until he
+  confirms them; private rehearsals may use them, labelled proposed.
+- **Pilot values.** The sufficiency limits come from RFC-0023 and the app components from RFC-0025; both are pilot
+  values revisited through an RFC change.

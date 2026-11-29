@@ -1,6 +1,6 @@
 # RFC-0028: Roster and budget
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0002, RFC-0027
 - **Owner decisions:** [2, 3, 6 and 8](README.md#decisions-2026-11-28). The owner retains the roster and effort decision.
@@ -75,3 +75,15 @@ Which exact releases, access routes and effort mappings will the owner confirm? 
 - [Design, owner decisions and question 5](../DESIGN.md) · [Council, architecture, delivery and security](../docs/council/2026-11-28-v0-council.md) · [Decision 6](README.md#decisions-2026-11-28)
 - [Run record](0002-run-record-v1.md) · [End states](0003-clean-room-run-protocol.md) · [Five slots](0027-repeats-and-uncertainty.md) · [Supply chain](0029-supply-chain.md) · [Process prices](0030-process-efficiency-ranking.md) · [Judge budget](0020-judge-panel-v1.md)
 - Local omp 19.2.1, `omp --help` (cost stop, thinking levels and supported flags).
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). The mechanism is accepted; the
+values marked pending below are the owner's words and stay proposals until he confirms them.
+
+- **Pending the owner.** The six releases, provider access and effort per model (proposal: high for the five paid
+  models, medium for Inkling as in the first-light profile); provider keys, quota and spend for paid pilots; the
+  ranked per-build and campaign allowances after the pilot bills. No ranked build runs and nothing is spent until he
+  confirms.
+- **Capped is a budget outcome**, not a seventh end state; `measurements/1` keeps its six end states.

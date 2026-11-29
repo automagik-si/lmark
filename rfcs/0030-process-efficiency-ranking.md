@@ -1,6 +1,6 @@
 # RFC-0030: Process-efficiency ranking
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0006, RFC-0028
 - **Owner decisions:** Process efficiency has a separate ranking. [Decisions 2, 6 and 8](README.md#decisions-2026-11-28) govern the runs, paid budget and hardware labels.
@@ -71,3 +71,13 @@ Which provider tariff revisions and usage breakdowns can be verified for the con
 - [Owner decisions and scoring](../DESIGN.md) · [Council, product, delivery and architecture](../docs/council/2026-11-28-v0-council.md) · [AA cost and Pareto methods](../docs/research/2026-11-28-prior-art.md)
 - [Comparability keys](0001-versioning-and-comparability.md) · [Timing and attribution](0003-clean-room-run-protocol.md) · [Telemetry](0006-process-and-serving-telemetry.md) · [Time eligibility](0008-app-gate-v1.md)
 - [Five slots](0027-repeats-and-uncertainty.md) · [Roster and budget](0028-roster-and-budget.md) · [Composite](0031-composite-v1.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). The mechanism is accepted; the
+values marked pending below are the owner's words and stay proposals until he confirms them.
+
+- **Pending the owner.** The reference price of US$0.15/kWh is a stated reference, not his tariff; he may replace it
+  with his own before the first cohort. Card energy only, labelled as such.
+- **Engine reads.** GPU power sampling stays read-only inside the GPU container under the existing host rules.
