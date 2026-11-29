@@ -124,10 +124,11 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0024](0024-m5-pro-protocol.md) | M5 Pro protocol | Dedicated low-privilege user; pinned macOS and Chrome for Testing; mains power; idle thermals; anchor rerun per batch; >=5 repeats under a CV limit; only static output served there | 0012, 0014 | Draft (stub) |
-| [0025](0025-app-efficiency-and-performance-layer.md) | App efficiency and performance layer | CPU time, transfer, JS heap and interaction latency per flow over CDP; CPU-throttle and data-scale ramps | 0024 | Draft (stub) |
+| [0024](0024-m5-pro-protocol.md) | M5 Pro protocol | Owner-authorized static replay and capture under a dedicated user, pinned OS and browser, idle thermals on mains, and an anchor check before each batch | 0012, 0014 | Draft |
+| [0025](0025-app-efficiency-and-performance-layer.md) | App efficiency and performance layer | Load and interaction time, renderer CPU, transfer, requests, JS heap and frame intervals across CPU and data ramps, with at least five repeats | 0024 | Draft |
 
-- **Comparability:** a browser or OS update means re-measuring the stored outputs.
+- **Ships when:** the owner has given his typed word for use of his Mac, and a calibrated reference batch measures and captures verified static output from an RFC-0005 disposable-container run. Jailed results stay private and unofficial.
+- **Comparability:** a browser or OS update means re-measuring the stored outputs. Keep both revisions and identify missing remeasurements. The app layer is reported separately. The score remains `score/0.3` until RFC-0031.
 
 ### 0.8 "Self-use"
 
@@ -273,7 +274,7 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 | Container overhead; whether an Incus container can be a herdr `--on` machine | RFC-0005 |
 | Whether DSpark is lossless with tool calls at 256k on SM89; whether the SM89 patches change output quality | RFC-0009 |
 | Whether Fable and Astra judge fairly while competing | RFC-0020 audit and calibration |
-| GPU power on the M5 Pro without root; which machine is the reference | RFC-0024, RFC-0040 |
+| Which approved transfer route and calibration evidence support use of the owner's M5 Pro? Can GPU power be read there without root in 2.0? | RFC-0024, RFC-0040 |
 | Voter recruitment without spam; whether `id.automagik.si` is ready | RFC-0022 |
 | API cost of six systems x five runs plus judges | RFC-0028 |
 | Whether the inference host stays stable for a whole campaign | RFC-0010 |
@@ -289,4 +290,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.2: [0008](0008-app-gate-v1.md), [0009](0009-serving-tuning-protocol.md), [0010](0010-stability-bar.md)
 - Full RFCs, 0.3: [0012](0012-probe-framework.md), [0013](0013-task-01-probes-v1.md), [0014](0014-score-contract-v1.md), [0015](0015-integrity-scan-v1.md)
 - Full RFCs, 0.6: [0021](0021-bootstrap-site-and-untrusted-output-serving.md), [0022](0022-arena-protocol-and-backend.md), [0023](0023-arena-rating.md)
+- Full RFCs, 0.7: [0024](0024-m5-pro-protocol.md), [0025](0025-app-efficiency-and-performance-layer.md)
 - The roadmap tables above list the other RFCs and their current status.
