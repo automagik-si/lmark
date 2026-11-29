@@ -1,6 +1,6 @@
 # RFC-0035: Hidden sibling prompts and contamination policy
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/1.x (additive)
 - **Prerequisites:** RFC-0015
 - **Decisions:** [2 (official containers), 3 (brand clearance), 8 (host aliases)](README.md#decisions-2026-11-28)
@@ -58,3 +58,11 @@ How much gap comes from the sibling's difficulty on the first rotation? Do five 
 - [Versioning](0001-versioning-and-comparability.md) · [Hidden rebuild set](0004-task-01-starter-kit-v1.md) · [Probe calibration](0012-probe-framework.md) · [Task-1 probes](0013-task-01-probes-v1.md) · [Integrity](0015-integrity-scan-v1.md)
 - [Repeats and uncertainty](0027-repeats-and-uncertainty.md) · [Publication rules](0033-publication-rules.md) · [Owner-local held-out pool](0049-owner-local-held-out-task-pool.md)
 - [Council synthesis and lenses](../docs/council/2026-11-28-v0-council.md), architecture RFC-0026, security RFC-011, delivery RFC-028 and dissent RFC-0014/0015.
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Pilot values.** One shared sibling per cohort and the 10-point gap with a positive lower endpoint are pilot
+  values, revisited with evidence through an RFC change. Siblings stay in the gitignored `hidden/` folder only.

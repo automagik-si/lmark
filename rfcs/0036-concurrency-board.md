@@ -1,6 +1,6 @@
 # RFC-0036: Concurrency board
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/1.x (additive)
 - **Prerequisites:** RFC-0006, RFC-0008, RFC-0010 and a real single-agent baseline
 - **Decisions:** [2 (official containers), 4 (real end-to-end runs), 8 (host aliases)](README.md#decisions-2026-11-28)
@@ -65,3 +65,13 @@ Which registered levels can overlap and still finish the viewer builds? At what 
 
 - [Timing and end states](0003-clean-room-run-protocol.md) · [Telemetry and exclusivity](0006-process-and-serving-telemetry.md) · [Gate and failure rates](0008-app-gate-v1.md)
 - [Tuning](0009-serving-tuning-protocol.md) · [Stability](0010-stability-bar.md) · [Uncertainty](0027-repeats-and-uncertainty.md) · [Process board](0030-process-efficiency-ranking.md) · [Harness rows](0037-harness-rows.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Engine.** Every batch needs an exclusive window (the owner's terminals idle, no foreign load), each run on
+  its own lmark-relay. Any engine restart or serving change, rollback included, is put to the owner through seat-8f5c69
+  first. The 1, 2, 4, 8 sweep stops at the first level that does not qualify; the KV budget caps it before 8 at full
+  context. Pilot values.

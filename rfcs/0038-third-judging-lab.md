@@ -1,6 +1,6 @@
 # RFC-0038: Third judging lab
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/1.x (additive)
 - **Prerequisites:** RFC-0020
 - **Decisions:** [2 (official containers), 3 (brand clearance), 6 (allowances), 7 (family exclusion and calibration)](README.md#decisions-2026-11-28)
@@ -68,3 +68,11 @@ Which independent provider and immutable model pins will the owner authorize, wi
 - [Owner decisions](README.md#decisions-2026-11-28) · [Versioning](0001-versioning-and-comparability.md) · [Publication scrub](0018-publication-privacy-scrub.md) · [Blinding and leakage](0019-blinding.md) · [Panel, calibration and audit](0020-judge-panel-v1.md)
 - [Roster and budget](0028-roster-and-budget.md) · [Composite](0031-composite-v1.md) · [Publication rules](0033-publication-rules.md)
 - [Council synthesis and lenses](../docs/council/2026-11-28-v0-council.md), architecture's third judging lab and delivery RFC-015.
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Owner inputs.** The third provider, model pins, keys, quota, price basis and allowance, and the two blind
+  readers, are the owner's; no call or invitation before he records them.
