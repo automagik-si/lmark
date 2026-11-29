@@ -44,6 +44,7 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark preview [--addr IP] <run-id>                    start a private owner preview
   lmark preview --stop <run-id>                         stop its preview
   lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
+  lmark scrub <run-id|run-dir> --stage DIR              stage and scan a private publication candidate
   lmark integrity <run-id>                              scan the sealed integrity evidence
   lmark probe [--verifier-root DIR] [--replay DIGEST] <run-id>
   lmark probe calibrate [control flags]
@@ -186,6 +187,8 @@ func main() {
 			die(err)
 		}
 
+	case "scrub":
+		os.Exit(scrubCommand(args, os.Stdout, os.Stderr))
 	case "integrity":
 		integrityCommand(args)
 	case "null-agent":
