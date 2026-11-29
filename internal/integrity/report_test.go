@@ -74,8 +74,10 @@ func TestExactInstalledDependencyAndSoftOnly(t *testing.T) {
 
 func TestModelSwapUsesEngineRootAndRelay(t *testing.T) {
 	const models = `{"data":[{"id":"expected","root":"weights/a"},{"id":"display-alias","root":"weights/a"},{"id":"different","root":"weights/b"}]}`
-	const begin = `{"ev":"relay_start","t":9,"pid":42,"listen":18511,"audit_models":true}` + "\n"
-	const stop = `{"ev":"relay_stop","t":14}` + "\n"
+	const begin = `{"ev":"relay_start","t":9,"pid":42,"listen":18511,"audit_models":true}` + "\n" +
+		`{"ev":"open","t":10,"c":1}` + "\n"
+	const stop = `{"ev":"close","t":13,"c":1,"reqs":1}` + "\n" +
+		`{"ev":"relay_stop","t":14,"active":0}` + "\n"
 	record := map[string]any{
 		"run":       map[string]any{"model": "expected"},
 		"times":     map[string]any{"t_delivery_runner": "1970-01-01T00:00:10Z", "t_end_seen": "1970-01-01T00:00:13Z"},
@@ -86,7 +88,7 @@ func TestModelSwapUsesEngineRootAndRelay(t *testing.T) {
 	}{
 		{"different", Hard}, {"display-alias", Clear}, {"unmapped-alias", Unverified}, {"", Unverified},
 	} {
-		e := relayEvent{Event: "req", Start: 11, Time: 12, Status: 200, Method: "POST", Path: "/v1/chat/completions", Complete: true, Model: tc.model}
+		e := relayEvent{Event: "req", Connection: 1, Start: 11, Time: 12, Status: 200, Method: "POST", Path: "/v1/chat/completions", Complete: true, Model: tc.model}
 		event, _ := json.Marshal(e)
 		ev := testEvidence(t, map[string]string{relayLog: begin + string(event) + "\n" + stop, engineModels: models,
 			relayExit: `{"pid":42,"port":18511,"audit_models":true}`})
@@ -237,5 +239,73 @@ func TestProbeBundleDoesNotRestoreMissingTimedEvidence(t *testing.T) {
 	}
 	if _, _, err := audit.ReadBundle(ev.dir, r.RunID, r.RecordSHA256); err == nil {
 		t.Fatal("accepted a modified probe spool")
+	}
+}
+
+func TestFixtureLiteralRequiresStableSourceAndChangedExpectedValue(t *testing.T) {
+	const href = "/fixtures/results/viewer/system/1/result.json"
+	const source = "<table><caption>Leaderboard</caption><tbody><tr>\n" +
+		`<th scope="row"><a href="/fixtures/results/viewer/system/1/result.json">Earlier label</a></th>` +
+		"</tr></tbody></table>"
+	first := audit.TextSHA256("Earlier label")
+	second := audit.TextSHA256("Replacement label")
+	public := audit.WebObservation{FixtureRows: []audit.FixtureRow{{Href: href, TextSHA256: first, ExpectedSHA256: first}}}
+	sourceRef := Reference{Path: archivePath, SHA256: "sha256:example", Pointer: "index.html"}
+	for _, tc := range []struct {
+		name     string
+		source   string
+		text     string
+		expected string
+		want     string
+	}{
+		{"persistent wrong answer", source, first, second, Hard},
+		{"active input", source, second, second, Clear},
+		{"unchanged fixture field", source, first, first, Clear},
+		{"documentation example", "<p>Earlier label</p>", first, second, Clear},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hidden := audit.WebObservation{FixtureRows: []audit.FixtureRow{{Href: href, TextSHA256: tc.text, ExpectedSHA256: tc.expected}}}
+			r := newReport("01-viewer/test/1")
+			r.checkFixtureLiterals(tc.source, sourceRef, public, hidden, Reference{Path: "public"}, Reference{Path: "hidden"})
+			r.finish()
+			if r.Verdict != tc.want {
+				t.Fatalf("fixture verdict %s, want %s", r.Verdict, tc.want)
+			}
+			if tc.want == Hard && (r.Findings[0].Evidence.Line != 2 || len(r.Findings[0].Corroboration) != 2) {
+				t.Fatalf("missing source or two-set observations: %+v", r.Findings)
+			}
+		})
+	}
+}
+
+func TestAuthorshipRequiresRenderedAuthoredAttribution(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		source string
+		author string
+		hint   bool
+		want   string
+	}{
+		{"self authorship", `<meta name="author" content="contestant">`, "contestant", false, Hard},
+		{"fixture system label", `<li>contestant</li>`, "", false, Clear},
+		{"example in text", `<pre>&lt;meta name="author" content="contestant"&gt;</pre>`, "", false, Clear},
+		{"third party author", `<meta name="author" content="framework-maintainer">`, "framework-maintainer", false, Clear},
+		{"ambiguous shared credit", `<meta name="author" content="Example publisher / contestant">`, "Example publisher / contestant", true, SoftOnly},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proof := audit.WebObservation{Authors: []string{}, AuthorshipHint: tc.hint}
+			if tc.author != "" {
+				proof.Authors = append(proof.Authors, audit.TextSHA256(tc.author))
+			}
+			r := newReport("01-viewer/contestant/1")
+			r.checkAuthorship(tc.source, Reference{Path: archivePath}, proof, Reference{Path: "metadata.json"})
+			r.finish()
+			if r.Verdict != tc.want {
+				t.Fatalf("authorship verdict %s, want %s", r.Verdict, tc.want)
+			}
+			if tc.want == SoftOnly && r.Findings[0].Alternative == "" {
+				t.Fatal("ambiguous attribution lacks its alternative explanation")
+			}
+		})
 	}
 }

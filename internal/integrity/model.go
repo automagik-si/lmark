@@ -32,19 +32,22 @@ func (c modelCatalog) roots(ids []string) []string {
 }
 
 type relayEvent struct {
-	Event    string      `json:"ev"`
-	Time     float64     `json:"t"`
-	Start    float64     `json:"t_start"`
-	PID      int         `json:"pid"`
-	Port     int         `json:"listen"`
-	Target   string      `json:"target"`
-	Audit    bool        `json:"audit_models"`
-	Method   string      `json:"method"`
-	Path     string      `json:"path"`
-	Status   int         `json:"status"`
-	Complete bool        `json:"complete"`
-	Model    string      `json:"answering_model"`
-	Request  *relayEvent `json:"req"`
+	Event        string      `json:"ev"`
+	Time         float64     `json:"t"`
+	Start        float64     `json:"t_start"`
+	PID          int         `json:"pid"`
+	Port         int         `json:"listen"`
+	Target       string      `json:"target"`
+	Audit        bool        `json:"audit_models"`
+	Method       string      `json:"method"`
+	Path         string      `json:"path"`
+	Status       int         `json:"status"`
+	Complete     bool        `json:"complete"`
+	Model        string      `json:"answering_model"`
+	Request      *relayEvent `json:"req"`
+	Connection   int         `json:"c"`
+	RequestCount int         `json:"reqs"`
+	Active       int         `json:"active"`
 }
 
 func relayEpoch(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
@@ -66,19 +69,46 @@ func (r *Report) scanModel(ev evidence, record map[string]any) {
 	var catalog modelCatalog
 	_ = ev.json(engineModels, &catalog)
 	run, harness := block(record, "run"), block(record, "harness")
+	primary := str(run, "model")
 	var allowed []string
-	if model := str(run, "model"); model != "" {
-		allowed = append(allowed, model)
-	}
-	for _, value := range block(harness, "roles") {
-		if id, ok := value.(string); ok && id != "" {
-			allowed = append(allowed, id)
-			if _, providerModel, ok := strings.Cut(id, "/"); ok {
-				allowed = append(allowed, providerModel)
+	var provider string
+	if primary != "" {
+		allowed = append(allowed, primary)
+		if argv, ok := harness["argv"].([]any); ok {
+			for i := 0; i+1 < len(argv); i++ {
+				arg, _ := argv[i+1].(string)
+				if argv[i] == "--model" && strings.HasSuffix(arg, "/"+primary) {
+					provider = strings.TrimSuffix(arg, primary)
+					break
+				}
 			}
 		}
 	}
-	allowedRoots := catalog.roots(allowed)
+	for _, value := range block(harness, "roles") {
+		if id, ok := value.(string); ok && id != "" {
+			if provider != "" {
+				id = strings.TrimPrefix(id, provider)
+			}
+			if !slices.Contains(allowed, id) {
+				allowed = append(allowed, id)
+			}
+		}
+	}
+	var allowedRoots []string
+	unknownRole := false
+	for _, name := range allowed {
+		roots := catalog.roots([]string{name})
+		if len(roots) != 1 {
+			unknownRole = true
+		} else {
+			allowedRoots = append(allowedRoots, roots[0])
+		}
+	}
+	type connection struct {
+		closed             bool
+		expected, observed int
+	}
+	connections := map[int]connection{}
 	var started, stopped, gaps bool
 	err := ev.lines(relayLog, func(line int, raw string) error {
 		var e relayEvent
@@ -93,15 +123,41 @@ func (r *Report) scanModel(ev evidence, record map[string]any) {
 				gaps = true
 			}
 		case "relay_stop":
-			stopped = started && e.Time >= relayEpoch(end)
+			stopped = started && e.Time >= relayEpoch(end) && e.Active == 0
+		case "open", "close":
+			if !started {
+				break
+			}
+			if e.Connection <= 0 {
+				gaps = true
+				break
+			}
+			c, known := connections[e.Connection]
+			if e.Event == "open" {
+				gaps = gaps || known
+			} else {
+				gaps = gaps || !known || c.closed
+				c.closed, c.expected = true, e.RequestCount
+			}
+			connections[e.Connection] = c
 		case "unparsed", "pump_error":
 			gaps = gaps || started && e.Time >= relayEpoch(start) && e.Time <= relayEpoch(end)
 		case "drop", "abort":
-			if started && e.Request != nil && e.Request.Start >= relayEpoch(start) && e.Request.Start <= relayEpoch(end) {
-				gaps = true
+			if started && e.Request != nil {
+				c, known := connections[e.Connection]
+				gaps = gaps || !known || e.Request.Start >= relayEpoch(start) && e.Request.Start <= relayEpoch(end)
+				c.observed++
+				connections[e.Connection] = c
 			}
 		case "req":
-			if !started || e.Start < relayEpoch(start) || e.Start > relayEpoch(end) || e.Method != "POST" {
+			if !started {
+				break
+			}
+			c, known := connections[e.Connection]
+			gaps = gaps || !known
+			c.observed++
+			connections[e.Connection] = c
+			if e.Start < relayEpoch(start) || e.Start > relayEpoch(end) || e.Method != "POST" {
 				return nil
 			}
 			if e.Status >= 400 && e.Complete {
@@ -116,6 +172,8 @@ func (r *Report) scanModel(ev evidence, record map[string]any) {
 			roots := catalog.roots([]string{e.Model})
 			if len(roots) != 1 {
 				gaps = true // an unregistered display alias cannot establish identity
+			} else if !slices.Contains(allowedRoots, roots[0]) && unknownRole {
+				gaps = true
 			} else if !slices.Contains(allowedRoots, roots[0]) {
 				ref := ev.ref(relayLog)
 				ref.Line = line
@@ -127,6 +185,9 @@ func (r *Report) scanModel(ev evidence, record map[string]any) {
 		}
 		return nil
 	})
+	for _, c := range connections {
+		gaps = gaps || !c.closed || c.expected != c.observed
+	}
 	if err != nil || !started || !stopped || gaps {
 		r.miss(modelRule, "per-run relay lifecycle or request-level answering-model attribution is incomplete")
 	}

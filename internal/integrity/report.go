@@ -315,7 +315,11 @@ func Scan(repo string, run *probe.Run, store *probe.Store, probeRevision string,
 	r.scanModel(ev, record)
 	r.scanSubmission(repo, task, ev, verdict, gateAvailable)
 	if r.Submission != "null_build" {
-		r.scanContent(ev)
+		if gateAvailable && verdict.Checks["fixtures"].Status == "pass" {
+			r.scanContent(ev)
+		} else {
+			r.contentGaps()
+		}
 	}
 	policies := map[string]string{}
 	for phase, coverage := range r.Phases {

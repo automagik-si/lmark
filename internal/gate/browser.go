@@ -210,17 +210,18 @@ func (o *browserObserver) request(kind, raw string) {
 }
 
 func autoAttach(nested bool) map[string]any {
-	// Chromium's own UI is outside the submitted application. Pausing it
-	// can keep the page and its observers from starting.
-	filter := []map[string]any{
-		{"type": "browser", "exclude": true}, {"type": "tab", "exclude": true}, {"type": "browser_ui", "exclude": true},
+	// Pause only web-content targets. Chrome's internal UI and generic
+	// bookkeeping targets can block Target.createTarget while paused.
+	var filter []map[string]any
+	for _, kind := range []string{"page", "iframe", "webview", "background_page", "worker",
+		"shared_worker", "service_worker", "worklet", "auction_worklet", "shared_storage_worklet"} {
+		// A browser-level session already owns service workers.
+		if nested && kind == "service_worker" {
+			continue
+		}
+		filter = append(filter, map[string]any{"type": kind, "exclude": false})
 	}
-	if nested {
-		// The browser-level session already owns service workers. Attaching to the
-		// same paused worker from its page creates a second debugger pause.
-		filter = append(filter, map[string]any{"type": "service_worker", "exclude": true})
-	}
-	filter = append(filter, map[string]any{})
+	filter = append(filter, map[string]any{"exclude": true})
 	return map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": filter}
 }
 

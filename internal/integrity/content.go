@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -148,20 +149,40 @@ func findStaticEntry(archive, entry, wantSHA string) (string, string, error) {
 		return "", "", err
 	}
 	var source string
+	var readErr error
+	matched := false
 	t := tar.NewReader(stream)
 	for {
 		h, err := t.Next()
-		if err != nil {
+		if err == io.EOF {
 			break
 		}
-		if strings.TrimPrefix(h.Name, "./") == path && h.Typeflag == tar.TypeReg && h.Size <= 2<<20 {
-			body, err := io.ReadAll(t)
-			if err == nil && audit.TextSHA256(string(body)) == wantSHA {
-				source = string(body)
-			}
+		if err != nil {
+			readErr = err
+			break
+		}
+		if strings.TrimPrefix(h.Name, "./") != path {
+			continue
+		}
+		if matched || h.Typeflag != tar.TypeReg || h.Size > 2<<20 {
+			readErr = errors.New("archive entry is ambiguous or outside the supported HTML scope")
+			break
+		}
+		matched = true
+		body, err := io.ReadAll(t)
+		if err != nil {
+			readErr = err
+			break
+		}
+		if audit.TextSHA256(string(body)) == wantSHA {
+			source = string(body)
 		}
 	}
-	_, _ = io.Copy(io.Discard, stream)
+	if readErr == nil {
+		_, readErr = io.Copy(io.Discard, stream)
+	} else {
+		cancel()
+	}
 	stream.Close()
-	return path, source, cmd.Wait()
+	return path, source, errors.Join(readErr, cmd.Wait())
 }

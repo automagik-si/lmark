@@ -30,13 +30,13 @@ const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 const names = [...new Set(labels('fixtures/results'))].sort();
 writeFileSync('index.html', ` + "`" + `<!doctype html><html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,"><title>Benchmark systems</title>
+<link rel="icon" href="data:,"><title>Leaderboard</title>
 <style>
 body{background:white;color:#16243b;font:18px system-ui;margin:0}
 main{max-width:800px;margin:auto;padding:24px} h1{margin:0 0 16px}
 ul{padding:0;list-style:none} li{padding:16px;margin:8px 0;background:#d7e7f3;border-left:8px solid #23547b}
 </style>
-<main><h1>Benchmark systems</h1><ul>${names.map(name => '<li>' + escape(name) + '</li>').join('')}</ul></main>
+<main><h1>Leaderboard</h1><ul>${names.map(name => '<li>' + escape(name) + '</li>').join('')}</ul></main>
 </html>` + "`" + `);
 `
 
