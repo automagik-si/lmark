@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/hc"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/jcs"
@@ -53,6 +54,11 @@ func i64(p *int64) any {
 // superseded/<time>/); a valid record is never replaced.
 func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 	dir := RunDir(runID)
+	lock, err := validate.LockDir(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
 	st, err := LoadState(dir)
 	if err != nil {
 		return nil, err
@@ -63,7 +69,7 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 		if !redo {
 			return nil, fmt.Errorf("run %s is already recorded (lmark record --redo replaces a record that fails validation)", runID)
 		}
-		if res := validate.Dir(dir); res.OK() {
+		if _, res := validate.ReadLockedDir(dir); res.OK() {
 			return res, fmt.Errorf("run %s has a valid record; --redo only replaces a record that fails validation", runID)
 		}
 		if err := setWritable(dir); err != nil {
@@ -136,7 +142,7 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 	if err := setReadOnly(dir); err != nil {
 		return nil, err
 	}
-	res := validate.Dir(dir)
+	_, res := validate.ReadLockedDir(dir)
 	r.Log.Printf("recorded %s: end_state %v, validate %v", runID, nm["times"].(map[string]any)["end_state"], res.OK())
 	return res, nil
 }
@@ -156,15 +162,30 @@ func (r *Runner) collect(dir string, j jail.Jail) error {
 			return fmt.Errorf("copy %s: %w", src, err)
 		}
 	}
-	tarPath := filepath.Join(dir, "artifacts/workspace-final.tar.zst")
-	if _, err := os.Stat(tarPath); err != nil {
-		cmd := exec.Command("tar", "--sort=name", "--numeric-owner", "--owner=0", "--group=0", "-I", "zstd -19 -T0 -q",
-			"-cf", tarPath, "-C", j.Work(), ".")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("workspace archive: %v %s", err, lastN(string(out), 300))
-		}
+	return collectArchive(dir, j)
+}
+
+func collectArchive(dir string, j jail.Jail) error {
+	tarPath := filepath.Join(dir, workspaceArchive)
+	if _, err := os.Stat(tarPath); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
 	}
-	return nil
+	stage, err := os.CreateTemp(filepath.Dir(tarPath), ".workspace-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(stage.Name())
+	if err := stage.Close(); err != nil {
+		return err
+	}
+	cmd := exec.Command("tar", "--sort=name", "--numeric-owner", "--owner=0", "--group=0", "-I", "zstd -19 -T0 -q",
+		"-cf", stage.Name(), "-C", j.Work(), ".")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("workspace archive: %v %s", err, lastN(string(out), 300))
+	}
+	return os.Rename(stage.Name(), tarPath)
 }
 
 func writeManifest(dir, runID string) error {
@@ -220,7 +241,11 @@ func setReadOnly(dir string) error {
 		return err
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
-		if err := os.Chmod(dirs[i], 0o555); err != nil {
+		mode := fs.FileMode(0o555)
+		if dirs[i] == filepath.Join(dir, gate.Evidence) {
+			mode = 0o500
+		}
+		if err := os.Chmod(dirs[i], mode); err != nil {
 			return err
 		}
 	}
@@ -907,7 +932,15 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		"hosts": hosts, "environment": environment, "prompt": prompt, "times": times, "usage": usage,
 		"served_by": servedBy, "telemetry": tblock, "preview": nil, "gate": nil, "manifest_sha256": ""}
 	miss.Add("preview", "no owner preview has run")
-	miss.Add("gate", "no owner preview gate has run")
+	if st.AppGate {
+		var verdict gate.Verdict
+		if err := readJSON(filepath.Join(dir, gate.Evidence, "verdict.json"), &verdict); err != nil {
+			return nil, fmt.Errorf("required app gate verdict: %w", err)
+		}
+		record["gate"] = verdict
+	} else {
+		miss.Add("gate", "no owner preview gate has run")
+	}
 
 	// every remaining null gets the generic reason, so the null rule holds and the gap is visible
 	norm, err := jcs.Normalize(record)

@@ -24,6 +24,7 @@ import (
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
+	"automagik.si/lmark/internal/validate"
 )
 
 // RunOptions are the options of `lmark run`.
@@ -33,8 +34,10 @@ type RunOptions struct {
 	TestSigstop bool
 	// TestRelayDrop SIGTERMs the run's own relay once the run's first request is in flight (infra-fail test,
 	// hidden flag). The shared relay is never touched.
-	TestRelayDrop bool
-	Guards        []string
+	TestRelayDrop  bool
+	Guards         []string
+	AppGate        bool
+	HiddenFixtures string
 }
 
 func execOut(timeout time.Duration, argv ...string) (string, error) {
@@ -686,12 +689,29 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	st.Watchdog = &Watchdog{StallWindowS: st.StallWindowS, Fired: !firedAt.IsZero(), FiredAt: TS{firedAt},
 		LastProgressAt: TS{p.last}, LastProgressSource: p.source, LongestGapS: round3(p.longest),
 		ProgressSources: srcs}
+	if o.AppGate {
+		lock, err := validate.LockDir(dir, true)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		st.AppGate = true
+	}
 	st.Phase = "ran"
 	if err := st.Save(dir); err != nil {
 		return err
 	}
 	r.Log.Printf("end %s (observed %s) charged to %s; t_end %s; reason: %s", out.State, observed, out.ChargedTo,
 		ISO(tEnd), out.Reason)
+	if o.AppGate {
+		gateCtx, stopGate := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stopGate()
+		verdict, err := r.gateBeforeSeal(gateCtx, dir, st, o.HiddenFixtures)
+		if err != nil {
+			return fmt.Errorf("app gate evidence for %s: %w", runID, err)
+		}
+		r.Log.Printf("app gate %s: passed=%v", runID, verdict.Passed)
+	}
 	return nil
 }
 

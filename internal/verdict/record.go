@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/keys"
 	"automagik.si/lmark/internal/validate"
 )
@@ -79,7 +80,7 @@ type GateResult struct {
 
 func (g Gate) Result() GateResult {
 	result := GateResult{Version: g.Version, Status: Unverified, Passed: g.Passed, Checks: g.Checks}
-	if g.Version != "app-gate/1" {
+	if g.Version != gate.Version {
 		result.Reason = "no sealed app-gate/1 verdict"
 		return result
 	}

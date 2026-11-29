@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/nullagent"
 	"automagik.si/lmark/internal/preview"
@@ -42,6 +43,7 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark record <run-id> [--redo]
   lmark preview [--addr IP] <run-id>                    start a private owner preview
   lmark preview --stop <run-id>                         stop its preview
+  lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
   lmark validate <run-id|run-dir>
   lmark experiment verdict <plan.json>                  evaluate a tuning experiment
   lmark series verdict <series.json>                    evaluate a stability series
@@ -78,7 +80,19 @@ func die(err error) {
 	os.Exit(1)
 }
 
+type gateFlags struct {
+	enable, skip bool
+	hidden       string
+}
+
+func (g *gateFlags) bind(fs *flag.FlagSet) {
+	fs.BoolVar(&g.enable, "app-gate", os.Getenv("LMARK_APP_GATE") == "1", "run the 0.2 app gate after t_end")
+	fs.BoolVar(&g.skip, "skip-app-gate", false, "skip the 0.2 app gate for first light")
+	fs.StringVar(&g.hidden, "hidden-fixtures", gate.HiddenPath(), "private fixture directory")
+}
+
 type prepFlags struct {
+	gate                                       gateFlags
 	task, system, rerunOf, delivery, guard     string
 	stall                                      float64
 	newSession, allowDrift, sigstop, relayDrop bool
@@ -95,6 +109,7 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
 	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")
 	if withRun {
+		p.gate.bind(fs)
 		fs.StringVar(&p.delivery, "delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		fs.BoolVar(&p.sigstop, "test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
 		fs.BoolVar(&p.relayDrop, "test-relay-drop", false, "infra test: SIGTERM the run's own relay once a request is in flight")
@@ -254,6 +269,35 @@ func main() {
 			os.Exit(1)
 		}
 
+	case "gate":
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		hidden := fs.String("hidden-fixtures", gate.HiddenPath(), "private fixture directory")
+		output := fs.String("output", "", "private evidence directory for a derived verdict")
+		pos := parse(fs, args)
+		if len(pos) != 1 {
+			die(fmt.Errorf("usage: lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>"))
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		verdict, evidence, err := newRunner().Gate(ctx, pos[0], *hidden, *output)
+		if err != nil {
+			die(err)
+		}
+		fmt.Fprintln(os.Stderr, "Gate evidence:", evidence)
+		encoder := json.NewEncoder(os.Stdout)
+		encoder.SetIndent("", "  ")
+		if err := encoder.Encode(verdict); err != nil {
+			die(err)
+		}
+		if !verdict.Passed {
+			os.Exit(1)
+		}
+
+	case "gate-worker":
+		if err := gate.Worker(args); err != nil {
+			die(err)
+		}
+
 	case "preview":
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 		addr := fs.String("addr", "", "private IP (default: Tailscale IPv4 or 127.0.0.1)")
@@ -306,6 +350,8 @@ func main() {
 
 	case "run":
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		var g gateFlags
+		g.bind(fs)
 		delivery := fs.String("delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		sigstop := fs.Bool("test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
 		relayDrop := fs.Bool("test-relay-drop", false, "infra test: SIGTERM the run's own relay once a request is in flight")
@@ -319,7 +365,7 @@ func main() {
 			guards = runner.Guards(*guard)
 		}
 		if err := newRunner().Run(pos[0], runner.RunOptions{Delivery: *delivery, TestSigstop: *sigstop,
-			TestRelayDrop: *relayDrop, Guards: guards}); err != nil {
+			TestRelayDrop: *relayDrop, Guards: guards, AppGate: g.enable && !g.skip, HiddenFixtures: g.hidden}); err != nil {
 			die(err)
 		}
 
@@ -353,7 +399,7 @@ func main() {
 			die(err)
 		}
 		if err := r.Run(id, runner.RunOptions{Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDrop: p.relayDrop,
-			Guards: runner.Guards(p.guard)}); err != nil {
+			Guards: runner.Guards(p.guard), AppGate: p.gate.enable && !p.gate.skip, HiddenFixtures: p.gate.hidden}); err != nil {
 			die(fmt.Errorf("run %s: %w", id, err))
 		}
 		res, err := r.Record(id, false)

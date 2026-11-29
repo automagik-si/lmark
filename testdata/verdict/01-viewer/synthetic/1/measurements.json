@@ -15,82 +15,128 @@
   },
   "gate": {
     "checks": {
+      "archive": {
+        "reason": "synthetic verifier fixture",
+        "status": "pass"
+      },
       "dependency_policy": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "egress": {
+        "reason": "synthetic verifier fixture",
+        "status": "pass"
+      },
+      "fixtures": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.1440.console": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.1440.data": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.1440.http": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.1440.pixels": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.390.console": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.390.data": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.390.http": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.390.pixels": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.build": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "hidden.start": {
+        "reason": "synthetic verifier fixture",
+        "status": "pass"
+      },
+      "hidden.startup_http": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "install": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "lock": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "manifest": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.1440.console": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.1440.data": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.1440.http": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.1440.pixels": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.390.console": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.390.data": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.390.http": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.390.pixels": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.build": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "public.start": {
+        "reason": "synthetic verifier fixture",
+        "status": "pass"
+      },
+      "public.startup_http": {
+        "reason": "synthetic verifier fixture",
+        "status": "pass"
+      },
+      "runtime": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       },
       "sandbox": {
+        "reason": "synthetic verifier fixture",
         "status": "pass"
       }
     },

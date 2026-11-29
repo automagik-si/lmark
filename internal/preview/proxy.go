@@ -2,25 +2,21 @@ package preview
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
-	"automagik.si/lmark/internal/jail"
+	"automagik.si/lmark/internal/app"
 	"automagik.si/lmark/internal/runner"
 )
 
@@ -38,110 +34,6 @@ func listen(addr netip.Addr, first, last int) (net.Listener, error) {
 		}
 	}
 	return nil, fmt.Errorf("no free ports in %d–%d on %s", first, last, addr)
-}
-
-func transport(socket string) *http.Transport {
-	dialer := net.Dialer{Timeout: time.Second}
-	return &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "unix", socket)
-		},
-	}
-}
-
-func waitEntry(ctx context.Context, entry string, tr *http.Transport, done <-chan struct{}) (int, error) {
-	client := http.Client{
-		Transport: tr,
-		Timeout:   time.Second,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	timer := time.NewTimer(0)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return 0, fmt.Errorf("entry readiness: %w", ctx.Err())
-		case <-done:
-			return 0, errors.New("serve exited before entry answered")
-		case <-timer.C:
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, entry, nil)
-			if err != nil {
-				return 0, err
-			}
-			resp, err := client.Do(req)
-			if err == nil {
-				resp.Body.Close()
-				return resp.StatusCode, nil
-			}
-			timer.Reset(150 * time.Millisecond)
-		}
-	}
-}
-
-const bridgeName = "preview.sock"
-const startedName = ".preview-serve-started"
-
-func loopbackURL(port int) string { return "http://" + loopbackAddr(port) }
-
-func loopbackAddr(port int) string {
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-}
-
-// ServeJailed runs inside the preview network namespace. The Unix listener forwards bytes
-// to its loopback. The host HTTP proxy and its readiness client both use this connection.
-func ServeJailed(port int, setPort bool, script string) error {
-	l, err := net.Listen("unix", filepath.Join(jail.HomeIn, bridgeName))
-	if err != nil {
-		return err
-	}
-	defer l.Close()
-
-	cmd := exec.Command("/bin/bash", "-c", script)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if setPort {
-		cmd.Env = append(os.Environ(), "PORT="+strconv.Itoa(port))
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(jail.HomeIn, startedName), nil, 0o600); err != nil {
-		cmd.Process.Kill()
-		cmd.Wait()
-		return err
-	}
-
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			go forward(c.(*net.UnixConn), loopbackAddr(port))
-		}
-	}()
-	return cmd.Wait()
-}
-
-func forward(client *net.UnixConn, addr string) {
-	defer client.Close()
-	upstream, err := net.DialTimeout("tcp4", addr, time.Second)
-	if err != nil {
-		return
-	}
-	defer upstream.Close()
-	tcp := upstream.(*net.TCPConn)
-	sent := make(chan struct{})
-	go func() {
-		defer close(sent)
-		io.Copy(tcp, client)
-		tcp.CloseWrite()
-	}()
-	io.Copy(client, tcp)
-	client.CloseWrite()
-	client.CloseRead()
-	<-sent
 }
 
 type accessEvent struct {
@@ -253,4 +145,9 @@ func sessionHandler(page []byte) http.Handler {
 		w.Write(page)
 	})
 	return mux
+}
+
+// ServeJailed runs the shared loopback bridge inside the preview jail.
+func ServeJailed(port int, setPort bool, script string) error {
+	return app.ServeJailed(port, setPort, script)
 }

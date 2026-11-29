@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/jcs"
 	"automagik.si/lmark/internal/keys"
 	"automagik.si/lmark/internal/stability"
@@ -99,8 +100,15 @@ func sealRun(t *testing.T, store string, n int, start, end time.Time, wall float
 }
 
 func appGate(status string) map[string]any {
-	check := map[string]any{"status": status}
-	return map[string]any{"version": "app-gate/1", "passed": status == "pass", "checks": map[string]any{"manifest": check}}
+	checks := map[string]any{}
+	for _, name := range gate.RequiredChecks() {
+		checkStatus := status
+		if status != "pass" && name != "manifest" {
+			checkStatus = "skipped"
+		}
+		checks[name] = map[string]any{"status": checkStatus, "reason": "synthetic verifier fixture"}
+	}
+	return map[string]any{"version": gate.Version, "passed": status == "pass", "checks": checks}
 }
 
 func previewGate() map[string]any {

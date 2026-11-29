@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"time"
 
+	"automagik.si/lmark/internal/app"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/runner"
 )
@@ -34,22 +34,13 @@ func (a *attempt) log(name string) (*os.File, error) {
 	return f, err
 }
 
-func jailedCmd(ctx context.Context, j jail.Jail, argv ...string) *exec.Cmd {
-	a := j.Argv(argv)
-	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
-	cmd.WaitDelay = time.Second
-	return cmd
-}
-
 func (a *attempt) unpack(ctx context.Context) error {
 	archive, err := os.Open(filepath.Join(a.dir, "artifacts/workspace-final.tar.zst"))
 	if err != nil {
 		return err
 	}
 	defer archive.Close()
-	cmd := jailedCmd(ctx, a.jail, "tar", "--zstd", "-xf", "-", "--no-same-owner", "--no-same-permissions", "--no-overwrite-dir")
-	cmd.Stdin = archive
-	if err := cmd.Run(); err != nil {
+	if err := app.Unpack(ctx, a.jail, archive); err != nil {
 		return fmt.Errorf("unpack workspace in preview jail: %w", err)
 	}
 	return nil
@@ -62,7 +53,7 @@ func (a *attempt) command(ctx context.Context, name, script string, outcome *com
 	}
 	j := a.jail
 	j.PrivateNetwork = privateNet
-	cmd := jailedCmd(ctx, j, "/bin/bash", "-c", script)
+	cmd := app.Command(ctx, j, "/bin/bash", "-c", script)
 	cmd.Stdout, cmd.Stderr = log, log
 	start := time.Now()
 	err = cmd.Run()
@@ -97,13 +88,13 @@ func (a *attempt) startSite(ctx, lifetime context.Context, cfg config) (*running
 		port = firstPort
 	}
 	serveCtx, cancel := context.WithCancel(lifetime)
-	cmd := jailedCmd(serveCtx, j, jail.LmarkIn, "preview-serve", strconv.Itoa(port), strconv.FormatBool(cfg.Port == 0), cfg.Serve)
+	cmd := app.Command(serveCtx, j, jail.LmarkIn, "preview-serve", strconv.Itoa(port), strconv.FormatBool(cfg.Port == 0), cfg.Serve)
 	cmd.Stdout, cmd.Stderr = log, log
 	start := time.Now()
 	defer func() {
 		secs := time.Since(start).Seconds()
 		a.state.Serve.Seconds = &secs
-		_, err := os.Stat(filepath.Join(j.Home(), startedName))
+		_, err := os.Stat(filepath.Join(j.Home(), app.StartedName))
 		a.state.Serve.Started = err == nil
 	}()
 	if err := cmd.Start(); err != nil {
@@ -117,10 +108,10 @@ func (a *attempt) startSite(ctx, lifetime context.Context, cfg config) (*running
 		cmd.Wait()
 		close(done)
 	}()
-	tr := transport(filepath.Join(j.Home(), bridgeName))
-	target, _ := url.Parse(loopbackURL(port))
+	tr := app.SocketTransport(filepath.Join(j.Home(), app.BridgeName))
+	target, _ := url.Parse(app.LoopbackURL(port))
 	s := &runningSite{cancel: cancel, done: done, tr: tr, target: target}
-	status, err := waitEntry(ctx, loopbackURL(port)+cfg.Entry, tr, done)
+	status, err := app.WaitEntry(ctx, app.LoopbackURL(port)+cfg.Entry, tr, done)
 	if err != nil {
 		return s, err
 	}

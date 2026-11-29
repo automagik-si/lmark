@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/taskmanifest"
 	"automagik.si/lmark/internal/validate"
 )
@@ -183,7 +184,12 @@ func newRecord(dir, logs string, r result, live bool) (measurements, manifest []
 	if err := json.Unmarshal(snapshot, &preview); err != nil {
 		return nil, nil, err
 	}
-	record["preview"], record["gate"] = preview, r.gate()
+	record["preview"] = preview
+	existingGate, _ := record["gate"].(map[string]any)
+	appGate := existingGate["version"] == gate.Version
+	if !appGate {
+		record["gate"] = r.gate()
+	}
 	sum := sha256.Sum256(manifest)
 	record["manifest_sha256"] = hex.EncodeToString(sum[:])
 
@@ -191,7 +197,7 @@ func newRecord(dir, logs string, r result, live bool) (measurements, manifest []
 	missing = slices.DeleteFunc(missing, func(item any) bool {
 		m, _ := item.(map[string]any)
 		f, _ := m["field"].(string)
-		return f == "preview" || f == "gate" || strings.HasPrefix(f, "preview.") || strings.HasPrefix(f, "gate.")
+		return f == "preview" || strings.HasPrefix(f, "preview.") || !appGate && (f == "gate" || strings.HasPrefix(f, "gate."))
 	})
 	for _, field := range validate.NullPaths(preview) {
 		reason := "preview phase did not reach this measurement"

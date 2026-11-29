@@ -1,4 +1,99 @@
 {
+ "$defs": {
+  "appGateCheck": {
+   "additionalProperties": false,
+   "anyOf": [
+    {
+     "required": [
+      "reason"
+     ]
+    },
+    {
+     "required": [
+      "evidence"
+     ]
+    }
+   ],
+   "properties": {
+    "evidence": {
+     "type": "string"
+    },
+    "limit": {
+     "type": [
+      "string",
+      "number",
+      "boolean"
+     ]
+    },
+    "observed": {
+     "type": [
+      "string",
+      "number",
+      "boolean"
+     ]
+    },
+    "reason": {
+     "type": "string"
+    },
+    "status": {
+     "enum": [
+      "pass",
+      "fail",
+      "skipped",
+      "unverified"
+     ]
+    }
+   },
+   "required": [
+    "status"
+   ],
+   "type": "object"
+  },
+  "appGatePass": {
+   "additionalProperties": false,
+   "anyOf": [
+    {
+     "required": [
+      "reason"
+     ]
+    },
+    {
+     "required": [
+      "evidence"
+     ]
+    }
+   ],
+   "properties": {
+    "evidence": {
+     "type": "string"
+    },
+    "limit": {
+     "type": [
+      "string",
+      "number",
+      "boolean"
+     ]
+    },
+    "observed": {
+     "type": [
+      "string",
+      "number",
+      "boolean"
+     ]
+    },
+    "reason": {
+     "type": "string"
+    },
+    "status": {
+     "const": "pass"
+    }
+   },
+   "required": [
+    "status"
+   ],
+   "type": "object"
+  }
+ },
  "$id": "https://lmark.automagik.si/schemas/measurements-1.schema.json",
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "additionalProperties": false,
@@ -648,44 +743,292 @@
     },
     {
      "additionalProperties": false,
-     "description": "Application gate verdict (RFC-0008).",
+     "description": "App gate verdict (RFC-0008).",
      "properties": {
       "checks": {
        "additionalProperties": false,
-       "patternProperties": {
-        "^.+$": {
-         "additionalProperties": false,
-         "properties": {
-          "evidence": {
-           "type": "string"
-          },
-          "limit": {},
-          "observed": {},
-          "reason": {
-           "type": "string"
-          },
-          "status": {
-           "enum": [
-            "pass",
-            "fail",
-            "skipped",
-            "unverified"
-           ]
-          }
-         },
-         "required": [
-          "status"
-         ],
-         "type": "object"
+       "properties": {
+        "archive": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "dependency_policy": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "egress": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "fixtures": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.1440.console": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.1440.data": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.1440.http": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.1440.pixels": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.390.console": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.390.data": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.390.http": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.390.pixels": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.build": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.start": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "hidden.startup_http": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "install": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "lock": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "manifest": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.1440.console": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.1440.data": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.1440.http": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.1440.pixels": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.390.console": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.390.data": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.390.http": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.390.pixels": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.build": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.start": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "public.startup_http": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "runtime": {
+         "$ref": "#/$defs/appGateCheck"
+        },
+        "sandbox": {
+         "$ref": "#/$defs/appGateCheck"
         }
        },
+       "required": [
+        "archive",
+        "dependency_policy",
+        "egress",
+        "fixtures",
+        "hidden.1440.console",
+        "hidden.1440.data",
+        "hidden.1440.http",
+        "hidden.1440.pixels",
+        "hidden.390.console",
+        "hidden.390.data",
+        "hidden.390.http",
+        "hidden.390.pixels",
+        "hidden.build",
+        "hidden.start",
+        "hidden.startup_http",
+        "install",
+        "lock",
+        "manifest",
+        "public.1440.console",
+        "public.1440.data",
+        "public.1440.http",
+        "public.1440.pixels",
+        "public.390.console",
+        "public.390.data",
+        "public.390.http",
+        "public.390.pixels",
+        "public.build",
+        "public.start",
+        "public.startup_http",
+        "runtime",
+        "sandbox"
+       ],
        "type": "object"
       },
       "passed": {
-       "type": [
-        "boolean",
-        "null"
-       ]
+       "const": false
+      },
+      "version": {
+       "const": "app-gate/1"
+      }
+     },
+     "required": [
+      "checks",
+      "passed",
+      "version"
+     ],
+     "type": "object"
+    },
+    {
+     "additionalProperties": false,
+     "description": "App gate verdict (RFC-0008).",
+     "properties": {
+      "checks": {
+       "additionalProperties": false,
+       "properties": {
+        "archive": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "dependency_policy": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "egress": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "fixtures": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.1440.console": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.1440.data": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.1440.http": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.1440.pixels": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.390.console": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.390.data": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.390.http": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.390.pixels": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.build": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.start": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "hidden.startup_http": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "install": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "lock": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "manifest": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.1440.console": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.1440.data": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.1440.http": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.1440.pixels": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.390.console": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.390.data": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.390.http": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.390.pixels": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.build": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.start": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "public.startup_http": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "runtime": {
+         "$ref": "#/$defs/appGatePass"
+        },
+        "sandbox": {
+         "$ref": "#/$defs/appGatePass"
+        }
+       },
+       "required": [
+        "archive",
+        "dependency_policy",
+        "egress",
+        "fixtures",
+        "hidden.1440.console",
+        "hidden.1440.data",
+        "hidden.1440.http",
+        "hidden.1440.pixels",
+        "hidden.390.console",
+        "hidden.390.data",
+        "hidden.390.http",
+        "hidden.390.pixels",
+        "hidden.build",
+        "hidden.start",
+        "hidden.startup_http",
+        "install",
+        "lock",
+        "manifest",
+        "public.1440.console",
+        "public.1440.data",
+        "public.1440.http",
+        "public.1440.pixels",
+        "public.390.console",
+        "public.390.data",
+        "public.390.http",
+        "public.390.pixels",
+        "public.build",
+        "public.start",
+        "public.startup_http",
+        "runtime",
+        "sandbox"
+       ],
+       "type": "object"
+      },
+      "passed": {
+       "const": true
       },
       "version": {
        "const": "app-gate/1"
@@ -698,6 +1041,10 @@
      ],
      "type": "object"
     }
+   ],
+   "type": [
+    "object",
+    "null"
    ]
   },
   "harness": {
