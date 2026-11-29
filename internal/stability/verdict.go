@@ -18,6 +18,7 @@ type Result struct {
 	Block     []Observation          `json:"block"`
 	SoakRun   *Observation           `json:"soak_run"`
 	Events    map[string]*EventTotal `json:"events"`
+	Gaps      []GapObservation       `json:"gaps,omitempty"`
 	Spread    *Spread                `json:"spread"`
 	Soak      *Soak                  `json:"soak"`
 	StartedAt *time.Time             `json:"started_at"`
@@ -204,6 +205,9 @@ func (s *series) include(r verdict.Record, row *Observation, soak bool) error {
 	if err != nil {
 		return err
 	}
+	if r.Telemetry.Crashes == nil && r.ObservedCrashes > 0 {
+		s.out.Events["crashes"].Missing = append(s.out.Events["crashes"].Missing, r.ID+" has incomplete crash coverage")
+	}
 	guardName := "consecutive_block"
 	if soak {
 		guardName = "soak_run"
@@ -270,36 +274,47 @@ func (s *series) interval(next verdict.Record, previousEnd, start *time.Time) er
 		if declared {
 			return fmt.Errorf("gap before %s has no interval to cover", next.ID)
 		}
-	case !declared:
-		s.continuity = append(s.continuity, "gap before "+next.ID+" lacks continuous observation")
-		s.markMissing("gap before " + next.ID)
 	default:
-		if !gap.Start.Equal(*previousEnd) || !gap.End.Equal(*start) {
-			return fmt.Errorf("gap before %s must span %s to %s", next.ID, previousEnd.Format(time.RFC3339Nano), start.Format(time.RFC3339Nano))
+		var row GapObservation
+		if declared {
+			if !gap.Start.Equal(*previousEnd) || !gap.End.Equal(*start) {
+				return fmt.Errorf("gap before %s must span %s to %s", next.ID, previousEnd.Format(time.RFC3339Nano), start.Format(time.RFC3339Nano))
+			}
+			row = GapObservation{Gap: gap, Source: "manual_override"}
+		} else {
+			row = deriveGap(s.previous, next, *previousEnd, *start)
 		}
-		where := "gap before " + next.ID
-		e := gap.Events
-		instance := verdict.EnginePoint{Instance: gap.Engine}
-		if instance.Differs(s.engine) && (e.Restarts == nil || *e.Restarts == 0) {
-			one := int64(1)
-			e.Restarts = &one
-		}
-		observed, err := s.addEvents(where, e)
-		if err != nil {
-			return err
-		}
-		if observed != "" {
-			s.close(next, start, "observed "+observed+" in "+where)
-			return nil
-		}
-		if gap.Exclusive == nil || !*gap.Exclusive {
-			s.continuity = append(s.continuity, where+" lacks exclusive observation")
-		}
-		if gap.Exclusive != nil && !*gap.Exclusive {
-			s.close(next, start, "exclusive observation lost in "+where)
-		}
-		s.engine = instance.WithFallback(s.engine)
+		return s.includeGap(next, start, row)
 	}
+	return nil
+}
+
+func (s *series) includeGap(next verdict.Record, start *time.Time, gap GapObservation) error {
+	where := "gap before " + next.ID
+	instance := verdict.EnginePoint{Instance: gap.Engine}
+	if instance.Differs(s.engine) && (gap.Events.Restarts == nil || *gap.Events.Restarts == 0) {
+		one := int64(1)
+		gap.Events.Restarts = &one
+	}
+	s.out.Gaps = append(s.out.Gaps, gap)
+	observed, err := s.addEvents(where, gap.Events)
+	if err != nil {
+		return err
+	}
+	if observed != "" {
+		s.close(next, start, "observed "+observed+" in "+where)
+		return nil
+	}
+	if len(gap.Missing) > 0 {
+		s.continuity = append(s.continuity, where+": "+strings.Join(gap.Missing, ", "))
+	}
+	if gap.Exclusive == nil || !*gap.Exclusive {
+		s.continuity = append(s.continuity, where+" lacks exclusive observation")
+	}
+	if gap.Exclusive != nil && !*gap.Exclusive {
+		s.close(next, start, "exclusive observation lost in "+where)
+	}
+	s.engine = instance.WithFallback(s.engine)
 	return nil
 }
 

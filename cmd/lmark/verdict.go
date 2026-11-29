@@ -71,6 +71,11 @@ func seriesVerdict(path string) error {
 	}
 	fmt.Fprintf(w, "%d\t%d\t%s\t%s\t%s\t%s\n", len(result.Block), plan.N,
 		number(cv), number(ratio), number(inverse), number(covered))
+	for _, gap := range result.Gaps {
+		if gap.Source == "manual_override" {
+			fmt.Fprintf(w, "Gap before %s\tmanual override\n", gap.BeforeRun)
+		}
+	}
 	return printVerdict(w, result.Guards, out)
 }
 

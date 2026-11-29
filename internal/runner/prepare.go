@@ -236,7 +236,7 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 		r.Log.Printf("prepare FAILED: %v", err)
 		return runID, err
 	}
-	rr, err := StartRelay(dir, 0)
+	rr, err := StartRelay(dir, 0, sys.IsNull())
 	if err != nil {
 		return fail(fmt.Errorf("run relay: %w", err))
 	}
@@ -247,15 +247,18 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 	defer undo()
 	r.Log.Printf("run relay: lmark-relay pid %d on 127.0.0.1:%d, log %s", rr.PID, rr.Port, RelayLogPath)
 	st.Guards = o.Guards
+	waits, err := WaitGuards(o.Guards, r.Log)
+	st.GuardWaits = append(st.GuardWaits, waits...)
+	if err != nil {
+		return fail(err)
+	}
 	if !sys.IsNull() {
-		waits, err := WaitGuards(o.Guards, r.Log)
-		st.GuardWaits = append(st.GuardWaits, waits...)
-		if err != nil {
-			return fail(err)
-		}
 		if _, err := CheckExclusive(""); err != nil {
 			return fail(err)
 		}
+	}
+	if _, err := saveEngineBoundary(dir, "prepare", sys.IsNull()); err != nil {
+		return fail(err)
 	}
 	baseline := make(chan error, 1)
 	if !sys.IsNull() {
@@ -334,7 +337,6 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 			return fail(fmt.Errorf("serving facts (read-only incus exec): %w", err))
 		}
 		_ = writeJSON(filepath.Join(dir, "artifacts/serving/facts-prepare.json"), f)
-		_ = writeJSON(filepath.Join(dir, "artifacts/serving/unit-at-prepare.json"), serving.UnitState(f))
 		r.Log.Printf("warm-up")
 		if err := r.warmup(dir, st, sys); err != nil {
 			return fail(err)
@@ -481,7 +483,7 @@ func (r *Runner) SandboxRecheck(runID string) (*sandbox.Result, error) {
 	}
 	if !st.Relay.Alive() {
 		// the jailed models.yml points at this port; the relay runs for the check only
-		rr, err := StartRelay(dir, st.Relay.Port)
+		rr, err := StartRelay(dir, st.Relay.Port, st.SystemID == "null")
 		if err != nil {
 			return nil, fmt.Errorf("run relay for the check: %w", err)
 		}

@@ -39,6 +39,7 @@ type RunRelay struct {
 	StartedAt TS     `json:"started_at"`
 	StoppedAt TS     `json:"stopped_at"`
 	StopHow   string `json:"stop_how,omitempty"`
+	StopSent  TS     `json:"stop_sent_at"`
 }
 
 // URL is the relay's base URL (without /v1).
@@ -84,7 +85,7 @@ func sparePort() (int, error) {
 
 // StartRelay starts the run's relay as a detached process (it outlives `lmark prepare` until `lmark run` stops
 // it) and waits until it accepts connections.
-func StartRelay(dir string, port int) (*RunRelay, error) {
+func StartRelay(dir string, port int, nullAgent bool) (*RunRelay, error) {
 	bin := RelayBin()
 	if _, err := os.Stat(bin); err != nil {
 		return nil, fmt.Errorf("lmark-relay not found at %s (build ./cmd/lmark-relay)", bin)
@@ -110,15 +111,19 @@ func StartRelay(dir string, port int) (*RunRelay, error) {
 		return nil, err
 	}
 	defer out.Close()
-	cmd := exec.Command(bin, strconv.Itoa(port), strconv.Itoa(EnginePort), "--log", rr.Log, "--stats", rr.Stats,
-		"--incus-target", serving.IncusTarget, "--incus-project", serving.IncusProject)
+	args := []string{strconv.Itoa(port), strconv.Itoa(EnginePort), "--log", rr.Log, "--stats", rr.Stats,
+		"--incus-target", serving.IncusTarget, "--incus-project", serving.IncusProject}
+	if nullAgent {
+		args = append(args, "--null-agent")
+	}
+	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	rr.StartedAt = TS{time.Now()}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	rr.PID = cmd.Process.Pid
-	rr.StartedAt = TS{time.Now()}
 	go func() { _ = cmd.Wait() }() // reaps it when this process is still its parent
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
@@ -167,7 +172,13 @@ func (rr *RunRelay) Stop() {
 		}
 		return
 	}
-	_ = syscall.Kill(rr.PID, syscall.SIGTERM)
+	sent := TS{time.Now()}
+	if err := syscall.Kill(rr.PID, syscall.SIGTERM); err != nil {
+		rr.StopHow = "SIGTERM failed: " + err.Error()
+		rr.StoppedAt = TS{time.Now()}
+		return
+	}
+	rr.StopSent = sent
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) && rr.Alive() {
 		time.Sleep(100 * time.Millisecond)

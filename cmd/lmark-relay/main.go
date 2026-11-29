@@ -52,6 +52,7 @@ const usageText = `usage: lmark-relay [listen_port] [target_port] [--log PATH] [
   --log PATH       or LMARK_RELAY_LOG; default $XDG_STATE_HOME/inkling-relay/relay.jsonl; "-" disables
   --stats PATH     or LMARK_RELAY_STATS; default relay.stats next to the log; "-" disables
   --upstream-tcp   or LMARK_RELAY_UPSTREAM_TCP; connect to HOST:PORT instead of incus exec
+  --null-agent     serve a local models health response with no upstream
   --incus-target   default gpu-host-os:gpu-workbench
   --incus-project  default arcak-svc
 `
@@ -62,6 +63,7 @@ type config struct {
 	logPath      string // "" = disabled
 	statsPath    string // "" = disabled
 	upstreamTCP  string // "" = incus exec
+	nullAgent    bool   // local sandbox health response, no upstream
 	incusTarget  string
 	incusProject string
 
@@ -83,6 +85,10 @@ func parseArgs(args []string, getenv func(string) string) (config, error) {
 		a := args[i]
 		if a == "-h" || a == "--help" {
 			return cfg, errHelp
+		}
+		if a == "--null-agent" {
+			cfg.nullAgent = true
+			continue
 		}
 		if strings.HasPrefix(a, "--") {
 			name, val, hasVal := strings.Cut(a[2:], "=")
@@ -140,7 +146,7 @@ func parseArgs(args []string, getenv func(string) string) (config, error) {
 	if statsPath != "-" {
 		cfg.statsPath = statsPath
 	}
-	if up := pick("upstream-tcp", "LMARK_RELAY_UPSTREAM_TCP"); up != "" {
+	if up := pick("upstream-tcp", "LMARK_RELAY_UPSTREAM_TCP"); up != "" && !cfg.nullAgent {
 		host, port, err := net.SplitHostPort(up)
 		if err != nil {
 			return cfg, fmt.Errorf("bad --upstream-tcp %q: %v", up, err)
@@ -201,7 +207,9 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return 1
 	}
 	target := cfg.upstreamTCP
-	if target == "" {
+	if cfg.nullAgent {
+		target = r.target
+	} else if target == "" {
 		target = fmt.Sprintf("%s (project %s) 127.0.0.1:%d", cfg.incusTarget, cfg.incusProject, cfg.targetPort)
 	}
 	fmt.Fprintf(stdout, "relay 127.0.0.1:%d -> %s, log %s, stats %s\n", r.port, target, orOff(cfg.logPath),

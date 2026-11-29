@@ -15,6 +15,7 @@ import (
 	"automagik.si/lmark/internal/jcs"
 	"automagik.si/lmark/internal/keys"
 	"automagik.si/lmark/internal/stability"
+	"automagik.si/lmark/internal/telemetry"
 	"automagik.si/lmark/internal/tuning"
 	"automagik.si/lmark/internal/validate"
 	"automagik.si/lmark/internal/verdict"
@@ -42,7 +43,7 @@ func hash(data []byte) string {
 }
 
 func sealRun(t *testing.T, store string, n int, start, end time.Time, wall float64, engineBefore, engineAfter string,
-	change func(map[string]any)) verdict.ConfigKeys {
+	change func(map[string]any), boundaries ...*telemetry.Boundary) verdict.ConfigKeys {
 	t.Helper()
 	path := filepath.Join("..", "..", "testdata", "verdict", runID(1), "measurements.json")
 	data, err := os.ReadFile(path)
@@ -78,6 +79,12 @@ func sealRun(t *testing.T, store string, n int, start, end time.Time, wall float
 		name := "artifacts/serving/unit-at-" + f.stage + ".json"
 		bytes := writeJSON(t, filepath.Join(dir, name), map[string]string{"InvocationID": f.engine})
 		files = append(files, map[string]any{"path": name, "bytes": len(bytes), "sha256": hash(bytes)})
+	}
+	for i, name := range []string{telemetry.ArtifactPrepareBoundary, telemetry.ArtifactEndBoundary} {
+		if i < len(boundaries) && boundaries[i] != nil {
+			bytes := writeJSON(t, filepath.Join(dir, name), boundaries[i])
+			files = append(files, map[string]any{"path": name, "bytes": len(bytes), "sha256": hash(bytes)})
+		}
 	}
 	manifest := writeJSON(t, filepath.Join(dir, "manifest.json"), map[string]any{"run": id, "files": files})
 	r["manifest_sha256"] = hash(manifest)
@@ -405,5 +412,113 @@ func TestVerdictCommandsWriteJSON(t *testing.T) {
 		if err := verdictCommand(item.cmd, []string{"verdict", input}); err == nil {
 			t.Fatalf("%s accepted a malformed plan", item.cmd)
 		}
+	}
+}
+
+func snapshot(t *testing.T, stamp time.Time, invocation, restarts string, preemptions, posts, ooms int) *telemetry.Boundary {
+	t.Helper()
+	unit := map[string]string{"InvocationID": invocation, "NRestarts": restarts,
+		"ActiveState": "active", "Result": "success", "LoadState": "loaded"}
+	data, err := json.Marshal(map[string]any{
+		"unit": unit, "unit_after": unit, "started_at": stamp, "captured_at": stamp.Add(time.Millisecond),
+		"metrics": map[string]any{"v": map[string]int{
+			"vllm:num_preemptions_total": preemptions, "http_requests_total{handler=/v1/chat/completions,method=POST,status=2xx}": posts,
+			"vllm:num_requests_running": 0, "vllm:num_requests_waiting": 0,
+		}},
+		"log": map[string]any{"file": "engine-log", "bytes": 123, "oom_lines": ooms, "fatal_lines": 0},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b telemetry.Boundary
+	if err := json.Unmarshal(data, &b); err != nil {
+		t.Fatal(err)
+	}
+	return &b
+}
+
+func TestDerivedSeriesGap(t *testing.T) {
+	for _, tc := range []struct {
+		name, invocation, restarts, outcome, event string
+		preemptions, posts, ooms                   int
+		missing, override                          bool
+	}{
+		{name: "all clean", invocation: "engine-a", restarts: "0", posts: 5, outcome: "pass"},
+		{name: "invocation changed", invocation: "engine-b", restarts: "0", posts: 0, outcome: "fail", event: "engine_restarts"},
+		{name: "automatic restart count changed", invocation: "engine-a", restarts: "1", posts: 5, outcome: "fail", event: "engine_restarts"},
+		{name: "preemption", invocation: "engine-a", restarts: "0", preemptions: 1, posts: 5, outcome: "fail", event: "preemptions"},
+		{name: "preemption counter reset", invocation: "engine-a", restarts: "0", preemptions: 0, posts: 5, outcome: "inconclusive"},
+		{name: "OOM log", invocation: "engine-a", restarts: "0", posts: 5, ooms: 1, outcome: "fail", event: "oom_events"},
+		{name: "request end count changed", invocation: "engine-a", restarts: "0", posts: 6, outcome: "inconclusive"},
+		{name: "missing snapshot", invocation: "engine-a", restarts: "0", posts: 5, missing: true, outcome: "inconclusive"},
+		{name: "manual override", invocation: "engine-a", restarts: "0", preemptions: 1, posts: 5, override: true, outcome: "pass"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := t.TempDir()
+			firstEnd := testStart.Add(90 * time.Second)
+			secondStart := firstEnd.Add(time.Minute)
+			baseline := 0
+			if tc.name == "preemption counter reset" {
+				baseline = 1
+			}
+			first := snapshot(t, firstEnd.Add(time.Second), "engine-a", "0", baseline, 5, 0)
+			second := snapshot(t, secondStart.Add(-time.Second), tc.invocation, tc.restarts, tc.preemptions, tc.posts, tc.ooms)
+			if tc.missing {
+				second = nil
+			}
+			k := sealRun(t, store, 1, testStart, firstEnd, 90, "engine-a", "engine-a", nil, nil, first)
+			secondEnd := secondStart.Add(100 * time.Second)
+			sealRun(t, store, 2, secondStart, secondEnd, 100, tc.invocation, tc.invocation, nil, second)
+			thirdEnd := secondEnd.Add(110 * time.Second)
+			sealRun(t, store, 3, secondEnd, thirdEnd, 110, tc.invocation, tc.invocation, nil)
+			sealRun(t, store, 4, thirdEnd, thirdEnd.Add(7500*time.Second), 7500, tc.invocation, tc.invocation, func(r map[string]any) {
+				verdict.Object(r["telemetry"])["requests"] = map[string]any{
+					"count": 1, "items": withRequests(thirdEnd, []durationRequest{{0, 3600, 235930}}),
+				}
+			})
+			p := stability.Plan{ID: "derived", Configuration: k, N: 3, Runs: []string{runID(1), runID(2), runID(3)},
+				Soak: stability.SoakPlan{Workload: "synthetic", RunID: runID(4)}}
+			if tc.override {
+				zero, yes := int64(0), true
+				p.Gaps = []stability.Gap{{BeforeRun: runID(2), Start: firstEnd, End: secondStart, Engine: "engine-a",
+					Exclusive: &yes, Events: verdict.Events{Crashes: &zero, OOMs: &zero, Preemptions: &zero, RelayDrops: &zero, Restarts: &zero},
+					Evidence: "manual observation"}}
+			}
+			result, err := stability.Evaluate(p, store)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Outcome != tc.outcome || len(result.Gaps) != 1 {
+				t.Fatalf("outcome %s, gaps %+v, want %s: %+v", result.Outcome, result.Gaps, tc.outcome, result.Guards)
+			}
+			g := result.Gaps[0]
+			if tc.override {
+				if g.Source != "manual_override" || g.Evidence != "manual observation" {
+					t.Fatalf("override was not identified: %+v", g)
+				}
+			} else if g.Source != "derived" {
+				t.Fatalf("derived source missing: %+v", g)
+			}
+			switch {
+			case tc.event != "":
+				if n := g.Events.Counts()[tc.event]; n == nil || *n != 1 || result.Events[tc.event].Observed != 1 {
+					t.Fatalf("did not record %s: gap %+v, total %+v", tc.event, g, result.Events[tc.event])
+				}
+			case tc.missing:
+				if g.Events.Crashes != nil || g.Events.Preemptions != nil || len(g.Missing) == 0 {
+					t.Fatalf("missing snapshot reported coverage: %+v", g)
+				}
+			case tc.posts > 5:
+				if g.Exclusive == nil || *g.Exclusive || g.ForeignRequests == nil || *g.ForeignRequests != 1 || result.Closed == nil {
+					t.Fatalf("foreign request did not close the series: %+v", g)
+				}
+			case tc.outcome == "pass":
+				for name, n := range g.Events.Counts() {
+					if n == nil || *n != 0 || result.Events[name].Count == nil || *result.Events[name].Count != 0 {
+						t.Fatalf("did not verify zero %s", name)
+					}
+				}
+			}
+		})
 	}
 }
