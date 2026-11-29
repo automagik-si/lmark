@@ -1,42 +1,67 @@
 # RFC-0018: Publication privacy scrub
 
-- **Status:** Draft (stub)
-- **Version:** lmark/0.4 "Record and privacy" (no score change)
+- **Status:** Draft
+- **Version:** lmark/0.4 "Record and privacy"
 - **Prerequisites:** RFC-0002
-- **Decision:** [8 · Public host aliases](README.md#decisions-2026-11-28)
+- **Decisions:** [2 (official runs), 3 (brand clearance), 8 (public host aliases)](README.md#decisions-2026-11-28)
 
 ## Summary
 
-Nothing leaves for a public page until a scan that fails closed has passed it.
+Build a separate public candidate from private evidence. Release only the exact candidate bytes that passed the privacy scan and the container and brand checks.
 
-## Scope (council)
+## Motivation
 
-"Fails closed (privacy-scan.sh exits 0 on findings; this must not); scans for home paths, host names, LAN and
-tailnet addresses, terminal ids, the git identity, the private company name and secret-shaped strings; uses omp
-anonymize." (Synthesis, 0.4.)
+“Fails closed (privacy-scan.sh exits 0 on findings; this must not); scans for home paths, host names, LAN and tailnet addresses, terminal ids, the git identity, the private company name and secret-shaped strings; uses omp anonymize.” Security found a literal private build-host name in the result's build field. Architecture observed that running under the owner's account and loading host skills could expose private context through replays. A public result can leak the same text through a filename, a frame or an HTML export. [Council synthesis, security, architecture and delivery](../docs/council/2026-11-28-v0-council.md)
 
-Lens detail to carry into the full RFC:
+## Specification
 
-- Security: result.json records `"build": "bench-host"`, and session replays and time-lapses would show home paths, hc
-  terminal ids, LAN addresses and the git identity. The company name may appear only on one line of a privacy page.
-- Replace internal hostnames with stable role aliases such as `build-01` and `inference-01`. Release the reproducible hardware and software configuration. Keep the alias map private.
-- Architecture: agents run as the owner's user and the profile loads host skills, so replays can expose private
-  context.
-- Scope covers session replays, time-lapses, screenshots, videos and the public result files.
-- Require RFC-0005 official container eligibility for any published number. Reject jailed and legacy bare-host runs. Verify brand clearance for external media under RFC-0004.
+### Stage a derivative
+
+1. Check the private source record and its manifest. For a 0.4 record check the RFC-0016 seal. Record isolation, both official flags and evidence of RFC-0005 sandbox and red-team checks for the image and launch line. Run the scrub for bubblewrap too. Only **container-official** records can enter the release queue. Keep **jailed, unofficial** and legacy bare-host runs private, including rescored results.
+2. Stage an explicit inventory per run. Include result JSON, public methodology and reports, session replay, captions, thumbnails, video, timed stills, time-lapse and any source or explorer files offered for download. Check links and all served dependencies against the declared release inventory or approved public destinations. Raw relay bodies, full session logs, hidden-set data, private ledgers, private keys and the alias map stay in the private store. Use RFC-0015's redacted finding and verdict for eligible runs. Keep failures visible in the result even when media must be withheld.
+3. Generate public host fields with stable role aliases such as `build-01` and `inference-01`. Preserve reproducible hardware, software and toolchain detail. Keep the actual mapping and private match dictionary off all public paths. Check free text, embedded metadata and filenames after substitution. Apply decision 3 to source **and** rendered output: full brand copy is local-only, paid builds and external judging use the pinned cleared subset, and a comparative cohort uses one subset. Require clearance for the intended external use of the actual assets shown.
+4. For each main or child session included, run pinned `omp anonymize` on a private copy. It redacts turn contents, retains metadata and replaces paths and literals with consistent mock tokens. Scan the anonymized data, then run `omp --export` on that data. Scan the final HTML, embedded JSON, attributes, URLs, attachments and assets again. Record versions and input/output digests privately. An anonymizer error, missing child or failed export cannot produce a clean replay. RFC-0007's private owner export is a separate artifact.
+
+### Scan the bytes that would leave
+
+Inspect paths and contents of every staged item with a pinned policy and private dictionary. Decode formats according to content, including escaped text, JSON strings, HTML entities, URL escapes, embedded data and archive members. Check original and decoded forms. Reject escaping links, duplicate paths, unknown encodings or uninspectable payloads. If a traversal or decoding limit is hit, return a scanner error. Inspect metadata, including image text chunks, video tags and source maps. Build these policy cases into the controls.
+
+| Match class | Test |
+|---|---|
+| Private paths and infrastructure | Match home-directory forms and private workspace prefixes, configured short and qualified host names, LAN/private, loopback, link-local and tailnet IP literals, including IPv6, URLs and ports. Check terminal and pane IDs alone and in commands or links. |
+| Personal and company identity | Match the private git author, committer, emails and co-author forms. Match the private company name everywhere. Its sole exception is the one exact owner-approved line on the privacy page, bound to that page and line content. A run artifact has no exception. |
+| Credentials | Match secret variable assignments, authorization and cookie values, known provider-token formats, private-key blocks and secret-shaped high-entropy strings. Allow digest fields only in their validated schema position and format. Keep rule versions and calibrated positive and negative fixtures. |
+| Media or clearance violation | Match unapproved brand material or hidden fixtures, private text or identifying imagery. Require the media evidence below. An unsupported media path blocks that candidate. |
+
+**Media clearance.** Text scanning cannot clear pixels. There is no OCR tool on the build host today. All screenshots, video, thumbnails and time-lapses stay private until a media clearance path exists. For v1, add a pinned Tesseract binary and language-data digest to the offline verifier. Decode the actual candidate with pinned ffmpeg. Inspect every still and every decoded frame at native size, including slates, and scan the OCR output with the same rules. Identical decoded pixels may share one inspection by hash. Compare decoded frame counts and timestamps with the media index. Require silent video with no extra streams. Check container metadata too. A reviewer examines every distinct frame for unread text, identifying images and brand clearance, and records a decision tied to its digest. Any unreadable or unresolved region blocks clearance. A clean transcript, filename or sparse frame sample gives no clearance. Retain frame receipts privately.
+
+### Exit and release contract
+
+| Exit | Meaning | Publication |
+|---|---|---|
+| 0 | Every included item was completely checked and cleared under the pinned policy. | Eligible only after the separate container, brand and owner release gates. |
+| 1 | One or more findings, including policy or clearance violations, with complete scanner operation. | Block. |
+| 2 | Scanner or dependency error, incomplete coverage, unreadable or unsupported input, or changed bytes. Error takes precedence if there are also findings. | Block. |
+
+Every other exit, signal or missing receipt also blocks publication. Keep a private report with rule, artifact digest, location and safe reason. Avoid echoing matched private values. Bind the receipt to the source seal when present, sorted relative path/size/SHA-256 inventory, scanner and policy versions, media and clearance receipts. Recheck the inventory at handoff and release only those bytes. A changed byte invalidates the receipt. To publish a text-only candidate, explicitly omit the uncleared media, remove every link and embedded copy, give a withholding reason and rescan the whole revised inventory. Keep the private signed record intact. No scan initiates an upload.
+
+## What ships it
+
+Seed each match class into synthetic JSON, a filename, an anonymized session metadata field, encoded HTML and image metadata. All must block. Exercise a pixel-only leak in a still and a single video frame, plus a missing OCR binary, decoder failure, incomplete scan, changed file after scan, rejected brand and missing report. Verify exits 0, 1 and 2 and the publisher's handling of an unexpected exit. Check a clean, aliased, cleared text-only candidate from a container-official control through a local release rehearsal. A clean jailed control and a legacy control must still be refused. With OCR absent, demonstrate the media block. Clearing actual media requires the full media test above. Archive the private receipts. RFC-0005 containers are required for 0.4.
+
+## Comparability note
+
+0.4 keeps `score/0.3` and every 0.3 probe unchanged. The scrub determines which evidence may leave. Preserve every run's original numbers, failure, eligibility and version when deriving public records.
 
 ## Dissent
 
-- **security** placed it at 0.6 (its RFC-006), after the judge and arena. The synthesis moves it to 0.4, before
-  anything public.
+**Security** placed the scrub after the judge and arena: “Spec 0.6, RFC-006 Publication privacy scrub.” The synthesis moved it to 0.4, before publication.
 
-## To be specified
+## Open questions
 
-The pattern list, alias substitution and checks for leaked private names in media, the exit codes, how `omp
-anonymize` is applied, ship evidence and the comparability note.
+Can the pinned OCR and frame review clear small, low-contrast labels in the capture controls? Keep media withheld until the controls demonstrate coverage. The owner supplies the exact privacy-page line and asset clearances.
 
 ## References
 
-- Synthesis: Conditions, 0.4 RFC-0018; owner decision 8.
-- Lenses: security (RFC-006 Publication privacy scrub; Key evidence on published names), architecture (Risks on
-  public replays), delivery (Key evidence on `omp anonymize`).
+- [Council synthesis and lenses](../docs/council/2026-11-28-v0-council.md) · [Arca decisions](README.md#decisions-2026-11-28)
+- [Brand and hidden fixtures](0004-task-01-starter-kit-v1.md) · [Sandbox eligibility](0005-run-sandbox.md) · [Owner preview](0007-owner-preview.md) · [Integrity disclosure](0015-integrity-scan-v1.md) · [Capture](0017-capture-v1.md)

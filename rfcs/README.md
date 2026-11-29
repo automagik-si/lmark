@@ -91,10 +91,13 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0016](0016-tamper-evident-record.md) | Tamper-evident record | Requests and responses captured at the relay outside the container; hash-chained snapshots; cosign-signed bundles | 0002, 0005 | Draft (stub) |
-| [0017](0017-capture-v1.md) | Capture v1 | Video of a scripted flow, fixed-time screenshots, a time-lapse from changes.jsonl or turn snapshots, the session export | 0013 | Draft (stub) |
-| [0018](0018-publication-privacy-scrub.md) | Publication privacy scrub | Fails closed; scans for paths, host names, addresses, terminal ids, git identity, company name, secrets; uses omp anonymize | 0002 | Draft (stub) |
-| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Show what the agent built, how the build evolved and when it first worked. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Draft (stub) |
+| [0016](0016-tamper-evident-record.md) | Tamper-evident record | Requests and responses captured at the relay outside the container; hash-chained snapshots; cosign-signed bundles | 0002, 0005 | Draft |
+| [0017](0017-capture-v1.md) | Capture v1 | Video of a scripted flow, fixed-time screenshots, a time-lapse from runner snapshots, the session export | 0013 | Draft |
+| [0018](0018-publication-privacy-scrub.md) | Publication privacy scrub | Fails closed; scans for paths, host names, addresses, terminal ids, git identity, company name, secrets; uses omp anonymize | 0002 | Draft |
+| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Show what the agent built, how the build evolved and when it first worked. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Draft |
+
+- **Ships when:** RFC-0005 disposable containers are in place and the 0.4 milestones demonstrate an offline-verifiable signed record, task-1 capture, a fail-closed publication rehearsal and independently checked first-working bounds. Bubblewrap evidence stays private and unofficial.
+- **Comparability:** 0.4 keeps `score/0.3` and every 0.3 probe unchanged. The first-working interval is unscored.
 
 ### 0.5 "Blind judge"
 
@@ -177,7 +180,7 @@ declared non-comparable.
 | [0040](0040-m5-pro-gpu-energy.md) | GPU energy on the M5 Pro without root | Ships only with demonstrated repeatability or the owner's word on a root sampler | 0024 | Draft (stub) |
 | [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Performance headroom for the game | 0039 | Draft (stub) |
 | [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | One score over two tasks | 0031 | Draft (stub) |
-| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Draft (stub) |
+| [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Draft |
 
 **2.x pilots**
 
