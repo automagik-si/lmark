@@ -38,7 +38,7 @@ func newTel(relayLog, relayStats string) runner.Telemetry {
 const usage = `lmark: the lmark runner (lmark 0.1, first light)
 
   lmark go --task T --system S [prepare and run flags]   prepare, run and record one run
-  lmark prepare --task T --system S [--record] [--stall-window S] [--new-session] [--rerun-of ID] [--label k=v]...
+  lmark prepare --task T --system S [--record] [--stall-window S] [--new-session=false] [--rerun-of ID] [--label k=v]...
   lmark run <run-id> [--record] [--delivery initial-message|hc-send-notes-off]
   lmark record <run-id> [--redo]
   lmark verify [--verifier-root DIR] <run-id>           verify a frozen record/1 revision
@@ -113,7 +113,7 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.StringVar(&p.system, "system", "", "system id (systems/<id>.json)")
 	fs.StringVar(&p.rerunOf, "rerun-of", "", "run id this run repeats")
 	fs.Float64Var(&p.stall, "stall-window", runner.DefaultStallWindowS, "stall watchdog window in seconds")
-	fs.BoolVar(&p.newSession, "new-session", false, "run the agent under bwrap --new-session")
+	fs.BoolVar(&p.newSession, "new-session", true, "run the agent under bwrap --new-session")
 	fs.BoolVar(&p.allowDrift, "allow-env-drift", false, "prepare although the live environment differs from the lock")
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
 	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")

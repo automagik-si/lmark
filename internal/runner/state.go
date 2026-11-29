@@ -127,6 +127,7 @@ type State struct {
 	BackgroundJobs   *int           `json:"background_jobs_at_end,omitempty"`
 	EngineAtStart    map[string]any `json:"engine_at_delivery,omitempty"`
 	EngineAtEnd      map[string]any `json:"engine_at_end,omitempty"`
+	ModelsEndIssue   string         `json:"models_end_issue,omitempty"`
 	TestActions      []string       `json:"test_actions,omitempty"`
 	ForeignStart     []Foreign      `json:"foreign_terminals_at_delivery,omitempty"`
 	ForeignEnd       []Foreign      `json:"foreign_terminals_at_end,omitempty"`

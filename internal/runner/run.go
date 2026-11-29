@@ -774,13 +774,10 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	}
 	if !sys.IsNull() {
 		st.EngineAtEnd = engineSnapshot()
-		if m, err := serving.Models(30 * time.Second); err == nil {
-			_ = writeJSON(filepath.Join(dir, "artifacts/serving/models.json"), m)
-		} else {
-			st.Errors = append(st.Errors, "GET /v1/models through the run relay at the end: "+err.Error())
-			if runnerInfra == "" {
-				evidence = append(evidence, "GET /v1/models through the run relay failed at the end: "+err.Error())
-			}
+		st.ModelsEndIssue = captureEndModels(dir)
+		if st.ModelsEndIssue != "" {
+			st.Errors = append(st.Errors, st.ModelsEndIssue)
+			evidence = append(evidence, st.ModelsEndIssue)
 		}
 	}
 	st.Relay.Stop()
