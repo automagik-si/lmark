@@ -114,8 +114,11 @@ def provision(install, cache, package_dir):
                     raise SystemExit(f"package link escapes the environment: {rel}")
                 files[rel] = {"link": os.readlink(file)}
             elif stat.S_ISREG(info.st_mode):
+                file.chmod(stat.S_IMODE(info.st_mode) & ~0o022)
                 files[rel] = {"sha256": "sha256:" + sha256(file)}
-            elif not stat.S_ISDIR(info.st_mode):
+            elif stat.S_ISDIR(info.st_mode):
+                file.chmod(stat.S_IMODE(info.st_mode) & ~0o022)
+            else:
                 raise SystemExit(f"unsupported package file: {rel}")
     temporary_manifest = cache / f"manifest-{uuid4().hex}.json"
     with temporary_manifest.open("x") as file:
