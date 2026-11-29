@@ -304,7 +304,13 @@ The lead's W47 ruling (`bfd07a5`) is ratified and W48's gate/3 FAIL (coding 3/4)
   needs the owner's typed word.
 - For the owner: this stack is his daily 262,144-token serving engine; a loop guard in serving is his decision.
 
-## Fixture v2 (draft)
+## Fixture v2 (pre-registered 2026-11-29)
+
+**Pre-registered by the lmark Lead under the owner's delegation, committed on main before any fixture-v2 Q8 or
+NVFP4 collection.** Manifest SHA-256 `9bd1bb31487e95f1ec76f6ce1b7e176dfb4278693b072fada5cb9be3d88b2d95`
+(`tools/equivalence/fixture-v2/manifest.json`). The model's files name no recommended sampling: temperature 1.0 comes
+from its generation config and top-p 0.95 is the lead's pinned choice, both fixed here. Drafted by W51b
+(`docs/reports/2026-11-29-w51-fixture-v2-report.md`).
 
 This is the coding portion of `inkling-equivalence/2` for pre-D item 3. The lead must commit this specification
 and the digested fixture on `main` before any fixture-v2 NVFP4 run. Freeze them before collecting Q8 as well.
