@@ -22,8 +22,8 @@ UNIT = "w49-decode-profile"
 GPU_UTIL = "0.97"
 NSYS = "/usr/local/bin/nsys"
 LAUNCH_OPTIONS = ("--trace=cuda,nvtx,osrt,nccl", "--cuda-graph-trace=node", "--nccl-trace=api,gpu",
-                  "--cuda-event-trace=true", "--wait=all")
-START_OPTIONS = ("--sample=none", "--cpuctxsw=process-tree", "--osrt-threshold=1000")
+                  "--cuda-event-trace=true", "--osrt-threshold=1000", "--wait=all")
+START_OPTIONS = ("--sample=none", "--cpuctxsw=process-tree")
 STOP = "operator-stop"
 
 
