@@ -332,7 +332,8 @@ func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, actio
 		}
 	}
 	choice := choices[actions.ballot]
-	view, err = n.wait(ctx, "unlock ballot after both outputs are viewed", func(p page) bool {
+	need := time.Duration(d.Tasks[task].Arena.Minimum) * time.Millisecond
+	view, err = n.waitFor(ctx, need+observationLimit, "unlock ballot after both outputs are viewed", func(p page) bool {
 		for _, choice := range choices {
 			if vote := candidates(p, "button", choice); len(vote) != 1 || vote[0].Disabled {
 				return false
@@ -344,7 +345,6 @@ func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, actio
 		return view, err
 	}
 	elapsed := time.Since(lastPlay)
-	need := time.Duration(d.Tasks[task].Arena.Minimum) * time.Millisecond
 	n.observations = append(n.observations, map[string]any{"viewing_elapsed_ms": elapsed.Milliseconds(), "minimum_viewing_ms": need.Milliseconds()})
 	if elapsed < need {
 		return view, missing("ballot unlocked before minimum viewing time")
@@ -525,7 +525,6 @@ func observeNavigation(ctx context.Context, b *gate.Browser, id string, c naviga
 		slices.SortFunc(tasks, func(a, b string) int {
 			return strings.Compare(Digest([]byte(seed+a)), Digest([]byte(seed+b)))
 		})
-		var firstErr error
 		for i, task := range tasks {
 			if i > 0 {
 				budget, cancel := context.WithTimeout(ctx, actionLimit)
@@ -537,12 +536,9 @@ func observeNavigation(ctx context.Context, b *gate.Browser, id string, c naviga
 			}
 			c.Task, c.Run = task, d.Pair[task][0]
 			n.reached = false
-			if err := run(c); err != nil && firstErr == nil {
-				firstErr = err
+			if err = run(c); err != nil {
+				break
 			}
-		}
-		if err == nil {
-			err = firstErr
 		}
 		if err != nil {
 			n.reached = false

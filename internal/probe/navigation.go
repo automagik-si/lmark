@@ -13,6 +13,7 @@ import (
 
 const navigationVersion = "navigation/1"
 const actionLimit = 120 * time.Second
+const observationLimit = 8 * time.Second
 
 var surfaceNames = map[string][]string{
 	"leaderboard": {"leaderboard", "rankings"},
@@ -104,8 +105,12 @@ func (n *navigator) snapshot(ctx context.Context) (page, error) {
 }
 
 func (n *navigator) wait(ctx context.Context, action string, match func(page) bool) (page, error) {
+	return n.waitFor(ctx, observationLimit, action, match)
+}
+
+func (n *navigator) waitFor(ctx context.Context, limit time.Duration, action string, match func(page) bool) (page, error) {
 	start := time.Now()
-	wait, cancel := context.WithTimeout(ctx, actionLimit)
+	wait, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var last page
 	lastOK := false

@@ -109,6 +109,12 @@ func (v *verification) runMeasurements(ctx context.Context, installed string, cf
 	}
 	copies := map[string]builtCopy{}
 	for index, c := range v.cases {
+		if ctx.Err() != nil {
+			for _, remaining := range v.cases[index:] {
+				v.measurements[remaining.Name].Reason = "measurement stopped before this case started"
+			}
+			break
+		}
 		phase := fmt.Sprintf("case-%02d", index)
 		set := c.Set
 		built, exists := copies[set]
@@ -133,6 +139,7 @@ func (v *verification) runMeasurements(ctx context.Context, installed string, cf
 		}
 		j, err := v.cloneBuilt(ctx, built.jail, phase)
 		if err != nil {
+			result.Reason = "offline case workspace could not be prepared"
 			continue
 		}
 		if err := v.measureBrowser(ctx, j, cfg, phase, built.mounts, labels, c, result); err != nil {

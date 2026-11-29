@@ -15,7 +15,7 @@ func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCas
 	}
 	a.check("surface content", true, p.URL, p.Text != "")
 	start := time.Now()
-	budget, cancel := context.WithTimeout(ctx, actionLimit)
+	budget, cancel := context.WithTimeout(ctx, observationLimit)
 	resources, err := n.browser.Resources(budget)
 	cancel()
 	n.observations = append(n.observations, resources)
