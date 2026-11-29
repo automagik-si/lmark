@@ -15,7 +15,9 @@
 #include <vector>
 
 constexpr unsigned context_size = 151552;
-constexpr int chunk_size = 1024;
+// Inkling's explicit relative-position bias creates a context-by-chunk
+// intermediate even with flash attention. Bound it at the 150k limit.
+constexpr int chunk_size = 64;
 constexpr int eos = 200006;
 
 static void vocabulary(const llama_vocab * vocab) {
@@ -163,6 +165,7 @@ int main(int argc, char ** argv) {
         cp.n_ctx = context_size;
         cp.n_batch = cp.n_ubatch = chunk_size;
         cp.n_seq_max = 1;
+        cp.n_outputs_max = 1;
         cp.type_k = cp.type_v = GGML_TYPE_F16;
         cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
         cp.swa_full = false;
