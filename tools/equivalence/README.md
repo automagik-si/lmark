@@ -37,3 +37,14 @@ python3 -B tools/equivalence/window.py /models/results/w38-preflight.ID/inkling-
 The reference serves raw logits through a private subprocess pipe. The candidate uses container loopback `127.0.0.1:8000/v1/completions`. The diagnostic path sends the frozen token IDs followed by the preceding reference IDs, and requests normalized logprobs for the five reference IDs. Each fixture gets its own candidate prefix-cache salt. The five coding prompts are independent greedy completions, tested in one pinned offline interpreter. The window tool starts the original agent-serving unit after the reference exits and verifies it again at the end.
 
 `manifest.json` contains the rendered inputs, exact token IDs, hashes, engine evidence and scoring settings. `reference.json` and `candidate.json` preserve observations and partial progress. `result.json` contains both arms, per-prompt and per-group totals, the largest per-token discrepancies and the verdict. Recompute with `gate.py compare <artifact-dir>`. Its exit codes are 0 for pass, 1 for differs and 2 for inconclusive. A complete numerical comparison needs every matched position. A qualified fixture needs all five reference tasks to pass.
+
+## Isolate a numerical difference
+
+With the original run complete and the owner guards idle, stage `patch_case.py` alongside the container's gate scripts. A patch arm uses the frozen inputs and reference rows from the completed comparison. The runner checks each patch's original and patched digest, copies the launch into the private arm directory, and changes its listener to container loopback port 18138. The copied Python packages share unchanged files through hard links. Reverted files and CUDA/Triton caches are private to the arm.
+
+```bash
+python3 -B tools/equivalence/isolate.py /models/results/w38-preflight.ID/inkling-equivalence-1 \
+  without-1 without-2 without-3 without-4 without-5 without-6
+```
+
+`without-N` reverts patch N, using the order recorded by the frozen manifest. `prefix-N` keeps patches 1 through N. `full` runs all patches through the same copied launch to check reapplication. Each arm keeps its launch digest, reverted file digests, engine log and available score evidence. A startup failure has no numerical verdict. Before entering this follow-up window, the launcher repeats the Herdr checks and verifies the active service queue.
