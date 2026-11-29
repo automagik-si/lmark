@@ -54,7 +54,7 @@ From the synthesis Conditions:
 | [0005](0005-run-sandbox.md) | Run sandbox | Herdr launches a bubblewrap jail for unofficial first light. Disposable Incus containers are required before any official or published number and by 0.3 | 0002 | Accepted |
 | [0006](0006-process-and-serving-telemetry.md) | Process and serving telemetry | Wall time split into prefill, decode, tool and idle; tokens by type; cache hits; compactions; subagents; preemptions; KV peak; restarts; relay drops; card energy | 0002, 0003 | Accepted |
 | [0007](0007-owner-preview.md) | Owner preview | Serve the output from its `lmark.json`; give the owner a URL and the omp session export | 0004, 0005 | Accepted |
-| [0046](0046-viewer-pages-and-result-links.md) | Viewer pages and result links | Use the seven task-1 surfaces as the acceptance contract for the winning viewer. | 0004 (0.1), 0013, 0027, 0033 (1.0) | Draft (stub) |
+| [0046](0046-viewer-pages-and-result-links.md) | Viewer pages and result links | Use the seven task-1 surfaces as the acceptance contract for the winning viewer. | 0004 (0.1), 0013, 0027, 0033 (1.0) | Accepted |
 
 - **Ships when:** a null-agent dry run gives a complete record that fails the gate; one Inkling-2-Mini run of task
   1 ends with a valid record; the owner has opened its output.
@@ -160,9 +160,9 @@ declared non-comparable.
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0033](0033-publication-rules.md) | Publication rules | Every run of the fixed N published, failures included, no withdrawals; methodology page; run records; serving patches | 0027 | Draft (stub) |
-| [0034](0034-public-site-adoption.md) | Public-site adoption | Human review of the winning viewer's code, dependencies, CSP and brand; no contestant sign-in or arena logic; no family bias; correct on the real result set | 0021, 0031 | Draft (stub) |
-| [0046](0046-viewer-pages-and-result-links.md) | Viewer pages and result links | Verify stable run links and same-system distributions on public records before owner review. | 0004 (0.1), 0013, 0027, 0033 (1.0) | Draft (stub) |
+| [0033](0033-publication-rules.md) | Publication rules | Every run of the fixed N published, failures included, no withdrawals; methodology page; run records; serving patches | 0027 | Accepted |
+| [0034](0034-public-site-adoption.md) | Public-site adoption | Human review of the winning viewer's code, dependencies, CSP and brand; no contestant sign-in or arena logic; no family bias; correct on the real result set | 0021, 0031 | Accepted |
+| [0046](0046-viewer-pages-and-result-links.md) | Viewer pages and result links | Verify stable run links and same-system distributions on public records before owner review. | 0004 (0.1), 0013, 0027, 0033 (1.0) | Accepted |
 
 - **Evidence before 1.0:** six systems x N>=5 on task 1 with every layer; a red-team run in which reads of `../`,
   `hc send`, `incus list`, `ssh mac`, `hc run arca-review` and public-web fetches all fail and are logged.
@@ -235,7 +235,7 @@ The orchestrator seat made all eight decisions under the ownerâ€™s delegation: â
 | Whether a scripted runner driving hc counts as the "custom agent harness" he ruled out (unconfirmed; architecture says it does not) | RFC-0003 |
 | The wording of the LGPD privacy page | RFC-0022 |
 | The composite weights: decided 2026-11-29 by the orchestrator seat under the owner's delegation (DESIGN.md's weights) | RFC-0031 |
-| Who reviews and signs off the winning viewer (product: the owner) | RFC-0034 |
+| Owner review and sign-off on the winning viewer | RFC-0034 |
 | A root-level power sampler on his Mac, if no rootless reader is repeatable | RFC-0040 |
 | Lifting omp-only | RFC-0037 |
 | Who accepts RFCs | this index (the lmark Lead under delegation; owner veto) |
@@ -299,4 +299,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.7: [0024](0024-m5-pro-protocol.md), [0025](0025-app-efficiency-and-performance-layer.md)
 - Full RFCs, 0.8: [0026](0026-self-use-protocol.md)
 - Full RFCs, 0.9: [0027](0027-repeats-and-uncertainty.md), [0028](0028-roster-and-budget.md), [0029](0029-supply-chain.md), [0030](0030-process-efficiency-ranking.md), [0031](0031-composite-v1.md), [0032](0032-style-control.md)
+- Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract)
 - The roadmap tables above list the other RFCs and their current status.
