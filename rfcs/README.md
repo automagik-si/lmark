@@ -200,8 +200,8 @@ declared non-comparable.
 | [0050](0050-novel-rules-and-generated-variants.md) | Novel rules and generated variants | Measure whether a system can learn an invented rule system or language from fresh documentation. | 0012, 0027, 0035, 0049 | Accepted |
 | [0052](0052-self-verification-and-completion-claims.md) | Self-verification and completion claims | Compare the agent’s completion claims with independent acceptance checks. | 0002, 0003, 0012, 0016, known acceptance checks | Accepted |
 | [0053](0053-adaptation-to-task-and-tool-changes.md) | Adaptation to task and tool changes | Measure recovery after a requirement changes or a tool fails during a task. | 0003, 0012, 0027, 0049, checkpointed tasks | Accepted |
-| [0054](0054-learning-across-attempts.md) | Learning across attempts | Measure how recorded memory changes performance over successive attempts. | 0002, 0003, 0027, 0049, 0050 | Draft |
-| [0055](0055-fix-operate-and-research-task-families.md) | Fix, operate and research task families | Extend the build family with independently graded fix, operate and research tasks. | 0005, 0012, 0049, selected cases, VM images and sources | Draft |
+| [0054](0054-learning-across-attempts.md) | Learning across attempts | Measure how recorded memory changes performance over successive attempts. | 0002, 0003, 0027, 0049, 0050 | Accepted |
+| [0055](0055-fix-operate-and-research-task-families.md) | Fix, operate and research task families | Extend the build family with independently graded fix, operate and research tasks. | 0005, 0012, 0049, selected cases, VM images and sources | Accepted |
 
 **3.0**
 

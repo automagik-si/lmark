@@ -1,6 +1,6 @@
 # RFC-0055: Fix, operate and research task families
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.x pilots feeding 3.0
 - **Prerequisites:** RFC-0005, RFC-0012, RFC-0049 plus owner-selected cases, disposable Arca VM images and verifiable sources.
 - **Owner decisions:** The owner selects the cases. His typed word and the RFC-0005 provider are required before using a private repository or provisioning an operate VM. RFC-0049 governs each use of his machines and each outward release.
@@ -77,3 +77,11 @@ Which defective revision, disposable image and verifiable corpus will the owner 
 
 - [Arca decision and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [Task RFC precedent](0039-task-02-game.md) · [Disposable provider](0005-run-sandbox.md) · [Probe calibration](0012-probe-framework.md)
 - [Slot accounting](0027-repeats-and-uncertainty.md) · [Unscored pilot precedent](0048-cross-play-matrix.md) · [Owner-local custody and export](0049-owner-local-held-out-task-pool.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Unscored: it reports beside the composite
+until a later RFC says otherwise. Official pilot evidence waits for RFC-0005 containers; jailed results stay private.
+
+- **Owner's word.** Each family waits for the owner's selected case and his typed authorization (private repository, VM image, source corpus); every use of his machines and every export needs its own word (RFC-0049).
+- **Task RFCs first.** Each concrete fix, operate or research task gets its own Accepted task RFC, with any numeric tolerance justified there, before it is built (the RFC-0039 pattern). One case and five slots per system are uncalibrated pilot sizes.

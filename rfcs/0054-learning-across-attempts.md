@@ -1,6 +1,6 @@
 # RFC-0054: Learning across attempts
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.x pilot
 - **Prerequisites:** RFC-0002, RFC-0003, RFC-0027, RFC-0049, RFC-0050
 - **Owner decisions:** One fixed prompt per task revision. Owner-local use and outward release require separate typed approvals under RFC-0049.
@@ -65,3 +65,11 @@ How often does the byte limit bind, and how much does the held-out effect vary a
 
 - [Arca decision and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [Immutable run record](0002-run-record-v1.md) · [Clean-room protocol](0003-clean-room-run-protocol.md) · [Sealed trajectories](0016-tamper-evident-record.md)
 - [Five-slot intervals](0027-repeats-and-uncertainty.md) · [Process measures](0030-process-efficiency-ranking.md) · [Unscored pilot precedent](0048-cross-play-matrix.md) · [Owner-local custody](0049-owner-local-held-out-task-pool.md) · [Matched fresh variants](0050-novel-rules-and-generated-variants.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Unscored: it reports beside the composite
+until a later RFC says otherwise. Official pilot evidence waits for RFC-0005 containers; jailed results stay private.
+
+- **Separate track.** Memory and reset sessions never fill a main-index slot and never join a speed series, even when their timing keys match (RFC-0003 `time_key`).
+- **Pilot values.** The 4,096-byte note, five session pairs, the five-position rotation and one transfer variant are uncalibrated pilot values.
