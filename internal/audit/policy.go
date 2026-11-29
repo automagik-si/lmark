@@ -15,9 +15,10 @@ import (
 	"automagik.si/lmark/internal/jail"
 )
 
-const AgentEvidence = "artifacts/integrity/agent.jsonl"
-const AgentRegistryLog = "artifacts/integrity/agent.registry.network.log"
-const AgentRegistrySummary = "artifacts/integrity/agent.registry.json"
+const AgentDirectory = "artifacts/integrity"
+const AgentEvidence = AgentDirectory + "/agent.jsonl"
+const AgentRegistryLog = AgentDirectory + "/agent.registry.network.log"
+const AgentRegistrySummary = AgentDirectory + "/agent.registry.json"
 const CanaryPath = "/lmark-integrity-protected/token"
 
 type Protected struct {
@@ -76,6 +77,18 @@ func appliedMounts(j jail.Jail, setup []string) []jail.Mount {
 
 // OutsideMounts refuses evidence paths reachable through a host bind source.
 func OutsideMounts(path string, j jail.Jail, setup []string) error {
+	var resolved string
+	for ancestor := path; ; ancestor = filepath.Dir(ancestor) {
+		parent, err := filepath.EvalSymlinks(ancestor)
+		if err == nil {
+			tail, _ := filepath.Rel(ancestor, path)
+			resolved = filepath.Join(parent, tail)
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) || ancestor == filepath.Dir(ancestor) {
+			return err
+		}
+	}
 	for _, mount := range appliedMounts(j, setup) {
 		if mount.Source == "" || !filepath.IsAbs(mount.Source) {
 			continue
@@ -84,18 +97,8 @@ func OutsideMounts(path string, j jail.Jail, setup []string) error {
 		if err != nil {
 			return err
 		}
-		for ancestor := path; ; ancestor = filepath.Dir(ancestor) {
-			parent, err := filepath.EvalSymlinks(ancestor)
-			if err == nil {
-				tail, _ := filepath.Rel(ancestor, path)
-				if within(filepath.Join(parent, tail), source) {
-					return fmt.Errorf("audit spool is reachable from sandbox mount %s", mount.Target)
-				}
-				break
-			}
-			if !errors.Is(err, os.ErrNotExist) || ancestor == filepath.Dir(ancestor) {
-				return err
-			}
+		if within(resolved, source) || within(source, resolved) {
+			return fmt.Errorf("audit spool overlaps sandbox mount %s", mount.Target)
 		}
 	}
 	return nil

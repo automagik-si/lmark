@@ -112,8 +112,8 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.BoolVar(&p.allowDrift, "allow-env-drift", false, "prepare although the live environment differs from the lock")
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
 	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")
-	integrityFlag(fs, &p.integrity)
 	if withRun {
+		integrityFlag(fs, &p.integrity)
 		p.gate.bind(fs)
 		fs.StringVar(&p.delivery, "delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		fs.BoolVar(&p.sigstop, "test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")

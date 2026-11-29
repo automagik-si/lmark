@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/hc"
 	"automagik.si/lmark/internal/jail"
@@ -244,7 +245,7 @@ func setReadOnly(dir string) error {
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
 		mode := fs.FileMode(0o555)
-		if dirs[i] == filepath.Join(dir, gate.Evidence) {
+		if dirs[i] == filepath.Join(dir, gate.Evidence) || dirs[i] == filepath.Join(dir, audit.AgentDirectory) {
 			mode = 0o500
 		}
 		if err := os.Chmod(dirs[i], mode); err != nil {
