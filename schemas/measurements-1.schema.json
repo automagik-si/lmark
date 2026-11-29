@@ -596,52 +596,108 @@
    "type": "object"
   },
   "gate": {
-   "additionalProperties": false,
-   "description": "First-light preview verdict (RFC-0007).",
-   "properties": {
-    "checks": {
+   "oneOf": [
+    {
      "additionalProperties": false,
+     "description": "First-light preview verdict (RFC-0007).",
      "properties": {
-      "build.exit": {
+      "checks": {
+       "additionalProperties": false,
+       "properties": {
+        "build.exit": {
+         "type": "boolean"
+        },
+        "install.exit": {
+         "type": "boolean"
+        },
+        "lmark_json.valid": {
+         "type": "boolean"
+        },
+        "serve.entry_status": {
+         "type": "boolean"
+        },
+        "serve.started": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "build.exit",
+        "install.exit",
+        "lmark_json.valid",
+        "serve.entry_status",
+        "serve.started"
+       ],
+       "type": "object"
+      },
+      "passed": {
        "type": "boolean"
       },
-      "install.exit": {
-       "type": "boolean"
-      },
-      "lmark_json.valid": {
-       "type": "boolean"
-      },
-      "serve.entry_status": {
-       "type": "boolean"
-      },
-      "serve.started": {
-       "type": "boolean"
+      "version": {
+       "const": "preview-check/1"
       }
      },
      "required": [
-      "build.exit",
-      "install.exit",
-      "lmark_json.valid",
-      "serve.entry_status",
-      "serve.started"
+      "checks",
+      "passed",
+      "version"
+     ],
+     "type": [
+      "object",
+      "null"
+     ]
+    },
+    {
+     "additionalProperties": false,
+     "description": "Application gate verdict (RFC-0008).",
+     "properties": {
+      "checks": {
+       "additionalProperties": false,
+       "patternProperties": {
+        "^.+$": {
+         "additionalProperties": false,
+         "properties": {
+          "evidence": {
+           "type": "string"
+          },
+          "limit": {},
+          "observed": {},
+          "reason": {
+           "type": "string"
+          },
+          "status": {
+           "enum": [
+            "pass",
+            "fail",
+            "skipped",
+            "unverified"
+           ]
+          }
+         },
+         "required": [
+          "status"
+         ],
+         "type": "object"
+        }
+       },
+       "type": "object"
+      },
+      "passed": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "version": {
+       "const": "app-gate/1"
+      }
+     },
+     "required": [
+      "checks",
+      "passed",
+      "version"
      ],
      "type": "object"
-    },
-    "passed": {
-     "type": "boolean"
-    },
-    "version": {
-     "const": "preview-check/1"
     }
-   },
-   "required": [
-    "checks",
-    "passed",
-    "version"
-   ],
-   "type": [
-    "object",
-    "null"
    ]
   },
   "harness": {
@@ -2326,6 +2382,14 @@
      ],
      "type": [
       "object",
+      "null"
+     ]
+    },
+    "crashes": {
+     "description": "Unexpected exits and fatal health events for RFC-0010, when explicitly measured.",
+     "minimum": 0,
+     "type": [
+      "integer",
       "null"
      ]
     },

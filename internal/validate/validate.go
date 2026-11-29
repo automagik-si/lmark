@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"automagik.si/lmark/internal/keys"
@@ -68,12 +69,7 @@ func (r Result) String() string {
 	return b.String()
 }
 
-var compiled *jsonschema.Schema
-
-func compiledSchema() (*jsonschema.Schema, error) {
-	if compiled != nil {
-		return compiled, nil
-	}
+var compiledSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.Measurements1))
 	if err != nil {
 		return nil, err
@@ -83,13 +79,8 @@ func compiledSchema() (*jsonschema.Schema, error) {
 	if err := c.AddResource("measurements-1.schema.json", doc); err != nil {
 		return nil, err
 	}
-	s, err := c.Compile("measurements-1.schema.json")
-	if err != nil {
-		return nil, err
-	}
-	compiled = s
-	return s, nil
-}
+	return c.Compile("measurements-1.schema.json")
+})
 
 // SchemaErrors validates a record (generic JSON value) against measurements/1.
 func SchemaErrors(record any) []string {
@@ -349,15 +340,25 @@ func Dir(dir string) Result {
 		return Result{{N: 1, Name: "schema", Problems: []string{"run directory unavailable: " + err.Error()}}}
 	}
 	defer lock.Close()
+	_, res := ReadLockedDir(dir)
+	return res
+}
+
+// ReadLockedDir returns the measurements and all six checks. The caller holds a
+// shared or exclusive LockDir for the measurement, manifest and artifact reads.
+func ReadLockedDir(dir string) (map[string]any, Result) {
 	data, err := os.ReadFile(filepath.Join(dir, "measurements.json"))
 	if err != nil {
-		return Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json unreadable: " + err.Error()}}}
+		return nil, Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json unreadable: " + err.Error()}}}
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var rec any
 	if err := dec.Decode(&rec); err != nil {
-		return Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json is not JSON: " + err.Error()}}}
+		return nil, Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json is not JSON: " + err.Error()}}}
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return nil, Result{{N: 1, Name: "schema", OK: false, Problems: []string{"measurements.json has trailing content"}}}
 	}
 	res := Record(rec)
 	m, _ := rec.(map[string]any)
@@ -365,5 +366,5 @@ func Dir(dir string) Result {
 		m = map[string]any{}
 	}
 	out := Result{res[0], Manifest(dir, m)}
-	return append(out, res[1:]...)
+	return m, append(out, res[1:]...)
 }

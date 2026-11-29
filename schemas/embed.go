@@ -7,3 +7,13 @@ import _ "embed"
 //
 //go:embed measurements-1.schema.json
 var Measurements1 []byte
+
+// ExperimentPlan1 is the RFC-0009 experiment plan and ledger schema.
+//
+//go:embed experiment-plan-1.schema.json
+var ExperimentPlan1 []byte
+
+// StabilitySeries1 is the RFC-0010 stability series schema.
+//
+//go:embed stability-series-1.schema.json
+var StabilitySeries1 []byte
