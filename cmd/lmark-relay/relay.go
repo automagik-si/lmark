@@ -136,7 +136,7 @@ func newRelay(cfg config, warn io.Writer) (*Relay, error) {
 			ReqsTotal: p.ReqsTotal, LastDownMS: p.LastDownMS}
 	}
 	r.stats.Set(telemetry.StatUpdatedMS, uint64(time.Now().UnixMilli()))
-	r.log.emit("relay_start", startEv{PID: r.pid, Version: relayVersion, Listen: r.port, Target: r.target,
+	r.log.emit("relay_start", startEv{PID: r.pid, Version: relayVersion, Listen: r.port, Target: r.target, AuditModels: cfg.auditModels,
 		Prev: prev})
 	return r, nil
 }
@@ -220,6 +220,7 @@ func (r *Relay) acceptLoop() {
 		r.total++
 		c := &conn{r: r, id: r.total, peer: peer, opened: time.Now(), client: nc}
 		c.track = newTracker(c.id, r.log, r.stats)
+		c.track.auditModels = r.cfg.auditModels
 		r.active[c.id] = c
 		active := len(r.active)
 		r.stats.Add(telemetry.StatConnsTotal, 1)

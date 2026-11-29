@@ -53,13 +53,14 @@ type browserObserver struct {
 	main                                  string
 	detached                              map[string]bool
 	responses                             map[navigation]int
+	responseID                            map[navigation]string
 	commits                               map[navigation]time.Time
 }
 
 func newObserver(origin, phase string, log io.Writer) *browserObserver {
 	return &browserObserver{origin: origin, phase: phase, log: log, activeTypes: map[string]int{}, attached: make(chan attachment, 256),
 		ready: make(chan attachment, 256), changed: make(chan struct{}, 1), detached: map[string]bool{},
-		responses: map[navigation]int{}, commits: map[navigation]time.Time{}}
+		responses: map[navigation]int{}, responseID: map[navigation]string{}, commits: map[navigation]time.Time{}}
 }
 
 func (o *browserObserver) notify() {
@@ -127,13 +128,15 @@ func (o *browserObserver) event(m cdpMessage) {
 		}
 		var data struct {
 			navigation
-			Type     string `json:"type"`
-			Response struct {
+			Type      string `json:"type"`
+			RequestID string `json:"requestId"`
+			Response  struct {
 				Status int `json:"status"`
 			} `json:"response"`
 		}
 		if json.Unmarshal(m.Params, &data) == nil && data.Type == "Document" && len(o.responses) < 1024 {
 			o.responses[data.navigation] = data.Response.Status
+			o.responseID[data.navigation] = data.RequestID
 			o.notify()
 		}
 	case "Page.frameNavigated":
@@ -203,7 +206,11 @@ func (o *browserObserver) request(kind, raw string) {
 }
 
 func autoAttach(nested bool) map[string]any {
-	filter := []map[string]any{{"type": "browser", "exclude": true}, {"type": "tab", "exclude": true}}
+	// Chromium's own UI is outside the submitted application. Pausing it
+	// can keep the page and its observers from starting.
+	filter := []map[string]any{
+		{"type": "browser", "exclude": true}, {"type": "tab", "exclude": true}, {"type": "browser_ui", "exclude": true},
+	}
 	if nested {
 		// The browser-level session already owns service workers. Attaching to the
 		// same paused worker from its page creates a second debugger pause.

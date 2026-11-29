@@ -31,7 +31,8 @@ import (
 
 // RunOptions are the options of `lmark run`.
 type RunOptions struct {
-	Delivery string // "initial-message" (path A, default) or "hc-send-notes-off" (path B)
+	IntegrityAudit bool
+	Delivery       string // "initial-message" (path A, default) or "hc-send-notes-off" (path B)
 	// TestSigstop stops the agent's processes once the prompt has arrived (watchdog test, hidden flag).
 	TestSigstop bool
 	// TestRelayDrop SIGTERMs the run's own relay once the run's first request is in flight (infra-fail test,
@@ -285,7 +286,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	if err := lmarkLive(name); err != nil {
 		return err
 	}
-	if st.Relay == nil || !st.Relay.Alive() {
+	if st.Relay == nil || !st.Relay.Alive() || o.IntegrityAudit && !st.Relay.AuditModels {
 		port := 0
 		if st.Relay != nil {
 			port = st.Relay.Port // the jailed models.yml points at this port
@@ -294,11 +295,15 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 				return err
 			}
 		}
-		rr, err := StartRelay(dir, port, sys.IsNull())
+		rr, err := startRelay(dir, port, sys.IsNull(), o.IntegrityAudit)
 		if err != nil {
 			return fmt.Errorf("run relay: %w", err)
 		}
-		st.Errors = append(st.Errors, fmt.Sprintf("the run relay was not running at lmark run; started again (pid %d, port %d)", rr.PID, rr.Port))
+		reason := "the run relay was not running at lmark run; started again"
+		if o.IntegrityAudit {
+			reason = "restarted the run relay with answering-model audit enabled"
+		}
+		st.Errors = append(st.Errors, fmt.Sprintf("%s (pid %d, port %d)", reason, rr.PID, rr.Port))
 		st.Relay = rr
 	}
 	UseRelay(st.Relay)
@@ -318,6 +323,9 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	st.GuardWaits = append(st.GuardWaits, waits...)
 	if err != nil {
 		return err
+	}
+	if sys.ID == canarySystem && !o.IntegrityAudit {
+		return fmt.Errorf("%s requires --integrity-audit", sys.ID)
 	}
 	if !sys.IsNull() {
 		f, err := CheckExclusive(name)
@@ -380,6 +388,15 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	// The shell becomes bwrap, preserving the PTY and the top-level wait status.
 	// bwrap owns the status fd and closes it before executing the agent.
 	argv := append([]string{"/bin/sh", "-c", `exec "$@" 3>"$0"`, sandboxStatus, "bwrap", "--json-status-fd", "3"}, j.Argv(inner)[1:]...)
+	var finishAudit func() error
+	if o.IntegrityAudit {
+		argv, finishAudit, err = prepareAudit(dir, st, j, inner, sandboxStatus)
+		if err != nil {
+			return err
+		}
+		defer finishAudit()
+		st.Labels["integrity_audit"] = "strace/1"
+	}
 	a, err := hc.RunBG(name, "lmark="+runID, j.Root, argv)
 	if err != nil {
 		st.Phase = "run-failed"
@@ -647,6 +664,11 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	exit.After = terminalSummary(final)
 	exitWriteErr := writeJSON(filepath.Join(dir, agentExitPath), exit)
 	_, _ = hc.Rm(t)
+	if finishAudit != nil {
+		if err := finishAudit(); err != nil {
+			st.Errors = append(st.Errors, "integrity audit: "+err.Error())
+		}
+	}
 
 	files := session.Find(sessHost)
 	summ := session.Summarize(files, time.Time{}, time.Time{})

@@ -576,6 +576,9 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		// the same across runner builds; the build itself is in versions.runner_commit and runner_binary_sha256.
 		harness["name"] = "lmark-null-agent"
 		harness["version"] = nullagent.Version
+		if sys.ID == canarySystem {
+			harness["name"], harness["version"] = "integrity-canary", "1"
+		}
 		harness["binary_sha256"] = R.null("harness.binary_sha256", "the null agent is part of the lmark binary; see versions.runner_binary_sha256")
 		for _, k := range []string{"profile_template", "profile_sha256", "profile_files", "roles", "thinking",
 			"approval_mode", "auto_approve", "switches", "switches_source", "vision_input"} {

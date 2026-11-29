@@ -60,6 +60,10 @@ func startRegistry(path string, log *os.File) (*registry, error) {
 	if err != nil {
 		return nil, err
 	}
+	return serveRegistry(l, log), nil
+}
+
+func serveRegistry(l net.Listener, log *os.File) *registry {
 	r := &registry{log: log, tarballs: map[string]map[string]bool{}}
 	r.client = &http.Client{
 		Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 15 * time.Second}).DialContext},
@@ -75,7 +79,7 @@ func startRegistry(path string, log *os.File) (*registry, error) {
 	}
 	r.server = &http.Server{Handler: r, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 15 * time.Second, WriteTimeout: 2 * time.Minute}
 	go r.server.Serve(l)
-	return r, nil
+	return r
 }
 
 func (r *registry) record(kind string, allowed bool) {

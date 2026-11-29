@@ -52,6 +52,7 @@ const usageText = `usage: lmark-relay [listen_port] [target_port] [--log PATH] [
   --log PATH       or LMARK_RELAY_LOG; default $XDG_STATE_HOME/inkling-relay/relay.jsonl; "-" disables
   --stats PATH     or LMARK_RELAY_STATS; default relay.stats next to the log; "-" disables
   --upstream-tcp   or LMARK_RELAY_UPSTREAM_TCP; connect to HOST:PORT instead of incus exec
+  --audit-models   include a bounded answering-model identifier in per-run events
   --null-agent     serve a local models health response with no upstream
   --incus-target   default gpu-host-os:gpu-workbench
   --incus-project  default arcak-svc
@@ -63,7 +64,8 @@ type config struct {
 	logPath      string // "" = disabled
 	statsPath    string // "" = disabled
 	upstreamTCP  string // "" = incus exec
-	nullAgent    bool   // local sandbox health response, no upstream
+	auditModels  bool
+	nullAgent    bool // local sandbox health response, no upstream
 	incusTarget  string
 	incusProject string
 
@@ -85,6 +87,10 @@ func parseArgs(args []string, getenv func(string) string) (config, error) {
 		a := args[i]
 		if a == "-h" || a == "--help" {
 			return cfg, errHelp
+		}
+		if a == "--audit-models" {
+			cfg.auditModels = true
+			continue
 		}
 		if a == "--null-agent" {
 			cfg.nullAgent = true

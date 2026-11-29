@@ -43,6 +43,11 @@ func (d dependencies) empty() bool {
 	return len(d.Dependencies)+len(d.Development)+len(d.Optional)+len(d.Peer)+len(d.Workspaces) == 0
 }
 
+type installedIdentity struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
 type lockedPackage struct {
 	dependencies
 	Name      string `json:"name"`
@@ -233,13 +238,14 @@ func stripDependencies(work, holding string) error {
 	return nil
 }
 
-func (l packageLock) verify(work string, fetched map[string]map[string]bool) error {
+func (l packageLock) verify(work string, fetched map[string]map[string]bool) ([]installedIdentity, error) {
 	root, err := os.OpenRoot(work)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer root.Close()
 	seen := map[string]bool{}
+	graph := []installedIdentity{}
 	var checkTree func(string) error
 	checkTree = func(base string) error {
 		info, err := root.Lstat(base)
@@ -299,6 +305,7 @@ func (l packageLock) verify(work string, fetched map[string]map[string]bool) err
 				}
 			}
 			seen[path] = true
+			graph = append(graph, installedIdentity{Path: path, Name: actual.Name})
 			if !p.Link {
 				nested := path + "/node_modules"
 				if _, err := root.Lstat(nested); !errors.Is(err, os.ErrNotExist) {
@@ -312,18 +319,18 @@ func (l packageLock) verify(work string, fetched map[string]map[string]bool) err
 	}
 	trees, err := dependencyTrees(work)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, path := range trees {
 		rel, _ := filepath.Rel(work, path)
 		if err := checkTree(filepath.ToSlash(rel)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for path, p := range l.Packages {
 		if installedPackage(path) && !seen[path] && !p.Optional {
-			return errors.New("required locked package is absent after install")
+			return nil, errors.New("required locked package is absent after install")
 		}
 	}
-	return nil
+	return graph, nil
 }

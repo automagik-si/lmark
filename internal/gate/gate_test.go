@@ -128,10 +128,10 @@ func TestLockRequiresObservedRegistryIntegrity(t *testing.T) {
 	if err := lock.sources(); err != nil {
 		t.Fatal(err)
 	}
-	if err := lock.verify(dir, nil); err == nil {
+	if _, err := lock.verify(dir, nil); err == nil {
 		t.Fatal("lock verification accepted an unobserved tarball")
 	}
-	if err := lock.verify(dir, registry.tarballs); err != nil {
+	if _, err := lock.verify(dir, registry.tarballs); err != nil {
 		t.Fatal(err)
 	}
 }

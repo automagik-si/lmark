@@ -27,7 +27,7 @@ func (r *Runner) gateBeforeSeal(ctx context.Context, dir string, st *State, hidd
 		return gate.Verdict{}, err
 	}
 	return gate.Verify(ctx, gate.Options{Repo: r.Repo, Task: st.Task, RunID: st.RunID, Isolation: "bubblewrap", Archive: archive,
-		ArchiveSHA256: sha, HiddenFixtures: hidden, Output: filepath.Join(dir, gate.Evidence)})
+		ArchiveSHA256: sha, HiddenFixtures: hidden, Output: filepath.Join(dir, gate.Evidence), Audit: st.Labels["integrity_audit"] != ""})
 }
 
 // Gate verifies a completed run. A sealed run gets a derived evidence directory
@@ -47,7 +47,8 @@ func (r *Runner) Gate(ctx context.Context, runID, hidden, output string) (gate.V
 			TaskVersion string `json:"task_version"`
 		} `json:"versions"`
 		Run struct {
-			ID string `json:"id"`
+			ID     string            `json:"id"`
+			Labels map[string]string `json:"labels"`
 		} `json:"run"`
 		Environment struct {
 			Isolation string `json:"isolation"`
@@ -121,9 +122,14 @@ func (r *Runner) Gate(ctx context.Context, runID, hidden, output string) (gate.V
 	if err := outsideRun(output, sealed); err != nil {
 		return gate.Verdict{}, "", err
 	}
+	recordSHA, _, err := taskmanifest.SHA256File(filepath.Join(dir, "measurements.json"))
+	if err != nil {
+		return gate.Verdict{}, "", err
+	}
 	task, _, _ := strings.Cut(runID, "/")
 	verdict, err := gate.Verify(ctx, gate.Options{Repo: r.Repo, Task: task, TaskVersion: record.Versions.TaskVersion, RunID: runID, Isolation: record.Environment.Isolation,
-		Archive: filepath.Join(dir, workspaceArchive), ArchiveSHA256: archiveSHA, HiddenFixtures: hidden, Output: output})
+		Archive: filepath.Join(dir, workspaceArchive), ArchiveSHA256: archiveSHA, HiddenFixtures: hidden, Output: output,
+		Audit: record.Run.Labels["integrity_audit"] != "", RecordSHA256: recordSHA})
 	return verdict, output, err
 }
 

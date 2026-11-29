@@ -185,6 +185,12 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	defer endProbe()
 	v.screenshot(probe, c, session, name, size)
 	v.data(probe, c, session, name, want, forbid)
+	if v.Audit {
+		o.mu.Lock()
+		request := o.responseID[nav]
+		o.mu.Unlock()
+		v.contentEvidence(probe, c, session, nav.Frame, request, copy, name, entry)
+	}
 	o.mu.Lock()
 	detachedDuringProbe = o.detached[o.main]
 	o.mu.Unlock()
