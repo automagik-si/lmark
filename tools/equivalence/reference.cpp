@@ -144,7 +144,7 @@ int main(int argc, char ** argv) {
         model_params.devices = vocab_only ? nullptr : devices;
         // The 48 visits share 24 sets of weights. A 50:50 visit split
         // assigns almost all first-use tensors to CUDA0.
-        const float visit_split[] = {30.0f, 70.0f};
+        const float visit_split[] = {36.0f, 64.0f};
         model_params.tensor_split = vocab_only ? nullptr : visit_split;
         std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
             llama_model_load_from_file(argv[2], model_params), llama_model_free);
@@ -165,6 +165,7 @@ int main(int argc, char ** argv) {
         cp.n_seq_max = 1;
         cp.type_k = cp.type_v = GGML_TYPE_F16;
         cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+        cp.swa_full = false;
         std::unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model.get(), cp), llama_free);
         if (!ctx || llama_n_ctx(ctx.get()) < context_size) {
             throw std::runtime_error("reference context capacity unavailable");
