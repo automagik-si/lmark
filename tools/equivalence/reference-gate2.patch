@@ -1,0 +1,106 @@
+--- reference.cpp
++++ reference.cpp
+@@ -5,0 +6 @@
++#include <array>
+@@ -54 +55,2 @@
+-                     int limit, bool report_logprobs) {
++                     int limit, bool report_logprobs, const std::vector<llama_token> & forced,
++                     const std::vector<std::array<llama_token, 5>> & requested) {
+@@ -88,19 +90,37 @@
+-            std::partial_sort(ranked.begin(), ranked.begin() + 5, ranked.end(), [logits](int a, int b) {
+-                if (logits[a] == logits[b]) {
+-                    return a < b;
+-                }
+-                return logits[a] > logits[b];
+-            });
+-            const double normalizer = std::log(mass);
+-            std::cout << "{\"argmax\":" << token << ",\"top5\":[";
+-            for (int rank = 0; rank < 5; ++rank) {
+-                const auto id = ranked[rank];
+-                if (!std::isfinite(logits[id])) {
+-                    throw std::runtime_error("fewer than five finite reference logprobs");
+-                }
+-                if (rank) {
+-                    std::cout << ',';
+-                }
+-                std::cout << '[' << id << ',' << (logits[id] - max_logit - normalizer) << ']';
+-            }
+-            std::cout << "]}" << std::endl;
++            if (!requested.empty()) {
++                const double normalizer = std::log(mass);
++                std::cout << "{\"argmax\":" << token << ",\"logprobs\":{";
++                for (size_t k = 0; k < requested[step].size(); ++k) {
++                    const auto id = requested[step][k];
++                    if (k) {
++                        std::cout << ',';
++                    }
++                    std::cout << '"' << id << "\":";
++                    if (std::isfinite(logits[id])) {
++                        std::cout << (logits[id] - max_logit - normalizer);
++                    } else {
++                        std::cout << "\"-inf\"";
++                    }
++                }
++                std::cout << "}}" << std::endl;
++            } else {
++                std::partial_sort(ranked.begin(), ranked.begin() + 5, ranked.end(), [logits](int a, int b) {
++                    if (logits[a] == logits[b]) {
++                        return a < b;
++                    }
++                    return logits[a] > logits[b];
++                });
++                const double normalizer = std::log(mass);
++                std::cout << "{\"argmax\":" << token << ",\"top5\":[";
++                for (int rank = 0; rank < 5; ++rank) {
++                    const auto id = ranked[rank];
++                    if (!std::isfinite(logits[id])) {
++                        throw std::runtime_error("fewer than five finite reference logprobs");
++                    }
++                    if (rank) {
++                        std::cout << ',';
++                    }
++                    std::cout << '[' << id << ',' << (logits[id] - max_logit - normalizer) << ']';
++                }
++                std::cout << "]}" << std::endl;
++            }
+@@ -109 +129 @@
+-        if (token == eos) {
++        if (forced.empty() && token == eos) {
+@@ -113 +133,2 @@
+-            decode(ctx, batch.get(), &token, 1, count + step, true);
++            const auto next = forced.empty() ? token : forced[step];
++            decode(ctx, batch.get(), &next, 1, count + step, true);
+@@ -128,2 +149,2 @@
+-        if (argc != 3 || (std::strcmp(argv[1], "vocab") && std::strcmp(argv[1], "serve"))) {
+-            throw std::runtime_error("usage: reference vocab|serve model.gguf");
++        if ((argc != 3 && argc != 4) || (std::strcmp(argv[1], "vocab") && std::strcmp(argv[1], "serve"))) {
++            throw std::runtime_error("usage: reference vocab|serve model.gguf [first-device-split]");
+@@ -149 +170,5 @@
+-        const float visit_split[] = {36.0f, 64.0f};
++        const int first_device = argc == 4 ? std::stoi(argv[3]) : 36;
++        if (first_device < 1 || first_device > 99) {
++            throw std::runtime_error("invalid layer-visit split");
++        }
++        const float visit_split[] = {static_cast<float>(first_device), static_cast<float>(100 - first_device)};
+@@ -182 +207 @@
+-            if ((mode != 'D' && mode != 'C') || limit < 1 || limit > (mode == 'D' ? 64 : 2048)
++            if ((mode != 'D' && mode != 'F' && mode != 'C') || limit < 1 || limit > (mode == 'C' ? 8192 : 64)
+@@ -192 +217,17 @@
+-            generate(ctx.get(), vocab_size, input, limit, mode == 'D');
++            std::vector<llama_token> forced;
++            std::vector<std::array<llama_token, 5>> requested;
++            if (mode == 'F') {
++                forced.resize(limit);
++                requested.resize(limit);
++                for (int step = 0; step < limit; ++step) {
++                    if (!(std::cin >> forced[step]) || forced[step] < 0 || forced[step] >= vocab_size) {
++                        throw std::runtime_error("invalid forced reference token");
++                    }
++                    for (auto & id : requested[step]) {
++                        if (!(std::cin >> id) || id < 0 || id >= vocab_size) {
++                            throw std::runtime_error("invalid requested logprob ID");
++                        }
++                    }
++                }
++            }
++            generate(ctx.get(), vocab_size, input, limit, mode != 'C', forced, requested);

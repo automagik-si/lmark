@@ -48,3 +48,24 @@ python3 -B tools/equivalence/isolate.py /models/results/w38-preflight.ID/inkling
 ```
 
 `without-N` reverts patch N, using the order recorded by the frozen manifest. `prefix-N` keeps patches 1 through N. `full` runs all patches through the same copied launch to check reapplication. Each arm keeps its launch digest, reverted file digests, engine log and available score evidence. A startup failure has no numerical verdict. Before entering this follow-up window, the launcher repeats the Herdr checks and verifies the active service queue.
+
+## Run RFC-0058 gate/2
+
+Create a mode-700 `inkling-equivalence-2` directory next to the frozen `inkling-equivalence-1` directory and stage this tool directory as `inkling-equivalence-2/equivalence`. Check the live argv, ordered patch digests and effective config against the frozen manifest before fetching the pinned control. The RFC names the model, revision, byte count and SHA-256.
+
+In gpu-workbench, with the pinned file in the model store, build the protocol extension and run preflight.
+
+```bash
+root=/models/results/w38-preflight.lhzNDQ
+source=$root/inkling-equivalence-1
+output=$root/inkling-equivalence-2
+control=/models/gguf/Inkling-2-Mini-UD-Q4_K_M.gguf
+export PYTHONDONTWRITEBYTECODE=1
+nice -n 15 bash "$output/equivalence/build-reference-gate2.sh" "$root" "$output/reference-gate2"
+nice -n 15 /models/engines/vllm/.venv/bin/python "$output/equivalence/gate2_run.py" \
+  preflight "$source" "$output" "$control"
+```
+
+Run `python3 -B tools/equivalence/window2.py <control-path>` from the build host with the owner go-ahead. The window teacher-forces the control on the gate/1 continuation, runs Q8 coding at 8,192 tokens, then restores and verifies the agent-serving unit. It submits NVFP4 coding only if Q8 qualified.
+
+After the window ends, run `python3 -B "$output/equivalence/gate2.py" "$source" "$output"` inside gpu-workbench. The scorer uses nearest-rank p95 and writes `result.json` in the gate/2 directory. Exit codes 0, 1 and 2 mean pass, differs and inconclusive.
