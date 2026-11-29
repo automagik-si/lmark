@@ -163,18 +163,32 @@ func (a audit) text(data []byte, where string, depth int) {
 	for i, part := range base64Token.FindAllStringIndex(s, -1) {
 		token := s[part[0]:part[1]]
 		b, err := decode64(token)
-		if a.inert && err == nil && mediaFormat("", b) != "" {
-			a.finding(matchRule{clearance, "encoded-media", "judge text contains an encoded media signature"}, where)
+		if err == nil {
+			a.encodedMedia(b, where)
 		}
 		if err == nil && len(b) >= 6 && printable(b) {
 			a.text(b, where+fmt.Sprintf("/base64:%d", i+1), depth+1)
 		}
 		if len(token) >= 12 && hexToken.MatchString(token) {
-			if b, err := hex.DecodeString(token); err == nil && printable(b) {
-				a.text(b, where+fmt.Sprintf("/hex:%d", i+1), depth+1)
+			if b, err := hex.DecodeString(token); err == nil {
+				a.encodedMedia(b, where)
+				if printable(b) {
+					a.text(b, where+fmt.Sprintf("/hex:%d", i+1), depth+1)
+				}
 			}
 		}
 	}
+}
+
+func (a audit) encodedMedia(b []byte, where string) {
+	if mediaFormat("", b) == "" {
+		return
+	}
+	if a.inert {
+		a.finding(matchRule{clearance, "encoded-media", "judge text contains an encoded media signature"}, where)
+		return
+	}
+	a.add(clearance, "media-unavailable", where, "embedded media has no complete frame inspection", 2)
 }
 
 func (a audit) data(value, where string, depth int) {

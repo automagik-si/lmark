@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-const scannerVersion = "scrub/1"
+const scannerVersion = "scrub/2"
 const policyVersion = "publication-privacy/1"
 
 const (

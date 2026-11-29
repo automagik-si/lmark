@@ -19,10 +19,12 @@ import (
 const reportGroup = "scrub/reports"
 
 type Input struct {
-	Path   string `json:"path"`
-	Source string `json:"source"`
-	SHA256 string `json:"sha256"`
-	Kind   string `json:"kind"`
+	Path        string `json:"path"`
+	Source      string `json:"source"`
+	SHA256      string `json:"sha256"`
+	Kind        string `json:"kind"`
+	MediaIndex  string `json:"media_index,omitempty"`
+	MediaReview string `json:"media_review,omitempty"`
 }
 
 type ToolPin struct {
@@ -43,6 +45,7 @@ type Plan struct {
 	Clearance     string            `json:"clearance"`
 	Container     string            `json:"container_clearance"`
 	Integrity     string            `json:"integrity_report"`
+	MediaTools    string            `json:"media_tools_sha256,omitempty"`
 }
 
 type Options struct {
@@ -88,6 +91,7 @@ type Report struct {
 	InventoryDigest     string           `json:"inventory_sha256,omitempty"`
 	Inventory           []Entry          `json:"inventory,omitempty"`
 	Media               string           `json:"media"`
+	MediaScans          []MediaEvidence  `json:"media_scans,omitempty"`
 	Replay              []ReplayEvidence `json:"replay,omitempty"`
 	Findings            []Finding        `json:"findings"`
 	Exit                int              `json:"exit"`
@@ -101,14 +105,17 @@ type candidate struct {
 	written    int
 	replays    map[string]bool
 	referenced map[string][]reference
+	mediaItems map[string]Input
+	frames     map[string]inspectedFrame
 }
 
 func newCandidate(o Options) *candidate {
 	o.Dictionary = o.Dictionary.normalized()
 	return &candidate{opts: o, scanner: scanner{o.Dictionary, &Report{
 		Version: scannerVersion, PolicyVersion: policyVersion, ScannerDigest: o.ScannerDigest,
-		Media: "no frame clearance available", Findings: []Finding{}}, maxScan, 0},
-		expected: map[string]Entry{}, replays: map[string]bool{}, referenced: map[string][]reference{}}
+		Media: "none included", Findings: []Finding{}}, maxScan, 0},
+		expected: map[string]Entry{}, replays: map[string]bool{}, referenced: map[string][]reference{},
+		mediaItems: map[string]Input{}, frames: map[string]inspectedFrame{}}
 }
 
 func (c *candidate) audit(sum string) audit {
@@ -123,7 +130,7 @@ func Stage(ctx context.Context, o Options) (*Report, string, error) {
 		defer s.root.Close()
 		c.stage(ctx, s, evidence)
 	}
-	c.inventory, _ = c.readInventory(true)
+	c.inventory, _ = c.readInventory(ctx, true)
 	if len(c.inventory) != 0 {
 		c.report.InventoryDigest, _ = jcs.SHA256Key(c.inventory)
 	}
@@ -132,6 +139,12 @@ func Stage(ctx context.Context, o Options) (*Report, string, error) {
 	}
 	if ctx.Err() != nil {
 		c.audit("").gap("interrupted", "scan", "scanner interrupted")
+	}
+	if len(c.mediaItems) > 0 {
+		c.report.Media = "blocked"
+		if c.report.Exit == 0 {
+			c.report.Media = "cleared"
+		}
 	}
 	if c.report.Exit == 0 {
 		// Only the digest is recorded for blocked candidates, so reports
@@ -204,7 +217,8 @@ func (c *candidate) source(ctx context.Context) (*source, clearanceEvidence) {
 }
 
 func validatePlan(p Plan) error {
-	if p.Version != "scrub-plan/1" || len(p.Inputs) > maxItems || len(p.Destinations) > maxItems {
+	if p.Version != "scrub-plan/1" || len(p.Inputs) > maxItems || len(p.Destinations) > maxItems ||
+		p.MediaTools != "" && !digestRE.MatchString(p.MediaTools) {
 		return errors.New("publication inventory plan is missing or unsupported")
 	}
 	seen := map[string]bool{"result.json": true, "integrity.json": true, "withheld-media.txt": true}
@@ -215,7 +229,15 @@ func validatePlan(p Plan) error {
 		}
 		seen[item.Path] = true
 		switch item.Kind {
-		case "methodology", "report", "source", "explorer", "asset", "caption", "media":
+		case "media":
+			if item.MediaIndex != "" && !digestRE.MatchString(item.MediaIndex) ||
+				item.MediaReview != "" && !digestRE.MatchString(item.MediaReview) {
+				return errors.New("inventory item has an invalid media evidence pin")
+			}
+		case "methodology", "report", "source", "explorer", "asset", "caption":
+			if item.MediaIndex != "" || item.MediaReview != "" {
+				return errors.New("media evidence belongs on a declared media item")
+			}
 		default:
 			return errors.New("inventory item kind is unsupported")
 		}
@@ -248,6 +270,9 @@ func (c *candidate) stage(ctx context.Context, s *source, evidence clearanceEvid
 	privateArtifacts := s.privateArtifactDigests()
 	for i, item := range p.Inputs {
 		loc := fmt.Sprintf("input:%d", i+1)
+		if item.Kind == "media" {
+			c.mediaItems[item.Path] = item
+		}
 		b, err := readFile(c.opts.Verifier.Root, "scrub/inputs/"+item.Source, maxFile)
 		a := c.audit(item.SHA256)
 		if err != nil || digest(b) != item.SHA256 {
@@ -261,9 +286,6 @@ func (c *candidate) stage(ctx context.Context, s *source, evidence clearanceEvid
 		}
 		if evidence.Source[item.Source] != item.SHA256 {
 			a.finding(matchRule{clearance, "rejected-brand", "source bytes lack clearance for intended use"}, loc)
-		}
-		if item.Kind == "media" {
-			a.add(clearance, "media-unavailable", loc, "media clearance unavailable", 2)
 		}
 		c.write(item.Path, b, false)
 	}
@@ -297,7 +319,7 @@ func (c *candidate) write(name string, b []byte, replay bool) {
 	c.replays[name] = replay
 }
 
-func (c *candidate) readInventory(scan bool) ([]Entry, error) {
+func (c *candidate) readInventory(ctx context.Context, scan bool) ([]Entry, error) {
 	var items []Entry
 	available := map[string]bool{}
 	dirs := map[string]bool{}
@@ -306,6 +328,9 @@ func (c *candidate) readInventory(scan bool) ([]Entry, error) {
 	err := fs.WalkDir(c.opts.Stage.FS(), ".", func(name string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if name == "." {
 			return nil
@@ -335,7 +360,8 @@ func (c *candidate) readInventory(scan bool) ([]Entry, error) {
 		if scan {
 			loc := fmt.Sprintf("item:%d", len(items))
 			a := c.audit(item.Digest)
-			if c.expected[name] != item {
+			same := c.expected[name] == item
+			if !same {
 				a.gap("stage-changed", loc, "candidate differs from declared staged bytes")
 			}
 			a.mockPaths = c.replays[name]
@@ -343,7 +369,15 @@ func (c *candidate) readInventory(scan bool) ([]Entry, error) {
 			a.ref = func(value, where, sri string) {
 				c.referenced[name] = append(c.referenced[name], reference{value, where, sri})
 			}
-			a.content(name, b, loc, 0, c.replays[name], name == "result.json")
+			if spec, media := c.mediaItems[name]; media && same {
+				format := stagedMediaFormat(name, b)
+				if format == ".png" {
+					a.media(format, b, loc, 1)
+				}
+				c.inspectMedia(ctx, spec, b, format, loc)
+			} else {
+				a.content(name, b, loc, 0, c.replays[name], name == "result.json")
+			}
 		}
 		return nil
 	})
@@ -364,7 +398,7 @@ func (c *candidate) readInventory(scan bool) ([]Entry, error) {
 		}
 		// Read the exact tree again without scanning. A changed file, extra
 		// path or unreadable item while scanning is an incomplete scan.
-		fresh, recheckErr := c.readInventory(false)
+		fresh, recheckErr := c.readInventory(ctx, false)
 		if recheckErr != nil || !slices.Equal(items, fresh) {
 			c.audit("").gap("stage-changed", "stage", "candidate changed during scan")
 		}
@@ -417,17 +451,21 @@ func Check(ctx context.Context, o Options, pin string, release bool) (int, error
 		report.Measurements != s.measurement || report.Manifest != s.manifest || report.Seal != s.seal || report.Revision != s.revision {
 		return 2, errors.New("source or scan policy changed since scrub")
 	}
-	got, err := c.readInventory(false)
+	got, err := c.readInventory(ctx, false)
 	pin, digestErr := jcs.SHA256Key(got)
 	if err != nil || digestErr != nil || !slices.Equal(got, report.Inventory) || pin != report.InventoryDigest ||
 		len(got) == 0 || len(report.Findings) != 0 || ctx.Err() != nil {
 		return 2, errors.New("candidate inventory changed since scrub")
 	}
+	if err := c.checkMediaHandoff(ctx, report, got); err != nil {
+		return 2, err
+	}
 	if !release {
 		return 0, nil
 	}
+	mediaReady := o.Plan.WithholdMedia != "" || report.Media == "cleared"
 	if c.report.Exit != 0 || !c.report.ContainerEligible || c.report.Clearance == "" || c.report.Clearance != report.Clearance || evidence.Inventory != pin ||
-		o.Plan.Target == "" || o.Plan.WithholdMedia == "" || report.Integrity == "" {
+		o.Plan.Target == "" || !mediaReady || report.Integrity == "" {
 		return 1, errors.New("candidate did not pass the container and brand release queue gates")
 	}
 	return 0, nil

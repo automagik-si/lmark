@@ -124,6 +124,7 @@ func TestDecodingAndPolicyErrors(t *testing.T) {
 		{"pane.txt", []byte("run in panel %42"), 1},
 		{"archive.tar.gz", archive.Bytes(), 1},
 		{"embedded.txt", []byte("data:text/plain;base64," + base64.StdEncoding.EncodeToString([]byte(seed))), 1},
+		{"embedded-still.json", []byte(`{"blob":"` + base64.StdEncoding.EncodeToString(makePNG(t, seed)) + `"}`), 2},
 		{"invalid.png", []byte("synthetic bytes, not valid PNG"), 2},
 		{"invalid.zip", []byte(seed), 2},
 		{"invalid.html", []byte("<p>data:text/plain;base64,%%%</p>"), 2},

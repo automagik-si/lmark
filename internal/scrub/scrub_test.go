@@ -223,6 +223,12 @@ func TestTextOnlyAndHandoff(t *testing.T) {
 			if code, _ := Check(ctx, o, digest([]byte("missing receipt")), false); code != 2 {
 				t.Fatalf("missing receipt exit %d", code)
 			}
+			unexpected := *r
+			unexpected.Exit = 77
+			invalid := put(t, o.Verifier, reportGroup, unexpected)
+			if code, _ := Check(ctx, o, invalid, true); code != 2 {
+				t.Fatalf("unexpected scrub exit admitted to release queue: %d", code)
+			}
 			if err := o.Stage.WriteFile("result.json", append([]byte{' '}, []byte("changed")...), 0o600); err != nil {
 				t.Fatal(err)
 			}
