@@ -85,3 +85,11 @@ Can the pinned browser adapters observe every required control from a separate d
   collateral, and must pass everything else. `starter-only` declares the hidden-fixture cases of `viewer.bt`,
   `viewer.pareto` and `viewer.distribution` as collateral; its public-set cases and the fixture-independent probes must
   pass.
+- **Collateral is derived, not observed (lead ruling, 2026-11-29, after W12).** Probes always use the fixture plan,
+  never the data a viewer happens to serve. A broken control's collateral is every case whose required entity (run,
+  pair, system, value) comes from the data its mutation removes or replaces, computed from the fixtures alone. For
+  `starter-only` that is every hidden-set case of `viewer.data`, `viewer.bt`, `viewer.pareto` and
+  `viewer.distribution`, the hidden-set arena cases of `viewer.offline` and `viewer.keyboard`, and the hidden-set run
+  drill-down cases, because the starter and hidden sets share no eligible pair, run ID or media digest. An expectation
+  file amended after a matrix started records its fixture derivation and its amendment time, and that control's
+  matrix is run again under it; observed results are never the reason for an amendment.
