@@ -2,6 +2,7 @@ package gate
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -12,6 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"automagik.si/lmark/internal/app"
+	"automagik.si/lmark/internal/jail"
 )
 
 func TestPixelThreshold(t *testing.T) {
@@ -129,6 +133,50 @@ func TestLockRequiresObservedRegistryIntegrity(t *testing.T) {
 	}
 	if err := lock.verify(dir, registry.tarballs); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSubmittedLockCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name, filename, contents, status, reason string
+	}{
+		{"Yarn", "yarn.lock", "", "unverified", "v1 verifies npm lockfile v2/v3 only (found yarn.lock)"},
+		{"pnpm", "pnpm-lock.yaml", "", "unverified", "v1 verifies npm lockfile v2/v3 only (found pnpm-lock.yaml)"},
+		{"Bun text", "bun.lock", "", "unverified", "v1 verifies npm lockfile v2/v3 only (found bun.lock)"},
+		{"Bun binary", "bun.lockb", "", "unverified", "v1 verifies npm lockfile v2/v3 only (found bun.lockb)"},
+		{"missing", "", "", "fail", "declared dependencies require a lockfile"},
+		{"malformed npm", "package-lock.json", "{", "fail", "expected a resolved npm lockfile version 2 or 3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := jail.Jail{Root: t.TempDir()}
+			if err := os.Mkdir(j.Work(), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, contents string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(j.Work(), name), []byte(contents), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("package.json", `{"dependencies":{"demo":"1.0.0"}}`)
+			if tc.filename != "" {
+				write(tc.filename, tc.contents)
+			}
+			v := verification{verdict: Verdict{Checks: map[string]Check{"install": {Status: "skipped"}}}}
+			if v.install(context.Background(), j, app.Config{}) {
+				t.Fatal("install continued despite an unusable lock")
+			}
+			check := v.verdict.Checks["lock"]
+			if check.Status != tc.status || check.Reason != tc.reason {
+				t.Fatalf("lock check = %+v, want %s with reason %q", check, tc.status, tc.reason)
+			}
+			if tc.status == "unverified" && check.Observed != tc.filename {
+				t.Fatalf("observed lock = %v, want %q", check.Observed, tc.filename)
+			}
+			if v.status("install") != "skipped" {
+				t.Fatal("install check was not skipped")
+			}
+		})
 	}
 }
 

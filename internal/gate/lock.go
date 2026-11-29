@@ -23,6 +23,14 @@ type packageLock struct {
 	Packages map[string]lockedPackage `json:"-"`
 }
 
+type unsupportedLockError struct {
+	filename string
+}
+
+func (e *unsupportedLockError) Error() string {
+	return "v1 verifies npm lockfile v2/v3 only (found " + e.filename + ")"
+}
+
 type dependencies struct {
 	Dependencies map[string]string `json:"dependencies"`
 	Development  map[string]string `json:"devDependencies"`
@@ -100,8 +108,10 @@ func readPackageLock(work string) (packageLock, error) {
 		return packageLock{Path: name, Format: fmt.Sprintf("npm/%d", lock.Version), SHA256: hex.EncodeToString(sum[:]), Packages: lock.Packages}, nil
 	}
 	for _, name := range []string{"yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb"} {
-		if _, err := root.Lstat(name); err == nil || !errors.Is(err, os.ErrNotExist) {
-			return packageLock{}, errors.New("unsupported dependency lockfile")
+		if _, err := root.Lstat(name); err == nil {
+			return packageLock{}, &unsupportedLockError{filename: name}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return packageLock{}, err
 		}
 	}
 	if !manifest.empty() {

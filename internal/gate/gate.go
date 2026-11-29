@@ -556,7 +556,13 @@ func (v *verification) command(ctx context.Context, j jail.Jail, phase string, o
 func (v *verification) install(ctx context.Context, j jail.Jail, cfg app.Config) bool {
 	lock, err := readPackageLock(j.Work())
 	if err != nil {
-		v.check("lock", "fail", nil, "resolved, unchanged lockfile or empty graph", err.Error(), "")
+		const limit = "resolved, unchanged lockfile or empty graph"
+		var unsupported *unsupportedLockError
+		if errors.As(err, &unsupported) {
+			v.check("lock", "unverified", unsupported.filename, limit, err.Error(), "")
+		} else {
+			v.check("lock", "fail", nil, limit, err.Error(), "")
+		}
 		return false
 	}
 	v.metadata("lock_before", lock)
