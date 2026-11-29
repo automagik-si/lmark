@@ -211,3 +211,41 @@ passes under gate/2. (D) stays stopped until A passes.
 - The agent-serving engine was restored and verified (argv, six patch digests, config `f3c768c1...`, 262144).
 - Any fix of the residual bin or the fixture is gate/3, to be decided and published before any rescoring.
   Report `docs/reports/2026-11-29-w45-gate2-report.md`.
+- The defect that gave NVFP4 infinite KL was in the gate/2 spec as jointly decided (orchestrator seat seat-8f5c69 with Gemini 4
+  Neon, written into this RFC by the lmark Lead). gate/2's verdict stays on record verbatim.
+
+## Gate revision 3 (`gate/3`, published 2026-11-29, before any gate/3 scoring)
+
+Decided by the orchestrator seat seat-8f5c69 with Gemini 4 Neon as approver, under the owner's delegation; followed verbatim from
+`~/lmark-notes/decisions/2026-11-29-rfc0058-gate3.md`. gate/3 is the **last metric revision allowed**
+on the frozen `inkling-equivalence/1` rows (`reference.json` `1481a82d...`, `candidate.json` `7b088249...`).
+Before scoring, the live NVFP4 argv, patch digests and config digest must still match gate/1.
+
+**(a) Numerical, offline, first.** Same six bins as gate/2, with these changes:
+1. Validity guard on both sides, fixed and independent of tau: the five recorded probabilities must sum to at most
+   `1 + 1e-5`; a position over it is invalid and fails its group.
+2. Residual `r = max(0, 1 - sum)` on each side, then the floor **tau = 1e-6 on the residual bin only**:
+   `r' = max(r, tau)`. The five reference-token bins are never floored: positive reference mass on a token with zero
+   candidate mass is still infinite and fails the group.
+3. Renormalise each side's six bins to sum 1, then `KL = sum p ln(p/q)`. Any NaN or infinity left fails the group.
+4. The Q4_K_M control is rescored with the identical formula; its mean should move negligibly (a material shift is a
+   red flag, reported). Pass rule per group unchanged: top-1 >= 90%, `mean_KL(NVFP4) <= mean_KL(Q4) + 0.02`,
+   `mean_KL(NVFP4) <= 0.10`.
+5. Reported, not gated: the same table at tau 1e-9 and 1e-4 (the verdict comes from 1e-6 alone, and any verdict flip
+   across the three is flagged); per group, the count of positions floored on both sides (`r_p < tau` and
+   `r_q < tau`) and floored on the candidate side only (`r_p >= tau`, `r_q < tau`), with the largest `r_p` among the
+   latter; mean, p95 and max per group.
+If (a) fails, gate/3 fails and no GPU window is spent on (b).
+
+**(b) Coding, only if (a) passes.** Before any window, read the cents transcript in the saved `q8-coding.json` and
+confirm the 8,192-token cap came from a thinking loop on the prompt, not a stop-token, template, EOS or
+sliding-window defect; if it is a harness defect, stop and fix the harness. Cents is recorded as **disqualified:
+reference hit the 8,192 cap**, with its diagnosed failure mode. The four tasks Q8 passed (intervals, csv,
+dependencies, splice) are pinned as the 4/4 coding gate for Inkling-2-Mini, D-knob reruns of A included, without
+re-running Q8. The ">= 4 of 5 qualify" fallback applies to `inkling-equivalence/1` only; fixture-v2 restores the
+strict 5/5 reference bar before the next model. One exclusive W38-guarded window, serialised with B and C: NVFP4 on
+all five tasks, greedy, 8,192 cap, one attempt per task, no reruns, same template, parser and stop rules; NVFP4 must
+pass 4/4 qualified tasks; cents runs in its own slot, reported only.
+
+**Verdict.** A passes only when (a) passes in all three groups and (b) passes 4/4. B and C stay provisional and D
+stays stopped until then.
