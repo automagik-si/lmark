@@ -52,6 +52,7 @@ type Case struct {
 	Fixture *string        `json:"fixture_digest"`
 	View    *gate.Viewport `json:"viewport"`
 	Action  string         `json:"action"`
+	Surface string         `json:"surface,omitempty"`
 }
 
 func Cases(p Pins) []Case {
@@ -83,7 +84,7 @@ func Cases(p Pins) []Case {
 				for _, key := range p.Coverage[set][d.ID] {
 					for _, view := range []gate.Viewport{{Width: 1440, Height: 900}, {Width: 390, Height: 844}} {
 						plan = append(plan, Case{ProbeID: d.ID, Key: set + "/" + strconv.Itoa(view.Width) + "/" + key,
-							Set: set, Fixture: fixture, View: &view, Action: d.Action})
+							Set: set, Fixture: fixture, View: &view, Action: d.Action, Surface: p.Surfaces[key]})
 					}
 				}
 			}

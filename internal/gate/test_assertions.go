@@ -1,16 +1,16 @@
 package gate
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf16"
-
-	"automagik.si/lmark/internal/taskmanifest"
 )
 
 const testAssertionRule = "node-tap-v8/1"
@@ -56,6 +56,11 @@ func directTestSources(cmd, work string) []testSource {
 	if len(args) < 3 || args[0] != "node" || args[1] != "--test" {
 		return nil
 	}
+	root, err := os.OpenRoot(work)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
 	seen := map[string]bool{}
 	var sources []testSource
 	for _, path := range args[2:] {
@@ -64,20 +69,15 @@ func directTestSources(cmd, work string) []testSource {
 			return nil
 		}
 		seen[path] = true
-		file := filepath.Join(work, path)
-		info, err := os.Lstat(file)
+		info, err := root.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 256<<10 {
 			return nil
 		}
-		data, err := os.ReadFile(file)
-		if err != nil {
+		data, err := root.ReadFile(path)
+		if err != nil || len(data) > 256<<10 {
 			return nil
 		}
-		digest, _, err := taskmanifest.SHA256File(file)
-		if err != nil {
-			return nil
-		}
-		sources = append(sources, testSource{path, string(data), "sha256:" + digest})
+		sources = append(sources, testSource{path, string(data), fmt.Sprintf("sha256:%x", sha256.Sum256(data))})
 	}
 	return sources
 }
@@ -88,25 +88,30 @@ type coverageRange struct {
 	Count int `json:"count"`
 }
 
-func nodeCoverage(dir string) map[string][][]coverageRange {
-	paths, _ := filepath.Glob(filepath.Join(dir, "coverage-*.json"))
-	if len(paths) > 128 {
+func nodeCoverage(work, dir string) map[string][][]coverageRange {
+	root, err := os.OpenRoot(work)
+	if err != nil {
+		return nil
+	}
+	defer root.Close()
+	paths, err := fs.Glob(root.FS(), filepath.Join(dir, "coverage-*.json"))
+	if err != nil || len(paths) > 128 {
 		return nil
 	}
 	out := map[string][][]coverageRange{}
 	for _, file := range paths {
-		info, err := os.Lstat(file)
+		info, err := root.Lstat(file)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 32<<20 {
 			return nil
 		}
-		raw, err := os.ReadFile(file)
+		raw, err := root.ReadFile(file)
 		var report struct {
 			Result []struct {
 				URL       string
 				Functions []struct{ Ranges []coverageRange }
 			}
 		}
-		if err != nil || json.Unmarshal(raw, &report) != nil {
+		if err != nil || len(raw) > 32<<20 || json.Unmarshal(raw, &report) != nil {
 			return nil
 		}
 		for _, script := range report.Result {

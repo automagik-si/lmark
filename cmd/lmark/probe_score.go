@@ -24,7 +24,7 @@ func probeScoreCommand(command string, args []string) error {
 	calibrate := command == "probe" && len(args) != 0 && args[0] == "calibrate"
 	var ids probe.Controls
 	controlRuns := map[string]string{}
-	var controlIndex string
+	var controlIndex, diagnosticControl string
 	port := fs.Int("verification-port", 0, "use a verifier loopback port in 18500–18598 for a dynamic app entry")
 	var revision string
 	var anchorSystem string
@@ -32,6 +32,7 @@ func probeScoreCommand(command string, args []string) error {
 	case calibrate:
 		args = args[1:]
 		fs.StringVar(&controlIndex, "control-index", "", "private index for the complete navigation calibration matrix")
+		fs.StringVar(&diagnosticControl, "diagnostic-control", "", "measure one indexed control and issue no calibration receipts")
 		fs.Func("control-run", "indexed control name and its sealed run ID in NAME=ID form", func(value string) error {
 			name, id, ok := strings.Cut(value, "=")
 			if !ok || name == "" || id == "" || controlRuns[name] != "" {
@@ -57,7 +58,7 @@ func probeScoreCommand(command string, args []string) error {
 	if calibrate && controlIndex != "" && (len(pos) != 0 || ids.Empty == "" || len(controlRuns) == 0 || *port == 0) {
 		return fmt.Errorf("usage: lmark probe calibrate --control-index FILE --control-run NAME=ID [...] --empty ID --verification-port PORT")
 	}
-	if calibrate && controlIndex == "" && (len(pos) != 0 || ids.Working == "" || ids.Empty == "" || ids.BrokenTransfer == "" || ids.BrokenTests == "") {
+	if calibrate && controlIndex == "" && (diagnosticControl != "" || len(pos) != 0 || ids.Working == "" || ids.Empty == "" || ids.BrokenTransfer == "" || ids.BrokenTests == "") {
 		return fmt.Errorf("usage: lmark probe calibrate --viewer-control-1 ID --empty ID --broken-transfer ID --broken-tests ID")
 	}
 	if !calibrate && len(pos) != 1 {
@@ -83,13 +84,16 @@ func probeScoreCommand(command string, args []string) error {
 	defer s.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	opts := probe.Options{Repo: repo, Hidden: *hidden, Commit: commit, Port: *port}
+	opts := probe.Options{Repo: repo, Hidden: *hidden, Commit: commit, Port: *port, DiagnosticControl: diagnosticControl}
 	if calibrate && controlIndex != "" {
 		result, err := s.CalibrateNavigation(ctx, runs, opts, ids.Empty, controlIndex, controlRuns, func(name, digest string, _ map[string]map[string]int) {
 			fmt.Printf("control %s %s\n", name, digest)
 		})
 		if err != nil {
 			return err
+		}
+		if diagnosticControl != "" {
+			return nil
 		}
 		all := true
 		for _, d := range probe.Definitions() {

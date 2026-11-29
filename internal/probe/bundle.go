@@ -22,6 +22,7 @@ type Pins struct {
 	Reference      map[string]string              `json:"reference_outputs"`
 	Navigation     string                         `json:"navigation_version,omitempty"`
 	Coverage       map[string]map[string][]string `json:"navigation_coverage,omitempty"`
+	Surfaces       map[string]string              `json:"navigation_surfaces,omitempty"`
 }
 
 type Bundle struct {

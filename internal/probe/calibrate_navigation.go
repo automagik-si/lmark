@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"automagik.si/lmark/internal/jcs"
 	"automagik.si/lmark/internal/verdict"
@@ -31,31 +32,55 @@ var navigationTargets = map[string]string{
 	"wrong-group-count": "viewer.distribution", "outbound-route": "viewer.offline",
 }
 
+type controlCaseScope struct {
+	Set     string `json:"set"`
+	Surface string `json:"surface,omitempty"`
+}
+
 type controlExpectation struct {
-	Archive    string              `json:"archive_sha256"`
-	Target     string              `json:"target_probe"`
-	Collateral map[string][]string `json:"collateral"`
-	Mutation   string              `json:"mutation"`
+	Archive           string                        `json:"archive_sha256"`
+	Target            string                        `json:"target_probe"`
+	TargetScopes      []controlCaseScope            `json:"target_scopes,omitempty"`
+	Collateral        map[string][]controlCaseScope `json:"collateral"`
+	Mutation          string                        `json:"mutation"`
+	FixtureDerivation string                        `json:"fixture_derivation,omitempty"`
+	AmendedUTC        string                        `json:"amended_utc,omitempty"`
 }
 
 func independentPositive(name string) bool {
 	return name == "viewer-alt-c" || name == "viewer-alt-d"
 }
 
+func validControlScopes(scopes []controlCaseScope) bool {
+	seen := map[controlCaseScope]bool{}
+	for _, scope := range scopes {
+		if seen[scope] || (scope.Set != "public" && scope.Set != "hidden") ||
+			(scope.Surface != "" && !slices.Contains(surfaces, scope.Surface)) {
+			return false
+		}
+		seen[scope] = true
+	}
+	return true
+}
+
 func parseControlExpectation(raw []byte, archive, target string) (controlExpectation, bool) {
 	var e controlExpectation
-	if json.Unmarshal(raw, &e) != nil || e.Archive != archive || e.Target != target || e.Mutation == "" {
+	if json.Unmarshal(raw, &e) != nil || e.Archive != archive || e.Target != target || e.Mutation == "" ||
+		!validControlScopes(e.TargetScopes) {
 		return e, false
 	}
-	for id, sets := range e.Collateral {
-		if id == target || !slices.ContainsFunc(Definitions(), func(d Definition) bool { return d.ID == id }) ||
-			len(sets) == 0 || len(sets) > 2 || (len(sets) == 2 && sets[0] == sets[1]) {
+	if (len(e.Collateral) != 0 || len(e.TargetScopes) != 0) && e.FixtureDerivation == "" {
+		return e, false
+	}
+	if e.AmendedUTC != "" {
+		if _, err := time.Parse(time.RFC3339, e.AmendedUTC); err != nil || e.FixtureDerivation == "" {
 			return e, false
 		}
-		for _, set := range sets {
-			if set != "public" && set != "hidden" {
-				return e, false
-			}
+	}
+	for id, scopes := range e.Collateral {
+		if id == target || !slices.ContainsFunc(Definitions(), func(d Definition) bool { return d.ID == id }) ||
+			len(scopes) == 0 || !validControlScopes(scopes) {
+			return e, false
 		}
 	}
 	return e, true
@@ -115,7 +140,10 @@ func (s *Store) CalibrateNavigation(ctx context.Context, runs string, o Options,
 	if raw, err := s.ReadFile(axeAsset); err != nil || Digest(raw) != axeDigest {
 		return nil, errors.New("pinned axe-core asset missing from the verifier")
 	}
-	if len(ids) != len(controls) {
+	if o.DiagnosticControl != "" {
+		controls = slices.DeleteFunc(controls, func(c navigationControl) bool { return c.Name != o.DiagnosticControl })
+	}
+	if len(controls) == 0 || len(ids) != len(controls) {
 		return nil, errors.New("each indexed control requires one sealed run ID")
 	}
 	seen := map[string]bool{empty: true}
@@ -135,7 +163,9 @@ func (s *Store) CalibrateNavigation(ctx context.Context, runs string, o Options,
 			return nil, fmt.Errorf("sealed archive differs from pinned control %s", c.Name)
 		}
 	}
-	controls = append([]navigationControl{{Name: "empty"}}, controls...)
+	if o.DiagnosticControl == "" {
+		controls = append([]navigationControl{{Name: "empty"}}, controls...)
+	}
 	reports := map[string]Report{}
 	digests := map[string]string{}
 	for _, c := range controls {
@@ -153,6 +183,7 @@ func (s *Store) CalibrateNavigation(ctx context.Context, runs string, o Options,
 		co := o
 		if c.Name != "empty" {
 			co.controlFailures = []string{}
+			co.controlExpectation = c.Declaration
 			co.controlPort = 18421
 			switch c.Name {
 			case "viewer-alt-c":
@@ -180,6 +211,9 @@ func (s *Store) CalibrateNavigation(ctx context.Context, runs string, o Options,
 		if progress != nil {
 			progress(c.Name, digest, Summary(p))
 		}
+	}
+	if o.DiagnosticControl != "" {
+		return nil, nil
 	}
 	good := reports["viewer-control/1"]
 	complete := digests["viewer-alt-c"] != "" && digests["viewer-alt-d"] != ""
@@ -284,7 +318,7 @@ func (s *Store) navigationReceiptPass(r Receipt, reports map[string]Report) bool
 			}
 			if target != "" {
 				digest := r.Declarations[c.Role]
-				if !IsDigest(digest) {
+				if !IsDigest(digest) || p.ControlExpectation != digest {
 					return false
 				}
 				raw, err := s.ReadFile(objectPath("control-expectations", digest))
@@ -323,7 +357,14 @@ func controlCasesMatch(p Report, id string, empty bool, e controlExpectation) bo
 		if outcome == verdict.Pass {
 			continue
 		}
-		if outcome != verdict.Fail || (id != e.Target && !slices.Contains(e.Collateral[id], c.Set)) {
+		scopes := e.Collateral[id]
+		if id == e.Target {
+			scopes = e.TargetScopes
+		}
+		allowed := id == e.Target && len(scopes) == 0 || slices.ContainsFunc(scopes, func(scope controlCaseScope) bool {
+			return c.Set == scope.Set && (scope.Surface == "" || c.Surface == scope.Surface)
+		})
+		if outcome != verdict.Fail || !allowed {
 			return false
 		}
 		failed++

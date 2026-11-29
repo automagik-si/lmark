@@ -238,7 +238,7 @@ func (v *verification) measureTests(ctx context.Context, built jail.Jail, cfg ap
 	var coverageDir string
 	if len(sources) != 0 {
 		if dir, err := os.MkdirTemp(j.Work(), ".lmark-v8-"); err == nil {
-			coverageDir = dir
+			coverageDir = filepath.Base(dir)
 			setup = []string{"--setenv", "NODE_V8_COVERAGE", "/work/" + filepath.Base(dir)}
 		}
 	}
@@ -263,7 +263,7 @@ func (v *verification) measureTests(ctx context.Context, built jail.Jail, cfg ap
 			break
 		}
 		result.Test.AssertionRule = testAssertionRule
-		result.Test.AssertionEvidence = coveredTestAreas(string(runner.output), sources, nodeCoverage(coverageDir))
+		result.Test.AssertionEvidence = coveredTestAreas(string(runner.output), sources, nodeCoverage(j.Work(), coverageDir))
 		covered := map[string]bool{}
 		for _, assertion := range result.Test.AssertionEvidence {
 			covered[assertion.Area] = true
