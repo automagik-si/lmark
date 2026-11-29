@@ -405,3 +405,12 @@ are implemented in [confidence.py](../tools/equivalence/fixture-v2/confidence.py
 A complete Q8 arm that misses any qualification bar leaves fixture v2 unqualified. A complete NVFP4 arm that
 misses any bar fails fixture v2 and keeps D stopped, with the Patch 5 op test as the main track. A passing
 NVFP4 comparison clears only pre-D item 3.
+
+### (C) result, provisional (W52, 2026-11-29, window 20:28:32-20:32:03 UTC)
+
+Single stream, 64 matched decode intervals per length: **18.19 ms/token at 8,192 prompt tokens, 27.07 ms/token at
+150,000** (bracketing unprofiled controls); longer relative attention explains most of the gap. Both ranks ran
+**97 BF16 all-reduces per token** (48 attention, 48 expert-output combine, 1 other). Critical-path attribution is
+partial: unresolved dependency intervals and no per-collective transport counters. The profiled copy ran at
+`--gpu-memory-utilization 0.97` (KV bytes unchanged), a recorded diagnostic deviation; the agent-serving engine was
+restored and verified. Provisional: A failed under gate/3. Report `docs/reports/2026-11-29-w52-decode-profile-report.md`.
