@@ -1,6 +1,6 @@
 # RFC-0024: M5 Pro protocol
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.7 "Reference machine and app efficiency"
 - **Prerequisites:** RFC-0012, RFC-0014
 - **Owner decisions:** DESIGN.md stage 5 and the 2026-11-28 decisions on hardware and output efficiency. Index decisions 2, 3 and 8 govern isolation, clearance and hardware-role aliases.
@@ -68,3 +68,13 @@ Which owner-approved window, account and transport can support an isolated sessi
 - [Owner decisions and stage 5](../DESIGN.md) · [Index decisions](README.md#decisions-2026-11-28) · [Council synthesis and lenses](../docs/council/2026-11-28-v0-council.md)
 - [Run clock](0003-clean-room-run-protocol.md) · [Container provider](0005-run-sandbox.md) · [Gate and driver](0008-app-gate-v1.md) · [Verifier](0012-probe-framework.md) · [Frozen anchor](0014-score-contract-v1.md)
 - [Privacy and clearance](0018-publication-privacy-scrub.md) · [App measurements](0025-app-efficiency-and-performance-layer.md) · [2.0 GPU energy](0040-m5-pro-gpu-energy.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Owner's Mac.** Every use of `reference-01` (transport, account, installing the pinned browser, any measurement
+  window) waits for the owner's word, scoped to what he approves. Hidden-set static outputs go to the Mac only in a
+  private folder he approves, are listed in each measurement receipt, and are moved aside after the batch.
+- **Pilot values.** The idle rule, the 10% drift tolerance and the 4x CPU stress point are pilot values, revised only
+  by an RFC change after the first calibration.

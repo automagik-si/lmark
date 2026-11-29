@@ -1,6 +1,6 @@
 # RFC-0025: App efficiency and performance layer
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.7 "Reference machine and app efficiency"
 - **Prerequisites:** RFC-0024
 - **Owner decisions:** Hardware and output efficiency enter the eventual score. The agent's process efficiency has a separate ranking. Decisions 2, 3 and 8 apply to the evidence.
@@ -78,3 +78,10 @@ Will the larger set force scrolling on every control? Does 4× slowdown reveal t
 - [Architecture, delivery, product and synthesis](../docs/council/2026-11-28-v0-council.md) · [AA-3D and 3DMark prior art](../docs/research/2026-11-28-prior-art.md)
 - [Fixture swap](0004-task-01-starter-kit-v1.md) · [Process telemetry](0006-process-and-serving-telemetry.md) · [Stability method](0010-stability-bar.md) · [Task-1 probes](0013-task-01-probes-v1.md)
 - [Score contract](0014-score-contract-v1.md) · [Reference machine and capture](0024-m5-pro-protocol.md) · [Composite](0031-composite-v1.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Score.** 0.7 publishes app-efficiency figures as their own layer; `score/0.3` stays until RFC-0031. Rehearsals on
+  the build host are labelled not reference-machine and never enter a reference figure.

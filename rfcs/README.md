@@ -124,8 +124,8 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0024](0024-m5-pro-protocol.md) | M5 Pro protocol | Owner-authorized static replay and capture under a dedicated user, pinned OS and browser, idle thermals on mains, and an anchor check before each batch | 0012, 0014 | Draft |
-| [0025](0025-app-efficiency-and-performance-layer.md) | App efficiency and performance layer | Load and interaction time, renderer CPU, transfer, requests, JS heap and frame intervals across CPU and data ramps, with at least five repeats | 0024 | Draft |
+| [0024](0024-m5-pro-protocol.md) | M5 Pro protocol | Owner-authorized static replay and capture under a dedicated user, pinned OS and browser, idle thermals on mains, and an anchor check before each batch | 0012, 0014 | Accepted |
+| [0025](0025-app-efficiency-and-performance-layer.md) | App efficiency and performance layer | Load and interaction time, renderer CPU, transfer, requests, JS heap and frame intervals across CPU and data ramps, with at least five repeats | 0024 | Accepted |
 
 - **Ships when:** the owner has given his typed word for use of his Mac, and a calibrated reference batch measures and captures verified static output from an RFC-0005 disposable-container run. Jailed results stay private and unofficial.
 - **Comparability:** a browser or OS update means re-measuring the stored outputs. Keep both revisions and identify missing remeasurements. The app layer is reported separately. The score remains `score/0.3` until RFC-0031.
