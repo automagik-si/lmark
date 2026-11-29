@@ -1,6 +1,6 @@
 # RFC-0049: Owner-local held-out task pool
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/1.x (additive, before private trials)
 - **Prerequisites:** RFC-0002, RFC-0005, RFC-0012, RFC-0018, RFC-0035
 - **Owner decision:** Every use of an owner's machine waits for his typed word for that use. The local measurement and outward release permissions are separate. [Reference-machine access](0024-m5-pro-protocol.md#owner-access-and-machine-record) · [Decisions 2 and 8](README.md#decisions-2026-11-28)
@@ -68,3 +68,11 @@ Which machines, roles, operators and window will the owner authorize? Which task
 - [Arca decision brief and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [RFC-0035 hidden siblings](0035-hidden-siblings-and-contamination.md)
 - [RFC-0002 immutable record](0002-run-record-v1.md) · [RFC-0005 sandbox](0005-run-sandbox.md) · [RFC-0012 verifier](0012-probe-framework.md) · [RFC-0018 publication scrub](0018-publication-privacy-scrub.md)
 - [RFC-0024 owner authorization](0024-m5-pro-protocol.md) · [RFC-0033 public attempt ledger](0033-publication-rules.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Owner gate.** Every use of the owner's machines (inspection, setup, the trial window) and every export waits
+  for his typed word. Build-host rehearsals use synthetic tasks and are labelled not owner-local.

@@ -175,9 +175,9 @@ declared non-comparable.
 |---|---|---|---|---|
 | [0035](0035-hidden-siblings-and-contamination.md) | Hidden sibling prompts and contamination policy | Hidden siblings; track the public-vs-hidden gap | 0015 | Accepted |
 | [0036](0036-concurrency-board.md) | Concurrency board | Real tasks at increasing concurrency, per-agent and aggregate effective tokens/s, completion time and failures | 0006, 0008, 0010, single-agent baseline | Accepted |
-| [0037](0037-harness-rows.md) | Harness rows | Other terminal agents, only once the owner lifts omp-only | 0002 | Draft |
+| [0037](0037-harness-rows.md) | Harness rows | Other terminal agents, only once the owner lifts omp-only | 0002 | Accepted |
 | [0038](0038-third-judging-lab.md) | Third judging lab | Extend routine panel coverage beyond the independent judge required for Fable–Astra pairs in 0020 | 0020 | Accepted |
-| [0049](0049-owner-local-held-out-task-pool.md) | Owner-local held-out task pool | Keep private tasks and their evidence on the owner’s machines throughout evaluation. | 0002, 0005, 0012, 0018, 0035 | Draft |
+| [0049](0049-owner-local-held-out-task-pool.md) | Owner-local held-out task pool | Keep private tasks and their evidence on the owner’s machines throughout evaluation. | 0002, 0005, 0012, 0018, 0035 | Accepted |
 
 **2.0 "Game task"** (MAJOR: the multi-task composite is not comparable with 1.x; per-task scores stay comparable)
 

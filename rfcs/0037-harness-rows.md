@@ -1,6 +1,6 @@
 # RFC-0037: Harness rows
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/1.x (additive)
 - **Prerequisites:** RFC-0002
 - **Owner decision (2026-11-28):** Only terminal agents run in herdr. The CLI drives the agent. lmark writes no agent harness. Every 0.x run uses omp, and every run records its harness. Only the owner can open the list. [Design](../DESIGN.md) · [Decision register](README.md#other-owner-words-the-rfcs-need-not-among-the-eight)
@@ -66,3 +66,12 @@ Which CLI will the owner authorize first? Can its pinned terminal release expose
 - [RFC-0002 run record](0002-run-record-v1.md) · [RFC-0003 clean-room launch](0003-clean-room-run-protocol.md) · [RFC-0005 sandbox](0005-run-sandbox.md) · [RFC-0006 telemetry](0006-process-and-serving-telemetry.md)
 - [RFC-0026 self-use](0026-self-use-protocol.md) · [RFC-0027 repeats](0027-repeats-and-uncertainty.md) · [RFC-0028 roster](0028-roster-and-budget.md) · [RFC-0033 publication](0033-publication-rules.md)
 - [Council synthesis 1.x, architecture RFC-0025, delivery RFC-026 and product roadmap](../docs/council/2026-11-28-v0-council.md) · [Prior art §1b and §5](../docs/research/2026-11-28-prior-art.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Owner gate.** No candidate harness runs until the owner lifts omp-only in his own words; the orchestrator seat's
+  2026-11-29 note names Codex and Antigravity as the first candidates, not roster entries. Paid access follows
+  RFC-0028.
