@@ -22,6 +22,7 @@ import (
 	"automagik.si/lmark/internal/jcs"
 	"automagik.si/lmark/internal/keys"
 	"automagik.si/lmark/internal/nullagent"
+	"automagik.si/lmark/internal/record"
 	"automagik.si/lmark/internal/schema"
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
@@ -69,6 +70,11 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 	r.Log = &Logger{path: filepath.Join(dir, "artifacts/logs/runner.log")}
 	mpath := filepath.Join(dir, "measurements.json")
 	if _, err := os.Stat(mpath); err == nil {
+		if st.RecordCapture {
+			if res, retried, err := r.retrySeal(dir, st, redo); retried || err != nil {
+				return res, err
+			}
+		}
 		if !redo {
 			return nil, fmt.Errorf("run %s is already recorded (lmark record --redo replaces a record that fails validation)", runID)
 		}
@@ -105,15 +111,27 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 	if err := r.collect(dir, j); err != nil {
 		return nil, err
 	}
-	record, err := r.build(dir, st, sys, manifest)
+	var ledger *record.Ledger
+	if st.RecordCapture {
+		var bounds record.Boundaries
+		if st.CaptureBounds != nil {
+			bounds = *st.CaptureBounds
+		}
+		capture, err := record.Finalize(dir, runID, bounds, st.TPrepareStart.Time)
+		if err != nil {
+			return nil, err
+		}
+		ledger = &capture
+	}
+	measurements, err := r.build(dir, st, sys, manifest, ledger)
 	if err != nil {
 		return nil, err
 	}
 	if err := writeManifest(dir, runID); err != nil {
 		return nil, err
 	}
-	record["manifest_sha256"] = sha256File(filepath.Join(dir, "manifest.json"))
-	norm, err := jcs.Normalize(record)
+	measurements["manifest_sha256"] = sha256File(filepath.Join(dir, "manifest.json"))
+	norm, err := jcs.Normalize(measurements)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +164,11 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 		return nil, err
 	}
 	_, res := validate.ReadLockedDir(dir)
+	if st.RecordCapture {
+		if err := r.publishSeal(dir, st, nm); err != nil {
+			return res, err
+		}
+	}
 	r.Log.Printf("recorded %s: end_state %v, validate %v", runID, nm["times"].(map[string]any)["end_state"], res.OK())
 	return res, nil
 }
@@ -245,8 +268,15 @@ func setReadOnly(dir string) error {
 	}
 	for i := len(dirs) - 1; i >= 0; i-- {
 		mode := fs.FileMode(0o555)
-		if dirs[i] == filepath.Join(dir, gate.Evidence) || dirs[i] == filepath.Join(dir, audit.AgentDirectory) {
+		if dirs[i] == filepath.Join(dir, gate.Evidence) || dirs[i] == filepath.Join(dir, audit.AgentDirectory) ||
+			dirs[i] == filepath.Join(dir, record.Directory) {
+
 			mode = 0o500
+		}
+		if dirs[i] == dir {
+			if info, err := os.Stat(dir); err == nil && info.Mode().Perm() == 0o700 {
+				mode = 0o500
+			}
 		}
 		if err := os.Chmod(dirs[i], mode); err != nil {
 			return err
@@ -515,7 +545,7 @@ func usageEntry(m *session.ModelUsage, aux bool) map[string]any {
 }
 
 // build makes the measurements record (without keys and manifest_sha256).
-func (r *Runner) build(dir string, st *State, sys System, manifest map[string]any) (map[string]any, error) {
+func (r *Runner) build(dir string, st *State, sys System, manifest map[string]any, ledger *record.Ledger) (map[string]any, error) {
 	miss := &serving.Missing{}
 	R := rec{miss}
 	j := st.Jail()
@@ -878,10 +908,19 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		}
 		usage["prepare_usage"] = pu
 	}
-	servedBy := []any{}
-	for _, m := range sortedKeys(summ.Models) {
-		servedBy = append(servedBy, map[string]any{"model": m, "requests": summ.Models[m],
-			"source": "model field of the assistant messages in session.jsonl"})
+	var servedBy any
+	if ledger != nil {
+		servedBy = ledger.Served
+		if !ledger.Summary.Coverage.Attribution || !ledger.Summary.Coverage.Traffic {
+			miss.Add("served_by", "record/1 relay coverage incomplete; known answering-model counts are partial")
+		}
+	} else {
+		sessionCounts := []any{}
+		for _, m := range sortedKeys(summ.Models) {
+			sessionCounts = append(sessionCounts, map[string]any{"model": m, "requests": summ.Models[m],
+				"source": "model field of the assistant messages in session.jsonl"})
+		}
+		servedBy = sessionCounts
 	}
 
 	// telemetry

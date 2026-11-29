@@ -50,6 +50,7 @@ const usageText = `usage: lmark-relay [listen_port] [target_port] [--log PATH] [
   listen_port      default 18000, on 127.0.0.1 (0 picks a free port)
   target_port      default 8000, the engine port inside the container
   --log PATH       or LMARK_RELAY_LOG; default $XDG_STATE_HOME/inkling-relay/relay.jsonl; "-" disables
+  --record-root DIR --record-run RUN  capture entities in a private run store
   --stats PATH     or LMARK_RELAY_STATS; default relay.stats next to the log; "-" disables
   --upstream-tcp   or LMARK_RELAY_UPSTREAM_TCP; connect to HOST:PORT instead of incus exec
   --audit-models   include a bounded answering-model identifier in per-run events
@@ -59,15 +60,16 @@ const usageText = `usage: lmark-relay [listen_port] [target_port] [--log PATH] [
 `
 
 type config struct {
-	listenPort   int
-	targetPort   int
-	logPath      string // "" = disabled
-	statsPath    string // "" = disabled
-	upstreamTCP  string // "" = incus exec
-	auditModels  bool
-	nullAgent    bool // local sandbox health response, no upstream
-	incusTarget  string
-	incusProject string
+	listenPort            int
+	targetPort            int
+	logPath               string // "" = disabled
+	statsPath             string // "" = disabled
+	upstreamTCP           string // "" = incus exec
+	auditModels           bool
+	recordRoot, recordRun string
+	nullAgent             bool // local sandbox health response, no upstream
+	incusTarget           string
+	incusProject          string
 
 	// tests only
 	pumpArgv []string          // replaces the incus exec command line
@@ -81,7 +83,7 @@ func parseArgs(args []string, getenv func(string) string) (config, error) {
 		incusProject: "arcak-svc"}
 	opts := map[string]string{}
 	valued := map[string]bool{"log": true, "stats": true, "upstream-tcp": true, "incus-target": true,
-		"incus-project": true}
+		"incus-project": true, "record-root": true, "record-run": true}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -170,6 +172,10 @@ func parseArgs(args []string, getenv func(string) string) (config, error) {
 	}
 	if v := opts["incus-project"]; v != "" {
 		cfg.incusProject = v
+	}
+	cfg.recordRoot, cfg.recordRun = opts["record-root"], opts["record-run"]
+	if (cfg.recordRoot == "") != (cfg.recordRun == "") {
+		return cfg, errors.New("--record-root and --record-run must be used together")
 	}
 	return cfg, nil
 }

@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"sync"
 	"syscall"
 	"time"
 
+	"automagik.si/lmark/internal/record"
 	"automagik.si/lmark/internal/telemetry"
 )
 
@@ -74,14 +76,16 @@ var sideOf = map[string]string{
 // Relay accepts connections on 127.0.0.1 and pumps each one through its own upstream (an incus exec pump, or a
 // TCP connection with --upstream-tcp).
 type Relay struct {
-	cfg      config
-	ln       *net.TCPListener
-	port     int
-	log      *eventLog
-	stats    *telemetry.RelayStatsWriter
-	pid      int
-	pumpArgv []string
-	target   string // as logged in relay_start
+	capture        *capture
+	captureSession string
+	cfg            config
+	ln             *net.TCPListener
+	port           int
+	log            *eventLog
+	stats          *telemetry.RelayStatsWriter
+	pid            int
+	pumpArgv       []string
+	target         string // as logged in relay_start
 
 	mu     sync.Mutex
 	active map[int]*conn
@@ -104,6 +108,19 @@ func newRelay(cfg config, warn io.Writer) (*Relay, error) {
 	}
 	r := &Relay{cfg: cfg, ln: ln, port: ln.Addr().(*net.TCPAddr).Port, pid: os.Getpid(),
 		active: map[int]*conn{}, stopCh: make(chan struct{})}
+	if cfg.recordRoot != "" {
+		if err := record.Init(cfg.recordRoot); err != nil {
+			ln.Close()
+			return nil, err
+		}
+		producer, err := record.StartProducer(cfg.recordRoot, "relay", time.Now())
+		if err != nil {
+			ln.Close()
+			return nil, err
+		}
+		r.capture = &capture{root: cfg.recordRoot, id: cfg.recordRun, events: producer}
+		r.captureSession = producer.ID()
+	}
 	r.pumpArgv = cfg.pumpArgv
 	if r.pumpArgv == nil {
 		r.pumpArgv = incusArgv(cfg.incusTarget, cfg.incusProject, cfg.targetPort)
@@ -188,6 +205,11 @@ func (r *Relay) Run() {
 	n = len(r.active)
 	r.mu.Unlock()
 	r.log.emit("relay_stop", activeEv{Active: n})
+	if r.capture != nil {
+		if err := r.capture.events.Close(time.Now(), n); err != nil {
+			fmt.Fprintln(os.Stderr, "lmark-relay: capture close could not be persisted")
+		}
+	}
 	r.log.Close() // later events from stragglers are dropped
 	if allDone {
 		_ = r.stats.Close() // with a straggler still running the mapping stays; the process is about to exit
@@ -221,6 +243,7 @@ func (r *Relay) acceptLoop() {
 		c := &conn{r: r, id: r.total, peer: peer, opened: time.Now(), client: nc}
 		c.track = newTracker(c.id, r.log, r.stats)
 		c.track.auditModels = r.cfg.auditModels
+		c.track.capture, c.track.captureSession = r.capture, r.captureSession
 		r.active[c.id] = c
 		active := len(r.active)
 		r.stats.Add(telemetry.StatConnsTotal, 1)
@@ -268,6 +291,19 @@ func (r *Relay) finish(c *conn, rc *int) {
 
 	c.mu.Lock()
 	how := c.firstEnd
+	if c.track.capture != nil {
+		if how == "" {
+			how = "unknown"
+		}
+		attempts := make([]int, 0, len(c.track.captured))
+		for attempt := range c.track.captured {
+			attempts = append(attempts, attempt)
+		}
+		sort.Ints(attempts)
+		for _, attempt := range attempts {
+			c.track.captureTerminal(c.track.captured[attempt], epochOf(time.Now()), how)
+		}
+	}
 	var rec *reqRecord
 	if p := c.track.inFlight(); p != nil {
 		x := p.record()
@@ -371,6 +407,7 @@ func (c *conn) serve() {
 	up, err := c.r.openUpstream()
 	if err != nil {
 		c.markEnd("pump-failed")
+		c.track.gap("upstream_connect_failed", time.Now())
 		msg := err.Error()
 		if len(msg) > 200 {
 			msg = msg[:200]
@@ -404,7 +441,11 @@ func (c *conn) serve() {
 func (c *conn) serveNull() {
 	defer c.client.Close()
 	_ = c.client.SetDeadline(time.Now().Add(dialTimeout))
-	req, err := http.ReadRequest(bufio.NewReader(io.LimitReader(c.client, 8192)))
+	var input io.Reader = io.LimitReader(c.client, 8192)
+	if c.track.capture != nil {
+		input = io.TeeReader(input, captureReader{c})
+	}
+	req, err := http.ReadRequest(bufio.NewReader(input))
 	if err != nil {
 		return
 	}
@@ -412,9 +453,22 @@ func (c *conn) serveNull() {
 	if req.Method == http.MethodGet && req.URL.Path == "/v1/models" {
 		status, body = "200 OK", `{"data":[{"id":"null"}]}`
 	}
-	_, _ = fmt.Fprintf(c.client, "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
-		status, len(body), body)
+	response := fmt.Sprintf("HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", status, len(body), body)
+	if c.track.capture != nil {
+		if _, err := io.Copy(io.Discard, req.Body); err != nil {
+			c.track.gap("request_body_unparsed", time.Now())
+		}
+		c.feed(dirResp, []byte(response), time.Now())
+	}
+	_, _ = io.WriteString(c.client, response)
 	c.markEnd("null-health")
+}
+
+type captureReader struct{ c *conn }
+
+func (r captureReader) Write(data []byte) (int, error) {
+	r.c.feed(dirReq, data, time.Now())
+	return len(data), nil
 }
 
 // pumpUp copies client -> upstream, chunk by chunk, then half-closes the upstream.

@@ -99,8 +99,12 @@ func Protocol(record map[string]any) map[string]any {
 		"delivery":       prompt["delivery"],
 		"stall_window_s": watchdog["stall_window_s"],
 	}
-	if labels := asMap(asMap(record["run"])["labels"]); labels["integrity_audit"] == "strace/1" {
+	labels := asMap(asMap(record["run"])["labels"])
+	if labels["integrity_audit"] == "strace/1" {
 		protocol["integrity_audit"] = labels["integrity_audit"]
+	}
+	if policy, ok := labels["record_capture"].(string); ok && policy != "" {
+		protocol["record_capture"] = policy
 	}
 	return protocol
 }

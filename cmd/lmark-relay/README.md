@@ -5,7 +5,7 @@
 - a JSONL log;
 - a 128-byte stats file that `internal/telemetry` reads for `Progress()`.
 
-Neither can stop a byte. Every chunk is written on as it arrives, the log is written by its own goroutine, and bodies are never logged. Only the first 1 KiB and the last 4 KiB of each response body are scanned, for the response id, the usage numbers and the finish reason.
+By default the relay forwards each chunk as it arrives, writes the event log from a separate goroutine and retains no body blobs. Only the first 1 KiB and the last 4 KiB of each response body are scanned, for the response id, the usage numbers and the finish reason.
 
 ```
 lmark-relay [listen_port] [target_port] [--log PATH] [--stats PATH] [--upstream-tcp HOST:PORT]
@@ -29,6 +29,10 @@ On SIGTERM or SIGINT the relay:
 4. logs `relay_stop` and exits 0.
 
 If the log file is moved aside, the relay reopens the path within a second.
+
+## Private per-run capture
+
+`lmark prepare --record` and `lmark go --record` pass `--record-root DIR --record-run RUN` to the run's relay. The relay retains the HTTP entity bytes and allowlisted metadata in the private run store. Capture uses synchronous body writes and durable producer receipts, so it changes the timing protocol. The metadata log and stats remain available to their existing readers.
 
 ## Log events
 

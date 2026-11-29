@@ -38,9 +38,10 @@ func newTel(relayLog, relayStats string) runner.Telemetry {
 const usage = `lmark: the lmark runner (lmark 0.1, first light)
 
   lmark go --task T --system S [prepare and run flags]   prepare, run and record one run
-  lmark prepare --task T --system S [--stall-window S] [--new-session] [--rerun-of ID] [--label k=v]...
-  lmark run <run-id> [--delivery initial-message|hc-send-notes-off]
+  lmark prepare --task T --system S [--record] [--stall-window S] [--new-session] [--rerun-of ID] [--label k=v]...
+  lmark run <run-id> [--record] [--delivery initial-message|hc-send-notes-off]
   lmark record <run-id> [--redo]
+  lmark verify [--verifier-root DIR] <run-id>           verify a frozen record/1 revision
   lmark preview [--addr IP] <run-id>                    start a private owner preview
   lmark preview --stop <run-id>                         stop its preview
   lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
@@ -96,11 +97,11 @@ func (g *gateFlags) bind(fs *flag.FlagSet) {
 }
 
 type prepFlags struct {
-	gate                                                  gateFlags
-	task, system, rerunOf, delivery, guard                string
-	stall                                                 float64
-	newSession, allowDrift, sigstop, relayDrop, integrity bool
-	labels                                                list
+	gate                                                          gateFlags
+	task, system, rerunOf, delivery, guard                        string
+	stall                                                         float64
+	newSession, allowDrift, sigstop, relayDrop, integrity, record bool
+	labels                                                        list
 }
 
 func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
@@ -112,6 +113,7 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.BoolVar(&p.allowDrift, "allow-env-drift", false, "prepare although the live environment differs from the lock")
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
 	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")
+	recordFlag(fs, &p.record)
 	if withRun {
 		integrityFlag(fs, &p.integrity)
 		p.gate.bind(fs)
@@ -139,7 +141,7 @@ func (p *prepFlags) options() runner.PrepareOptions {
 	if p.task == "" || p.system == "" {
 		die(fmt.Errorf("--task and --system are required"))
 	}
-	return runner.PrepareOptions{IntegrityAudit: p.integrity, Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
+	return runner.PrepareOptions{RecordCapture: p.record, IntegrityAudit: p.integrity, Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
 		NewSession: p.newSession, AllowEnvDrift: p.allowDrift, Labels: labels, Guards: runner.Guards(p.guard)}
 }
 
@@ -364,7 +366,8 @@ func main() {
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 		var g gateFlags
 		g.bind(fs)
-		var integrity bool
+		var integrity, capture bool
+		recordFlag(fs, &capture)
 		integrityFlag(fs, &integrity)
 		delivery := fs.String("delivery", "initial-message", "prompt delivery: initial-message (A) or hc-send-notes-off (B)")
 		sigstop := fs.Bool("test-sigstop", false, "watchdog test: SIGSTOP the agent once the prompt arrived")
@@ -378,10 +381,13 @@ func main() {
 		if *guard != "" {
 			guards = runner.Guards(*guard)
 		}
-		if err := newRunner().Run(pos[0], runner.RunOptions{IntegrityAudit: integrity, Delivery: *delivery, TestSigstop: *sigstop,
+		if err := newRunner().Run(pos[0], runner.RunOptions{RecordCapture: capture, IntegrityAudit: integrity, Delivery: *delivery, TestSigstop: *sigstop,
 			TestRelayDrop: *relayDrop, Guards: guards, AppGate: g.enable && !g.skip, HiddenFixtures: g.hidden}); err != nil {
 			die(err)
 		}
+
+	case "verify":
+		verifyRecord(args)
 
 	case "record":
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
@@ -412,7 +418,7 @@ func main() {
 			}
 			die(err)
 		}
-		if err := r.Run(id, runner.RunOptions{IntegrityAudit: p.integrity, Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDrop: p.relayDrop,
+		if err := r.Run(id, runner.RunOptions{RecordCapture: p.record, IntegrityAudit: p.integrity, Delivery: p.delivery, TestSigstop: p.sigstop, TestRelayDrop: p.relayDrop,
 			Guards: runner.Guards(p.guard), AppGate: p.gate.enable && !p.gate.skip, HiddenFixtures: p.gate.hidden}); err != nil {
 			die(fmt.Errorf("run %s: %w", id, err))
 		}
