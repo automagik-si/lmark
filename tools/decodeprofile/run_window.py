@@ -1,4 +1,4 @@
-"""Operate the single W49 retry window from an hc-run terminal on the build host."""
+"""Operate the single W52 retry window from an hc-run terminal on the build host."""
 import argparse
 from pathlib import Path, PurePosixPath
 import signal
@@ -11,7 +11,7 @@ from window2 import no_compute_processes, verify
 
 from collect import UNIT
 
-GO_AHEAD = "W49 brief at 3bad25e via lead seat-15b239"
+GO_AHEAD = "W52 brief at 95491f9 via lead seat-15b239"
 EQUIVALENCE = "/models/results/w38-preflight.lhzNDQ/equivalence"
 
 
@@ -101,8 +101,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=PurePosixPath)
     args = parser.parse_args()
-    if args.output.parent != PurePosixPath("/models/results") or not args.output.name.startswith("w49-decode."):
-        parser.error("expected a private W49 workbench directory")
+    if args.output.parent != PurePosixPath("/models/results") or not args.output.name.startswith("w52-decode."):
+        parser.error("expected a private W52 workbench directory")
     operate(args.output)
 
 
