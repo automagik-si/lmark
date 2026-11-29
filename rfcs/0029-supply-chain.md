@@ -89,3 +89,8 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands).
   separate cohorts (RFC-0009/0010); the 0.2 speed loop does not wait for it.
 - **Pilot value.** The 30-day first-release window is a pilot value, revisited with task-1 evidence through an RFC
   change.
+- **Built (W41, 2026-11-29).** `lmark go --supply-chain` (off by default) runs the private agent network with the
+  registry-only npm proxy and audit collection; the verifier checks npm v2/v3 locks, rebuilds offline and keeps the
+  evidence; the three soft rules reach the judge view as neutral handles. Proven on bubblewrap null runs and local TLS
+  fixtures. Pending before any timed series uses it: one smoke run with the real harness, relay and registry
+  (an approved registry and redirect pin), then container qualification. Yarn, pnpm and Bun locks report unverified.
