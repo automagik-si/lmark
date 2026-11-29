@@ -1,6 +1,6 @@
 # RFC-0013: Task-01 probes v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.3 "Probes and integrity"
 - **Prerequisites:** RFC-0004, RFC-0012
 - **Decisions:** [2 (sandbox), 3 (brand clearance)](README.md#decisions-2026-11-28)
@@ -68,3 +68,9 @@ Does the 1 MiB budget admit a complete, branded control on both pinned sets? Do 
 - Prior art: §3 ArtifactsBench (scripted interaction, checklist); §4 Berkeley RDI.
 - [Seven surfaces and test contract](../tasks/01-viewer/PROMPT.md) · [Published fixture methodology](../tasks/01-viewer/starter/fixtures/methodology.md) · [RFC-0004 §5](0004-task-01-starter-kit-v1.md)
 - [Council text](../docs/council/2026-11-28-v0-council.md) · [Prior-art notes](../docs/research/2026-11-28-prior-art.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **Navigation.** "Missing UI on a functioning driver fails the case" applies only to a navigation plan that passed
+  RFC-0012's calibration on all its known-good viewers. Before that, a case the navigator cannot reach is
+  `unverified`, not `fail`.

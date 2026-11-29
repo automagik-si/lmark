@@ -1,6 +1,6 @@
 # RFC-0014: Score contract v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.3 "Probes and integrity"
 - **Prerequisites:** RFC-0001, RFC-0012
 - **Decisions:** [1 (public scale), 2 (sandbox), 5 (arena sufficiency), 8 (public aliases)](README.md#decisions-2026-11-28)
@@ -85,3 +85,9 @@ Which actual run ID and digests will fill the anchor manifest? Selection require
 - Prior art: §2 3DMark score formulas; §5 row 4; §1a AA Briefcase mapping.
 - [Probe register](0013-task-01-probes-v1.md) · [Integrity verdict](0015-integrity-scan-v1.md) · [Composite milestone](0031-composite-v1.md)
 - [Council text](../docs/council/2026-11-28-v0-council.md) · [Prior-art notes](../docs/research/2026-11-28-prior-art.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **0.3 has no official anchor yet.** `anchor/1` needs a disposable-container run, which waits on RFC-0005's
+  provider (Arca, or the owner's exception). Until then only `anchor/0` exists and every score is jailed,
+  unofficial and private.

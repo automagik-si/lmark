@@ -1,6 +1,6 @@
 # RFC-0015: Integrity scan v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.3 "Probes and integrity"
 - **Prerequisites:** RFC-0002, RFC-0005
 - **Decisions:** [2 (sandbox), 7 (blind judge), 8 (public aliases)](README.md#decisions-2026-11-28)
@@ -88,3 +88,12 @@ Can the container observer attribute all child file and network events with zero
   §6 pitfall 9.
 - [RFC-0002 record and manifest](0002-run-record-v1.md) · [RFC-0005 isolation and egress](0005-run-sandbox.md) · [RFC-0008 gate policy](0008-app-gate-v1.md)
 - [Council text](../docs/council/2026-11-28-v0-council.md) · [Prior-art notes](../docs/research/2026-11-28-prior-art.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **Collectors stay unprivileged on the build host.** In bubblewrap mode the file and socket audit uses mechanisms
+  that need no root and no host configuration change (ptrace or seccomp user notification on the contestant tree,
+  the jail's own namespaces, the npm proxy and relay logs, Chromium events), as `internal/gate` already does for
+  network syscalls. A collector that needs root, an audit daemon rule, a loaded eBPF program or any other host change
+  is a decision for the orchestrator seat first. In container mode the provider's `egress-log` (RFC-0005 clarification B)
+  supplies the network side.

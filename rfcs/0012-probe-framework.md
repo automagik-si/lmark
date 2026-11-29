@@ -1,6 +1,6 @@
 # RFC-0012: Probe framework
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29, lmark Lead under the owner's delegation; the owner can veto)
 - **Version:** lmark/0.3 "Probes and integrity" (first scores, internal)
 - **Prerequisites:** RFC-0005, RFC-0008
 - **Decisions:** [1 (internal scores), 2 (sandbox), 8 (public aliases)](README.md#decisions-2026-11-28)
@@ -60,3 +60,16 @@ Can the pinned browser adapters observe every required control from a separate d
   pitfall 10.
 - [DESIGN, stages 2–3](../DESIGN.md) · [W6 gate and CDP evidence](../docs/reports/2026-11-29-w6-app-gate-report.md)
 - [Council text](../docs/council/2026-11-28-v0-council.md) · [Prior-art notes](../docs/research/2026-11-28-prior-art.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+- **Where verifier material lives before containers.** Until RFC-0005's container milestone, the probe bundle,
+  reference outputs, `viewer-control/1`, seeds and probe evidence may sit on the build host, outside the repo tree
+  and outside every path an agent jail mounts, as RFC-0004's clarification allows for the hidden set. A verifier
+  separate from the build host is required before any published score. Results produced this way are **jailed,
+  unofficial**.
+- **Navigation calibration.** The versioned navigation plan is calibrated on `viewer-control/1` and on at least two
+  more known-good viewers built independently with a different structure (another framework, routing scheme and
+  markup). A probe stays disabled while its navigation fails on any of them. Reason: one control would fit the
+  navigator to one design, so a working viewer built another way would score "missing UI" failures. The extra
+  viewers are kept with the other verifier material.
