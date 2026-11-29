@@ -188,12 +188,13 @@ declared non-comparable.
 | [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Three load ramps against 16.7 ms and a 20-loop frame-rate stability test | 0039 | Accepted |
 | [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | Equal-weight mean of two task composites with an exact five-slot bootstrap within each task | 0031 | Accepted |
 | [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Accepted |
+| [0056](0056-task-02-score-contract.md) | Task-02 score contract | Six anchor-relative game layers, including reference GPU time per frame, sustained frame rate and verified self-play. | 0014, 0031, 0039, 0041, 0042 | Draft |
 
 **2.x pilots**
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0048](0048-cross-play-matrix.md) | Cross-play matrix | Measure how readily different systems can play a game and how well each system plays across games. | 0026, 0027, 0039, two playable systems | Draft (stub) |
+| [0048](0048-cross-play-matrix.md) | Cross-play matrix | Measure how readily different systems can play a game and how well each system plays across games. | 0026, 0027, 0039, two playable systems | Draft |
 | [0050](0050-novel-rules-and-generated-variants.md) | Novel rules and generated variants | Measure whether a system can learn an invented rule system or language from fresh documentation. | 0012, 0027, 0035, 0049 | Draft (stub) |
 | [0052](0052-self-verification-and-completion-claims.md) | Self-verification and completion claims | Compare the agent’s completion claims with independent acceptance checks. | 0002, 0003, 0012, 0016, known acceptance checks | Draft (stub) |
 | [0053](0053-adaptation-to-task-and-tool-changes.md) | Adaptation to task and tool changes | Measure recovery after a requirement changes or a tool fails during a task. | 0003, 0012, 0027, 0049, checkpointed tasks | Draft (stub) |
@@ -301,5 +302,6 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.9: [0027](0027-repeats-and-uncertainty.md), [0028](0028-roster-and-budget.md), [0029](0029-supply-chain.md), [0030](0030-process-efficiency-ranking.md), [0031](0031-composite-v1.md), [0032](0032-style-control.md)
 - Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract)
 - Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0037](0037-harness-rows.md), [0038](0038-third-judging-lab.md), [0049](0049-owner-local-held-out-task-pool.md)
-- Full RFCs, 2.0: [0039](0039-task-02-game.md), [0040](0040-m5-pro-gpu-energy.md), [0041](0041-load-ramps-and-stability-loops.md), [0042](0042-multi-task-aggregation.md), [0047](0047-demo-explorer-and-first-working-build.md#20-game-milestone--accepted-2026-11-29) (game milestone)
+- Full RFCs, 2.0: [0039](0039-task-02-game.md), [0040](0040-m5-pro-gpu-energy.md), [0041](0041-load-ramps-and-stability-loops.md), [0042](0042-multi-task-aggregation.md), [0047](0047-demo-explorer-and-first-working-build.md#20-game-milestone--accepted-2026-11-29) (game milestone), [0056](0056-task-02-score-contract.md)
+- Full RFCs, 2.x: [0048](0048-cross-play-matrix.md)
 - The roadmap tables above list the other RFCs and their current status.
