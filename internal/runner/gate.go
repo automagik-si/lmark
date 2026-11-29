@@ -78,7 +78,7 @@ func (r *Runner) Gate(ctx context.Context, runID, hidden, output string) (gate.V
 	if record.Run.ID != runID {
 		return gate.Verdict{}, "", fmt.Errorf("recorded run ID differs")
 	}
-	if res := validate.DirLocked(dir); !res.OK() {
+	if _, res := validate.ReadLockedDir(dir); !res.OK() {
 		return gate.Verdict{}, "", fmt.Errorf("sealed run fails validation")
 	}
 

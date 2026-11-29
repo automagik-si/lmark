@@ -69,7 +69,7 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 		if !redo {
 			return nil, fmt.Errorf("run %s is already recorded (lmark record --redo replaces a record that fails validation)", runID)
 		}
-		if res := validate.DirLocked(dir); res.OK() {
+		if _, res := validate.ReadLockedDir(dir); res.OK() {
 			return res, fmt.Errorf("run %s has a valid record; --redo only replaces a record that fails validation", runID)
 		}
 		if err := setWritable(dir); err != nil {
@@ -142,7 +142,7 @@ func (r *Runner) Record(runID string, redo bool) (validate.Result, error) {
 	if err := setReadOnly(dir); err != nil {
 		return nil, err
 	}
-	res := validate.DirLocked(dir)
+	_, res := validate.ReadLockedDir(dir)
 	r.Log.Printf("recorded %s: end_state %v, validate %v", runID, nm["times"].(map[string]any)["end_state"], res.OK())
 	return res, nil
 }

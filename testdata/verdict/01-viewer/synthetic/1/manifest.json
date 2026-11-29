@@ -1,0 +1,15 @@
+{
+  "files": [
+    {
+      "bytes": 36,
+      "path": "artifacts/serving/unit-at-prepare.json",
+      "sha256": "1ed3f0d479c3067c4b5a87323bdf9e5f8b198e139799dfc236ddcea55fd3549a"
+    },
+    {
+      "bytes": 36,
+      "path": "artifacts/serving/unit-at-end.json",
+      "sha256": "1ed3f0d479c3067c4b5a87323bdf9e5f8b198e139799dfc236ddcea55fd3549a"
+    }
+  ],
+  "run": "01-viewer/synthetic/1"
+}

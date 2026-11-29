@@ -45,6 +45,8 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark preview --stop <run-id>                         stop its preview
   lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
   lmark validate <run-id|run-dir>
+  lmark experiment verdict <plan.json>                  evaluate a tuning experiment
+  lmark series verdict <series.json>                    evaluate a stability series
   lmark sandbox-check <run-id>                           rerun the in-jail check of a prepared run
   lmark task-manifest --task T [--hidden DIR]            write tasks/T/task.json and environment.lock.json
   lmark schema                                           print the measurements/1 JSON Schema
@@ -169,6 +171,11 @@ func main() {
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	switch cmd {
+	case "experiment", "series":
+		if err := verdictCommand(cmd, args); err != nil {
+			die(err)
+		}
+
 	case "null-agent":
 		os.Exit(nullagent.Main(args))
 

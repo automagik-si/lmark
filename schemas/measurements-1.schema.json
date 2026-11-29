@@ -2732,6 +2732,14 @@
       "null"
      ]
     },
+    "crashes": {
+     "description": "Unexpected exits and fatal health events for RFC-0010, when explicitly measured.",
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
     "cross_checks": {
      "items": {
       "additionalProperties": false,

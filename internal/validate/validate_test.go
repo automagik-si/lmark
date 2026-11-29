@@ -19,6 +19,9 @@ func skeleton(node map[string]any) any {
 	if c, ok := node["const"]; ok {
 		return c
 	}
+	if variants, ok := node["oneOf"].([]any); ok {
+		return skeleton(variants[0].(map[string]any))
+	}
 	if e, ok := node["enum"].([]any); ok {
 		for _, v := range e {
 			if v == nil {

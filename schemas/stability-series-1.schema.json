@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lmark.automagik.si/schemas/stability-series-1.schema.json",
+  "title": "lmark stability series (RFC-0010)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "configuration", "n", "runs", "soak"],
+  "properties": {
+    "id": {"$ref": "#/$defs/text"},
+    "configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system_key", "config_key", "time_key"],
+      "properties": {
+        "system_key": {"$ref": "#/$defs/key"},
+        "config_key": {"$ref": "#/$defs/key"},
+        "time_key": {"$ref": "#/$defs/key"}
+      }
+    },
+    "n": {"type": "integer", "minimum": 3},
+    "runs": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/run_id"}},
+    "started_at": {"type": "string", "format": "date-time"},
+    "engine_instance": {"$ref": "#/$defs/text"},
+    "operator": {"$ref": "#/$defs/text"},
+    "purpose": {"$ref": "#/$defs/text"},
+    "cache_policy": {"$ref": "#/$defs/text"},
+    "warmup_policy": {"$ref": "#/$defs/text"},
+    "soak": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workload"],
+      "properties": {
+        "workload": {"$ref": "#/$defs/text"},
+        "run_id": {"$ref": "#/$defs/run_id"},
+        "prompt_sha256": {"$ref": "#/$defs/sha256"},
+        "workspace_sha256": {"$ref": "#/$defs/sha256"},
+        "profile": {"$ref": "#/$defs/text"},
+        "initial_context_tokens": {"type": "integer", "minimum": 0}
+      }
+    },
+    "gaps": {
+      "description": "Recorded observations covering the intervals outside the timed runs.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["before_run", "start", "end", "engine_instance", "exclusive", "events", "evidence"],
+        "properties": {
+          "before_run": {"$ref": "#/$defs/run_id"},
+          "start": {"type": "string", "format": "date-time"},
+          "end": {"type": "string", "format": "date-time"},
+          "engine_instance": {"$ref": "#/$defs/text"},
+          "exclusive": {"type": ["boolean", "null"]},
+          "events": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["crashes", "oom_events", "preemptions", "relay_drops", "engine_restarts"],
+            "properties": {
+              "crashes": {"$ref": "#/$defs/count"},
+              "oom_events": {"$ref": "#/$defs/count"},
+              "preemptions": {"$ref": "#/$defs/count"},
+              "relay_drops": {"$ref": "#/$defs/count"},
+              "engine_restarts": {"$ref": "#/$defs/count"}
+            }
+          },
+          "evidence": {"$ref": "#/$defs/text"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "key": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "count": {"type": ["integer", "null"], "minimum": 0},
+    "run_id": {"type": "string", "pattern": "^[A-Za-z0-9_+-][A-Za-z0-9_.+-]*/[A-Za-z0-9_+-][A-Za-z0-9_.+-]*/[1-9][0-9]*$"}
+  }
+}
