@@ -113,9 +113,9 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0021](0021-bootstrap-site-and-untrusted-output-serving.md) | Bootstrap site and untrusted-output serving | A minimal lmark-owned page hosts the arena; outputs on their own domain in sandboxed iframes with a strict CSP, never under `*.automagik.si` | 0018 | Draft (stub) |
-| [0022](0022-arena-protocol-and-backend.md) | Arena protocol and backend | Server-side pairing and blinding, server-checked viewing time, validated voters first, passkey sign-in, quality checks, purges, dedupe, rate limits, LGPD page | 0021, >=2 systems with gated runs | Draft (stub) |
-| [0023](0023-arena-rating.md) | Arena rating | Same Bradley-Terry convention as RFC-0004, intervals, rank range, dated snapshots; a separate ranking from the first vote | 0022 | Draft (stub) |
+| [0021](0021-bootstrap-site-and-untrusted-output-serving.md) | Bootstrap site and untrusted-output serving | A minimal lmark-owned page hosts the arena; outputs on their own domain in sandboxed iframes with a strict CSP, never under `*.automagik.si` | 0018 | Draft |
+| [0022](0022-arena-protocol-and-backend.md) | Arena protocol and backend | Server-side pairing and blinding, server-checked viewing time, validated voters first, passkey sign-in, quality checks, purges, dedupe, rate limits, LGPD page | 0021, >=2 systems with gated runs | Draft |
+| [0023](0023-arena-rating.md) | Arena rating | Same Bradley-Terry convention as RFC-0004, intervals, rank range, dated snapshots; a separate ranking from the first vote | 0022 | Draft |
 
 - **Comparability:** the arena is a separate human-perception ranking from the first vote. It enters any composite
   once the dated snapshot meets the published sufficiency rule in decision 5.
@@ -288,4 +288,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
   [0006](0006-process-and-serving-telemetry.md), [0007](0007-owner-preview.md)
 - Full RFCs, 0.2: [0008](0008-app-gate-v1.md), [0009](0009-serving-tuning-protocol.md), [0010](0010-stability-bar.md)
 - Full RFCs, 0.3: [0012](0012-probe-framework.md), [0013](0013-task-01-probes-v1.md), [0014](0014-score-contract-v1.md), [0015](0015-integrity-scan-v1.md)
-- Stubs: RFC-0011 and RFC-0016 to RFC-0055, linked in the roadmap tables above
+- Full RFCs, 0.6: [0021](0021-bootstrap-site-and-untrusted-output-serving.md), [0022](0022-arena-protocol-and-backend.md), [0023](0023-arena-rating.md)
+- The roadmap tables above list the other RFCs and their current status.
