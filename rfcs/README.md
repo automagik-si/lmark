@@ -175,9 +175,9 @@ declared non-comparable.
 |---|---|---|---|---|
 | [0035](0035-hidden-siblings-and-contamination.md) | Hidden sibling prompts and contamination policy | Hidden siblings; track the public-vs-hidden gap | 0015 | Accepted |
 | [0036](0036-concurrency-board.md) | Concurrency board | Real tasks at increasing concurrency, per-agent and aggregate effective tokens/s, completion time and failures | 0006, 0008, 0010, single-agent baseline | Accepted |
-| [0037](0037-harness-rows.md) | Harness rows | Other terminal agents, only once the owner lifts omp-only | 0002 | Draft (stub) |
+| [0037](0037-harness-rows.md) | Harness rows | Other terminal agents, only once the owner lifts omp-only | 0002 | Draft |
 | [0038](0038-third-judging-lab.md) | Third judging lab | Extend routine panel coverage beyond the independent judge required for Fable–Astra pairs in 0020 | 0020 | Accepted |
-| [0049](0049-owner-local-held-out-task-pool.md) | Owner-local held-out task pool | Keep private tasks and their evidence on the owner’s machines throughout evaluation. | 0002, 0005, 0012, 0018, 0035 | Draft (stub) |
+| [0049](0049-owner-local-held-out-task-pool.md) | Owner-local held-out task pool | Keep private tasks and their evidence on the owner’s machines throughout evaluation. | 0002, 0005, 0012, 0018, 0035 | Draft |
 
 **2.0 "Game task"** (MAJOR: the multi-task composite is not comparable with 1.x; per-task scores stay comparable)
 
@@ -300,5 +300,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.8: [0026](0026-self-use-protocol.md)
 - Full RFCs, 0.9: [0027](0027-repeats-and-uncertainty.md), [0028](0028-roster-and-budget.md), [0029](0029-supply-chain.md), [0030](0030-process-efficiency-ranking.md), [0031](0031-composite-v1.md), [0032](0032-style-control.md)
 - Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract)
-- Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0038](0038-third-judging-lab.md)
+- Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0037](0037-harness-rows.md), [0038](0038-third-judging-lab.md), [0049](0049-owner-local-held-out-task-pool.md)
 - The roadmap tables above list the other RFCs and their current status.
