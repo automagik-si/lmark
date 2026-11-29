@@ -142,3 +142,59 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands); the
   evidence. No patch explains the difference; quantisation and engine differences remain the open causes. Speed
   work (D) stays stopped. The agent-serving engine was restored and verified (same argv, patches and config digest,
   `max_model_len` 262144). Report `docs/reports/2026-11-29-w38-equivalence-gate-report.md`.
+- **Patch 5 is not vision (correction, 2026-11-29).** Patch 5 (`vllm/models/inkling2/nvidia/ops/conv_mix.py` and its
+  `conv_mix.cu` kernel) runs inside the language model on every decoded token. Its revert does not boot on SM89, so
+  its effect on accuracy is untested; with patches 1 and 2 it is the part of the patch set W38 could not isolate.
+
+## Gate revision 2 (`gate/2`, published 2026-11-29, before any gate/2 measurement)
+
+Decided by the orchestrator seat seat-8f5c69 with Gemini 4 Neon as approver, under the owner's delegation
+(`~/lmark-notes/decisions/2026-11-29-rfc0058-gate2.md`). gate/1's FAIL above stays on record unchanged,
+with its artifacts. Every value in this section was fixed and committed before the control ran and before any
+gate/2 number was computed from the candidate's existing results. A change after that is gate/3.
+
+**Inputs.** The eight numerical prompts, their token IDs and the frozen reference rows of `inkling-equivalence/1`
+(`reference.json`, SHA-256 `1481a82dfbeb6b7c6308e27d5b38b6e524c32a2c3d2731c16a7412e7c1b586ed`) are reused as they
+are; Q8 is not re-run on them. The candidate's gate/1 rows (`candidate.json`, SHA-256
+`7b088249b3defa439b39f02b230cef53917a118b182cc6e3e68a653c312583d6`) are rescored, not regenerated, as long as the
+agent-serving stack's argv, patch digests and config digest still match gate/1's.
+
+**Metric.** At each scored position, let `p1..p5` be the reference probabilities of its five reference IDs and
+`q1..q5` the candidate's (or control's) probabilities of the same IDs, `r_p = max(0, 1 - sum p)` and
+`r_q = max(0, 1 - sum q)`. The 6-bin coarse-grained KL is `sum_k p_k ln(p_k / q_k) + r_p ln(r_p / r_q)`, natural
+logs, `0 ln 0 = 0`, and infinite when a bin with positive reference mass gets zero candidate mass. It is never
+negative and it counts mass that leaves the reference top five. Per group (short, 8k, 150k) report the mean, p95
+and max over positions, the five largest positions with their IDs, and top-1 agreement.
+
+**Control.** `Inkling-2-Mini-UD-Q4_K_M.gguf` from `unsloth/Inkling-2-Mini-GGUF` at revision `8078d149` (the same
+revision and tokenizer as the Q8 reference), 16,610,544,608 bytes, SHA-256
+`78fcedcf93c5d1bfe83e225513b71392bb52259be0eaa5f8899c856a2e5834ae`, served by the same llama.cpp b12774 adapter
+and settings as the reference (FP16 KV, rolling sliding-window cache, 64-token prefill chunk, 36:64 split if it
+fits, else the smallest split that fits, recorded). A digest mismatch voids the control. The control is scored
+against the same frozen reference rows with the same metric.
+
+**Pass rule, per group, all required.**
+1. Top-1 agreement of the candidate at least 90%.
+2. Relative: `mean_KL(candidate) <= mean_KL(control) + M` with **M = 0.02 nats**.
+3. Absolute ceiling: `mean_KL(candidate) <= 0.10 nats`, whatever the control scores.
+
+M and the ceiling are pilot values with these reasons: NVFP4 and Q4_K_M are both 4-bit formats, so NVFP4 should be
+no worse than an ordinary 4-bit GGUF of the same parent, and 0.02 nats leaves room for two different 4-bit schemes
+on two engines; the coarse-grained KL is never larger than the full-vocabulary KL, and published full KL for
+4-bit K-quants against 16-bit weights sits well under 0.10 nats, so a mean above 0.10 marks a degraded stack even
+if the control is also poor. p95 and max are reported, not gated; a max of infinity (zero mass on a reference bin)
+fails the group.
+
+**Coding.** Same five frozen tasks and tests, greedy, same template, parser and stop rules, cap raised to **8,192**
+output tokens per solution. The Q8 reference runs first and must pass 5/5 for the fixture to qualify; only then the
+candidate runs and must pass 5/5. If Q8 does not qualify, the coding check and A are inconclusive (A does not pass)
+and the lead decides the next fixture revision before anything else runs.
+
+**Verdict.** A passes under gate/2 only when all three groups pass and the coding check passes. Engine windows keep
+every W38 guardrail: one GPU workload at a time; the owner's terminals idle and no lmark run live at each window
+entry; zero running and waiting requests; the agent-serving engine restored after every window and verified by
+argv, patch digests, config digest and `max_model_len` 262144.
+
+**B and C meanwhile.** (B) and (C) may run before gate/2 passes, one GPU workload at a time and never overlapping
+the gate/2 windows, each under the same guardrails, and every result from them is tagged **provisional** until A
+passes under gate/2. (D) stays stopped until A passes.
