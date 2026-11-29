@@ -1,6 +1,6 @@
 # RFC-0050: Novel rules and generated variants
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.x pilot
 - **Prerequisites:** RFC-0012, RFC-0027, RFC-0035, RFC-0049
 - **Owner decisions:** One fixed prompt per task revision. Every use of the owner's machines and each outward release needs his typed word under RFC-0049.
@@ -71,3 +71,11 @@ Do the matched step counts and sheet lengths predict comparable human difficulty
 
 - [Arca decision and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [Probe calibration](0012-probe-framework.md) · [Five-slot bootstrap](0027-repeats-and-uncertainty.md)
 - [Owner-local pool and export](0049-owner-local-held-out-task-pool.md) · [Unscored pilot precedent](0048-cross-play-matrix.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Unscored: it reports beside the composite
+until a later RFC says otherwise. Official pilot evidence waits for RFC-0005 containers; jailed results stay private.
+
+- **Pilot values.** The 1.10 word-length allowance, five matched case triplets and five build slots per arm are uncalibrated pilot values; the first pilot records the measured spread, and a change after that is a versioned clarification.
+- **Owner's machines.** Seeds, generated variants and answers stay in the owner-local pool (RFC-0049); each use of his machines and each export waits for his typed word.

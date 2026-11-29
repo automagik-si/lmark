@@ -1,6 +1,6 @@
 # RFC-0052: Self-verification and completion claims
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.x pilot
 - **Prerequisites:** RFC-0002, RFC-0003, RFC-0012, RFC-0016 and tasks with known acceptance checks.
 - **Owner decisions:** One fixed prompt per task. Official evidence requires disposable containers under decision 2.
@@ -82,3 +82,11 @@ Which checks can reviewers map reliably from unsolicited final messages? How muc
 
 - [Arca decision and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [Run record](0002-run-record-v1.md) · [Fixed prompt and run end](0003-clean-room-run-protocol.md)
 - [Probe calibration](0012-probe-framework.md) · [Derived snapshots](0014-score-contract-v1.md) · [Signed trajectory evidence](0016-tamper-evident-record.md) · [Owner-local custody](0049-owner-local-held-out-task-pool.md) · [Unscored pilot precedent](0048-cross-play-matrix.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Unscored: it reports beside the composite
+until a later RFC says otherwise. Official pilot evidence waits for RFC-0005 containers; jailed results stay private.
+
+- **Pilot values.** The 90% precision and recall floors per label are uncalibrated pilot values; calibration stays pending while any rate is undefined.
+- **Prompts stay frozen.** Claims are read from the session record after the run; no existing task prompt changes for this measure.

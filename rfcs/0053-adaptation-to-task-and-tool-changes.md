@@ -1,6 +1,6 @@
 # RFC-0053: Adaptation to task and tool changes
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.x pilot
 - **Prerequisites:** RFC-0003, RFC-0012, RFC-0027, RFC-0049 and checkpointed tasks.
 - **Owner decisions:** One fixed prompt per task. The intervention and its paired baseline belong to a separate track. Decision 2 requires disposable containers for official trials.
@@ -72,3 +72,11 @@ Which checkpoints stay actionable long enough for verified delivery? How often d
 
 - [Fixed prompt, timing and reruns](0003-clean-room-run-protocol.md) · [Signed chain](0016-tamper-evident-record.md) · [Snapshot cadence](0017-capture-v1.md) · [Probe controls](0012-probe-framework.md)
 - [Whole-slot intervals](0027-repeats-and-uncertainty.md) · [Owner-local custody](0049-owner-local-held-out-task-pool.md) · [Unscored pilot precedent](0048-cross-play-matrix.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Unscored: it reports beside the composite
+until a later RFC says otherwise. Official pilot evidence waits for RFC-0005 containers; jailed results stay private.
+
+- **Separate track.** Intervention runs and their paired baselines never fill a main-index slot and never join a speed series (RFC-0003 `time_key`).
+- **Pilot values.** Five pair slots and the one-call recoverable failure are uncalibrated pilot values.
