@@ -35,11 +35,12 @@ type entry struct {
 }
 
 type Ledger struct {
-	Head    string
-	Entries int
-	Summary Summary
-	Served  []Served
-	Refs    map[string]Ref
+	Head          string
+	Entries       int
+	Summary       Summary
+	Served        []Served
+	Refs          map[string]Ref
+	FinalSnapshot *Ref
 }
 
 type producerState struct {
@@ -236,6 +237,7 @@ func validCompletion(how string) bool {
 }
 
 func (s *ledgerState) reconcile() {
+	s.FinalSnapshot = s.slots["final"].Archive
 	for _, group := range []string{"relay", "snapshot"} {
 		n := s.Summary.Producers[group]
 		if n.Starts != 1 || n.Stops != 1 {

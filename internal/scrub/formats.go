@@ -139,7 +139,7 @@ const localDependency = "local-only"
 
 func (a audit) html(name string, b []byte, where string, depth int, replay bool) {
 	// With the pinned replay exporter, only its three integrity-pinned
-	// scripts may execute. For imported HTML, executable markup is unsupported.
+	// scripts may execute. Judge source is retained only as inert JSON data.
 	raw := bytes.Clone(b)
 	z := htmlscan.NewTokenizer(bytes.NewReader(b))
 	z.SetMaxBuf(maxFile)
@@ -174,10 +174,14 @@ func (a audit) html(name string, b []byte, where string, depth int, replay bool)
 			scriptRef := replay && t.Data == "script" && attrs["src"] != "" && attrs["integrity"] != ""
 			switch t.Data {
 			case "script":
-				if scriptType != "application/json" && !scriptRef && !(replay && attrs["src"] == "") {
+				if !a.inert && scriptType != "application/json" && !scriptRef && !(replay && attrs["src"] == "") {
 					a.gap("active-markup", loc, "executable HTML dependency is unsupported")
 				}
-			case "base", "iframe", "frame", "object", "embed", "form", "svg", "math":
+			case "base", "form", "math":
+				if !a.inert {
+					a.gap("active-markup", loc, "active or nested HTML dependency is unsupported")
+				}
+			case "iframe", "frame", "object", "embed", "svg":
 				a.gap("active-markup", loc, "active or nested HTML dependency is unsupported")
 			case "img", "image", "video", "audio", "picture":
 				a.add(clearance, "media-unavailable", loc, "media clearance unavailable", 2)
@@ -225,7 +229,7 @@ func (a audit) html(name string, b []byte, where string, depth int, replay bool)
 				case "srcset", "imagesrcset", "ping", "srcdoc":
 					a.gap("active-markup", attrLoc, "compound HTML dependency is unsupported")
 				default:
-					if strings.HasPrefix(attr.Key, "on") && !replay {
+					if strings.HasPrefix(attr.Key, "on") && !replay && !a.inert {
 						a.gap("active-markup", attrLoc, "HTML event handler is unsupported")
 					}
 				}

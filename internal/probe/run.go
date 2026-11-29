@@ -48,11 +48,16 @@ type GateEvidence struct {
 }
 
 func LoadRun(store, id string) (*Run, error) {
+	return LoadRunDir(filepath.Join(store, filepath.FromSlash(id)), id)
+}
+
+// LoadRunDir reads RFC-0002 bindings from a specific run directory. Callers
+// using a record/1 frozen directory must verify its seal independently.
+func LoadRunDir(dir, id string) (*Run, error) {
 	n, err := verdict.RunNumber(id)
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(store, filepath.FromSlash(id))
 	lock, err := validate.LockDir(dir, false)
 	if err != nil {
 		return nil, err

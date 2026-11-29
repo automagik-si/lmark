@@ -45,6 +45,7 @@ type audit struct {
 	*scanner
 	sum       string
 	ref       func(string, string, string)
+	inert     bool
 	seen      map[string]bool
 	mockPaths bool
 }
@@ -139,6 +140,9 @@ func (a audit) text(data []byte, where string, depth int) {
 	}
 	s := string(data)
 	a.dict.match(s, a.mockPaths, func(rule matchRule) { a.finding(rule, where) })
+	if a.inert {
+		a.inertMedia(s, where)
+	}
 	if decoded := html.UnescapeString(s); decoded != s {
 		a.text([]byte(decoded), where+"/entity", depth+1)
 	}
@@ -159,6 +163,9 @@ func (a audit) text(data []byte, where string, depth int) {
 	for i, part := range base64Token.FindAllStringIndex(s, -1) {
 		token := s[part[0]:part[1]]
 		b, err := decode64(token)
+		if a.inert && err == nil && mediaFormat("", b) != "" {
+			a.finding(matchRule{clearance, "encoded-media", "judge text contains an encoded media signature"}, where)
+		}
 		if err == nil && len(b) >= 6 && printable(b) {
 			a.text(b, where+fmt.Sprintf("/base64:%d", i+1), depth+1)
 		}
