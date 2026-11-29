@@ -1,6 +1,6 @@
 # RFC-0029: Supply chain
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0005
 - **Decisions:** [2 and 8](README.md#decisions-2026-11-28)
@@ -78,3 +78,14 @@ How many recent-package and lifecycle findings have benign explanations in the p
 - Lenses: security (RFC-009 Supply chain and spending caps; Risks on the supply chain).
 - [Prompt contract](0004-task-01-starter-kit-v1.md) · [Offline rebuild](0012-probe-framework.md) · [Integrity scan](0015-integrity-scan-v1.md) · [Blind projection](0019-blinding.md)
 - [Existing Go proxy](../internal/gate/registry.go) · [Timed registry collector](../internal/gate/agent_registry.go) · [Timed audit evidence](../docs/reports/2026-11-29-w11-integrity-report.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Timed jail change.** Moving the timed jail to `--unshare-net` with forwarders lands as its own runner change,
+  proven on a null run and a smoke run before any timed series uses it. Series before and after the change are
+  separate cohorts (RFC-0009/0010); the 0.2 speed loop does not wait for it.
+- **Pilot value.** The 30-day first-release window is a pilot value, revisited with task-1 evidence through an RFC
+  change.

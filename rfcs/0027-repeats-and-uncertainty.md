@@ -1,6 +1,6 @@
 # RFC-0027: Repeats and uncertainty
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0014
 - **Decisions:** [2, 5, 6 and 8](README.md#decisions-2026-11-28)
@@ -73,3 +73,13 @@ How wide are the intervals in the first complete cohort, and how often does a la
 - Prior art: §4 METR, Terminal-Bench; §5 row 3; §6 pitfall 2.
 - [Run attribution](0003-clean-room-run-protocol.md) · [App gate](0008-app-gate-v1.md) · [Stability bar](0010-stability-bar.md) · [Score contract](0014-score-contract-v1.md)
 - [Arena rating](0023-arena-rating.md) · [App measures](0025-app-efficiency-and-performance-layer.md) · [Self-use](0026-self-use-protocol.md) · [Reference methodology](../tasks/01-viewer/tools/src/methodology.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Five, exactly.** A ranked cohort counts exactly five slots per system; a larger N is an RFC change. Series and
+  tuning runs under RFC-0009/0010 are not ranked slots and never fill one.
+- **Paid slots** wait for the owner's keys and spend approval and for the quota limits in force; local slots follow
+  the timed-run engine rules.

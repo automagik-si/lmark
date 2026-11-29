@@ -1,6 +1,6 @@
 # RFC-0032: Style control
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.9 "Repeats, roster, composite"
 - **Prerequisites:** RFC-0023
 - **Decisions:** [2, 5 and 8](README.md#decisions-2026-11-28)
@@ -73,3 +73,13 @@ Does the real batch contain enough within-system variation to estimate both coef
 - Lenses: architecture (RFC-0018 Style control), delivery (RFC-027), dissent (0.6 arena).
 - Prior art: §3 LMArena style control; §5 row 9; §6 pitfall 5.
 - [Calibrated navigation](0013-task-01-probes-v1.md) · [Blind source view](0019-blinding.md) · [Eligible ballots](0022-arena-protocol-and-backend.md) · [Raw rating and decision 5](0023-arena-rating.md) · [Repeats](0027-repeats-and-uncertainty.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Pilot covariates.** Two covariates (authored lines, UI controls) are the pilot set; adding one is a new
+  controlled revision. The raw rating stays the arena layer's input until RFC-0031.
+- **Votes.** Real ballots wait for the owner's word on inviting voters (RFC-0022); until then only simulated ballots,
+  private.
