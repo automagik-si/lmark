@@ -104,6 +104,7 @@ func TestTimeKeyOnly(t *testing.T) {
 		{"hosts", "build", map[string]any{"alias": "build-01", "cpu": "other"}},
 		{"prompt", "delivery", "hc-send-notes-off"},
 		{"times", "watchdog", map[string]any{"stall_window_s": 60}},
+		{"run", "labels", map[string]any{"supply_chain": "agent-loopback/1"}},
 	} {
 		k := mustKeys(t, set(record(), c.block, c.field, c.v))
 		if k.System != base.System || k.Config != base.Config {

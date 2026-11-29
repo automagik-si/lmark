@@ -337,8 +337,9 @@ func slowRoute(c net.Conn, _ *http.Request) bool {
 const modelsJSON = `{"object":"list","data":[{"id":"inkling","object":"model"}]}`
 
 // sseEngine is a net/http engine: /v1/models, /health and a streamed /v1/chat/completions whose headers come
-// before a 200 ms "prefill", then chunks 50 ms apart.
-func sseEngine(t *testing.T) *httptest.Server {
+// before the first event. With a pacing channel, the client releases each stage
+// after receiving the previous one. Other tests use the timed engine fixture.
+func sseEngine(t *testing.T, pace <-chan struct{}) *httptest.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/models", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -351,14 +352,30 @@ func sseEngine(t *testing.T) *httptest.Server {
 		w.WriteHeader(200)
 		fl := w.(http.Flusher)
 		fl.Flush()
-		time.Sleep(200 * time.Millisecond) // prefill
+		pause := func(delay time.Duration) bool {
+			if pace == nil {
+				time.Sleep(delay)
+				return true
+			}
+			select {
+			case <-pace:
+				return true
+			case <-r.Context().Done():
+				return false
+			}
+		}
+		if !pause(200 * time.Millisecond) {
+			return
+		}
 		send := func(s string) {
 			_, _ = io.WriteString(w, "data: "+s+"\n\n")
 			fl.Flush()
 		}
 		send(`{"id":"chatcmpl-abc","choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}`)
 		for i := 0; i < 3; i++ {
-			time.Sleep(50 * time.Millisecond)
+			if !pause(50 * time.Millisecond) {
+				return
+			}
 			send(`{"id":"chatcmpl-abc","choices":[{"delta":{"content":"tok"},"finish_reason":null}]}`)
 		}
 		send(`{"id":"chatcmpl-abc","choices":[{"delta":{},"finish_reason":"stop"}]}`)
@@ -476,7 +493,8 @@ func checkUsage(t *testing.T, rec event) {
 // ---- tests ----
 
 func TestSSEStream(t *testing.T) {
-	srv := sseEngine(t)
+	pace := make(chan struct{}, 4)
+	srv := sseEngine(t, pace)
 	up := srv.Listener.Addr().String()
 	h := newHarness(t, func(c *config) { c.upstreamTCP = up })
 	cl := dialRelay(t, h.addr)
@@ -485,31 +503,34 @@ func TestSSEStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each read must finish before the upstream sends more bytes. A relay
+	// that collects the response (or even the first two events) times out.
+	headersRead := epochOf(time.Now())
+	bodyReader := bufio.NewReader(resp.Body)
 	var body []byte
-	var tFirst, tDone time.Time
-	buf := make([]byte, 4096)
-	for {
-		n, err := resp.Body.Read(buf)
-		body = append(body, buf[:n]...)
-		if tFirst.IsZero() && bytes.Contains(body, []byte("data: ")) {
-			tFirst = time.Now()
+	var firstRead epoch
+	for i := 0; i < 4; i++ {
+		pace <- struct{}{}
+		line, err := bodyReader.ReadString('\n')
+		if err != nil || !strings.HasPrefix(line, "data: ") {
+			t.Fatalf("read SSE event %d before releasing the next event: %q, %v", i, line, err)
 		}
-		if tDone.IsZero() && bytes.Contains(body, []byte("[DONE]")) {
-			tDone = time.Now()
+		separator, err := bodyReader.ReadString('\n')
+		if err != nil || separator != "\n" {
+			t.Fatalf("read SSE event %d separator: %q, %v", i, separator, err)
 		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
+		body = append(body, line+separator...)
+		if i == 0 {
+			firstRead = epochOf(time.Now())
 		}
 	}
+	tail, err := io.ReadAll(bodyReader)
+	if err != nil || !bytes.Contains(tail, []byte("data: [DONE]\n\n")) {
+		t.Fatalf("read end of SSE stream: %q, %v", tail, err)
+	}
+	body = append(body, tail...)
 	if extra := cl.rest(); len(extra) != 0 {
 		t.Fatalf("bytes after the response: %q", extra)
-	}
-	// Streaming flows chunk by chunk: the first event reached the client well before the last.
-	if gap := tDone.Sub(tFirst); gap < 120*time.Millisecond {
-		t.Fatalf("first and last SSE event arrived %v apart; the relay buffered the stream", gap)
 	}
 	evs := h.final()
 
@@ -533,15 +554,16 @@ func TestSSEStream(t *testing.T) {
 	}
 	checkUsage(t, r)
 	ts := func(k string) float64 { return r.f(k) }
-	if !(ts("t_start") <= ts("t_sent") && ts("t_sent") <= ts("t_resp") && ts("t_resp") < ts("t_first_body") &&
-		ts("t_first_body") < ts("t_end")) {
+	if !(ts("t_start") > 0 && ts("t_start") <= ts("t_sent") && ts("t_sent") <= ts("t_resp") &&
+		ts("t_resp") <= ts("t_first_body") && ts("t_first_body") <= ts("t_end")) {
 		t.Fatalf("timestamps out of order: %v", r)
 	}
-	if ts("t_first_body")-ts("t_resp") < 0.15 { // headers came before the 200 ms prefill
-		t.Fatalf("t_first_body - t_resp = %.4f", ts("t_first_body")-ts("t_resp"))
-	}
-	if ts("t_end")-ts("t_first_body") < 0.12 {
-		t.Fatalf("t_end - t_first_body = %.4f", ts("t_end")-ts("t_first_body"))
+	// The client acknowledgments define the upstream release boundaries.
+	// The event log rounds epoch timestamps to four decimal places.
+	const rounding = 0.00005
+	if ts("t_resp") > float64(headersRead)+rounding || ts("t_first_body") < float64(headersRead)-rounding ||
+		ts("t_first_body") > float64(firstRead)+rounding || ts("t_end") < float64(firstRead)-rounding {
+		t.Fatalf("relay timestamps cross upstream release boundaries: %v", r)
 	}
 	closes := ofKind(evs, "close")
 	if len(closes) != 1 {
@@ -550,7 +572,7 @@ func TestSSEStream(t *testing.T) {
 	c := closes[0]
 	if c.s("how") != "down-eof" || c.s("side") != "server" || c["mid_response"] != false || c.f("reqs") != 1 ||
 		c.f("up") != float64(cl.sent) || c.f("down") != float64(cl.got) || !c.isNull("pump_rc") ||
-		c.f("active") != 0 || !c.isNull("unparsed") || c.f("dur_s") <= 0.2 {
+		c.f("active") != 0 || !c.isNull("unparsed") || c.isNull("dur_s") || c.f("dur_s") < 0 {
 		t.Fatalf("close %v (sent %d, got %d)", c, cl.sent, cl.got)
 	}
 	for _, k := range []string{"drop", "abort", "unparsed", "pump_error"} {
@@ -571,7 +593,7 @@ func TestSSEStream(t *testing.T) {
 }
 
 func TestKeepAliveTwoRequests(t *testing.T) {
-	srv := sseEngine(t)
+	srv := sseEngine(t, nil)
 	h := newHarness(t, func(c *config) { c.upstreamTCP = srv.Listener.Addr().String() })
 	cl := dialRelay(t, h.addr)
 	cl.send(get("/v1/models"))
@@ -894,7 +916,7 @@ func TestProcessPump(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 not found")
 	}
-	srv := sseEngine(t)
+	srv := sseEngine(t, nil)
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
 	h := newHarness(t, func(c *config) { c.pumpArgv = []string{py, "-u", "-c", fmt.Sprintf(pumpScript, port)} })
 	cl := dialRelay(t, h.addr)

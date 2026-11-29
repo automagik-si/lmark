@@ -15,9 +15,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"automagik.si/lmark/internal/app"
 	"automagik.si/lmark/internal/endstate"
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/hc"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/jcs"
@@ -68,6 +71,7 @@ func New(newTel func(relayLog, relayStats string) Telemetry) (*Runner, error) {
 
 // PrepareOptions are the options of `lmark prepare`.
 type PrepareOptions struct {
+	SupplyChain    bool
 	RecordCapture  bool
 	IntegrityAudit bool
 	Task           string
@@ -224,10 +228,16 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 	if _, reserved := labels["record_capture"]; reserved {
 		return "", fmt.Errorf("record_capture is set by --record")
 	}
+	if _, reserved := labels["supply_chain"]; reserved {
+		return "", fmt.Errorf("supply_chain is set by --supply-chain")
+	}
+	if o.SupplyChain {
+		labels["supply_chain"] = sandbox.AgentNetworkPolicy
+	}
 	if o.RecordCapture {
 		labels["record_capture"] = record.Policy
 	}
-	st := &State{RecordCapture: o.RecordCapture, RunID: runID, Task: o.Task, SystemID: o.System, N: n, UID: uid, RerunOf: o.RerunOf, Labels: labels,
+	st := &State{SupplyChain: o.SupplyChain, RecordCapture: o.RecordCapture, RunID: runID, Task: o.Task, SystemID: o.System, N: n, UID: uid, RerunOf: o.RerunOf, Labels: labels,
 		Phase: "preparing", Errors: []string{}, StallWindowS: o.StallWindowS, NewSession: o.NewSession,
 		RunnerCommit: commit, RunnerDirty: dirty, RunnerBinarySHA256: sha256File(tc.Lmark),
 		JailRoot: filepath.Join(JailRoot(), uid), Toolchain: tc, TPrepareStart: TS{time.Now()}}
@@ -437,6 +447,11 @@ func (r *Runner) sandboxCheck(dir string, st *State, suffix string) (*sandbox.Re
 	prog := []string{jail.LmarkIn, "sandbox-check", "--inside", "--out", outIn, "--host-home", home,
 		"--expect-env", strings.Join(j.EnvNames(), ","), "--relay", serving.Relay + "/v1/models",
 		"--writable", jail.WorkIn, "--writable", jail.HomeIn, "--writable", "/tmp"}
+	if st.SupplyChain {
+		prog = append(prog, "--private-network", "--registry", app.LoopbackURL(j.RegistryPort)+gate.RegistryHealthPath)
+	} else if fixture := os.Getenv("LMARK_SANDBOX_CHECK_REGISTRY"); fixture != "" {
+		prog = append(prog, "--registry", fixture)
+	}
 	for _, p := range paths {
 		prog = append(prog, "--host-path", p)
 	}
@@ -447,7 +462,12 @@ func (r *Runner) sandboxCheck(dir string, st *State, suffix string) (*sandbox.Re
 		prog = append(prog, "--readonly", jail.WorkIn+"/brand")
 	}
 	name := "lm-" + st.UID + "-" + suffix
-	a, err := hc.RunBG(name, "lmark="+st.RunID, j.Root, j.Argv(prog))
+	argv, finish, err := prepareNetwork(dir, st, j, suffix, prog)
+	if err != nil {
+		return nil, err
+	}
+	defer finish()
+	a, err := hc.RunBG(name, "lmark="+st.RunID, j.Root, argv)
 	if err != nil {
 		return nil, err
 	}
@@ -481,6 +501,9 @@ func (r *Runner) sandboxCheck(dir string, st *State, suffix string) (*sandbox.Re
 	if err := os.Rename(outHost, dst); err != nil {
 		return nil, err
 	}
+	if err := finish(); err != nil {
+		return nil, err
+	}
 	return &res, nil
 }
 
@@ -506,6 +529,18 @@ func (r *Runner) SandboxRecheck(runID string) (*sandbox.Result, error) {
 		UseRelay(st.Relay)
 	}
 	return r.sandboxCheck(dir, st, fmt.Sprintf("re%d", time.Now().Unix()%100000))
+}
+
+func prepareNetwork(dir string, st *State, j jail.Jail, phase string, program []string) ([]string, func() error, error) {
+	if !j.PrivateNetwork {
+		return j.Argv(program), func() error { return nil }, nil
+	}
+	setup, wrap, finish, err := gate.StartAgentRoutes(dir, st.RunID, phase, j, st.Relay.Port)
+	if err != nil {
+		return nil, nil, err
+	}
+	return j.Argv(wrap(program), append(setup, "--unshare-user", "--disable-userns")...),
+		sync.OnceValue(func() error { return finish(time.Time{}) }), nil
 }
 
 // OmpFlags is RFC-0003 section 4, in order. The model carries its provider prefix (models.yml provider gpu-host).
@@ -557,7 +592,11 @@ func engineSnapshot() map[string]any {
 // warmup starts omp with the run flags and no message, waits until it is idle, then ends it (RFC-0003 section 3).
 func (r *Runner) warmup(dir string, st *State, sys System) error {
 	j := st.Jail()
-	argv := j.Argv(AgentArgv(sys, WarmupDirIn, nil))
+	argv, finish, err := prepareNetwork(dir, st, j, "warmup", AgentArgv(sys, WarmupDirIn, nil))
+	if err != nil {
+		return err
+	}
+	defer finish()
 	st.TWarmupStart = TS{time.Now()}
 	st.EngineAtWarmup = engineSnapshot()
 	a, err := hc.RunBG("lm-"+st.UID+"-warm", "lmark="+st.RunID, j.Root, argv)
@@ -627,7 +666,7 @@ func (r *Runner) warmup(dir string, st *State, sys System) error {
 	if outcome != "idle" {
 		return fmt.Errorf("warm-up did not reach idle: %s (fix the template so that no question appears)", outcome)
 	}
-	return nil
+	return finish()
 }
 
 // terminalSummary keeps the fields of `hc get` worth saving (not the 17 KB bwrap argv).

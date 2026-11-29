@@ -54,7 +54,9 @@ func startProcess(j jail.Jail, trace, phase string, output io.Writer, argv, setu
 	args := []string{"--kill-on-exit", "-f", "-ff", "-s", "0", "-v", "-yy", "-o", filepath.Join(trace, phase),
 		"-e", "trace=execve,%network,io_uring_setup"}
 	jailArgv := j.Argv(argv, setup...)
-	if policy != nil && !policy.Network.Browser {
+	if phase == "install" {
+		args = audit.WrapInstaller(filepath.Join(trace, phase), jailArgv)[1:]
+	} else if policy != nil && !policy.Network.Browser {
 		args = audit.Wrap(filepath.Join(trace, phase), jailArgv)[1:]
 	} else {
 		args = append(args, jailArgv...)

@@ -324,6 +324,12 @@ func safeFinding(rule string) (string, string) {
 		return "Fixture behavior warrants review", ""
 	case "model-swap":
 		return "Model attribution warrants review", ""
+	case "install-script":
+		return "A verified manifest declares a dependency installation hook", "Install hooks can prepare assets or native code. Execution remains unconfirmed in this view."
+	case "recent-package":
+		return "The registry records a package name first published within the pilot window", "A legitimate package may have been published recently."
+	case "unknown-package-name":
+		return "The registry reported that a requested package name did not exist", "The requested name may have been mistyped."
 	default:
 		return "", ""
 	}

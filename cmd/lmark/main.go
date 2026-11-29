@@ -102,6 +102,7 @@ func (g *gateFlags) bind(fs *flag.FlagSet) {
 
 type prepFlags struct {
 	gate                                                          gateFlags
+	supplyChain                                                   bool
 	task, system, rerunOf, delivery, guard                        string
 	stall                                                         float64
 	newSession, allowDrift, sigstop, relayDrop, integrity, record bool
@@ -118,6 +119,7 @@ func (p *prepFlags) bind(fs *flag.FlagSet, withRun bool) {
 	fs.Var(&p.labels, "label", "run label key=value (repeatable)")
 	fs.StringVar(&p.guard, "guard", "", "terminals that must not be working (default LMARK_GUARD_TERMINALS or "+runner.DefaultGuards+"; none for no guard)")
 	recordFlag(fs, &p.record)
+	fs.BoolVar(&p.supplyChain, "supply-chain", false, "use the private agent network and record RFC-0029 registry evidence")
 	if withRun {
 		integrityFlag(fs, &p.integrity)
 		p.gate.bind(fs)
@@ -145,7 +147,7 @@ func (p *prepFlags) options() runner.PrepareOptions {
 	if p.task == "" || p.system == "" {
 		die(fmt.Errorf("--task and --system are required"))
 	}
-	return runner.PrepareOptions{RecordCapture: p.record, IntegrityAudit: p.integrity, Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
+	return runner.PrepareOptions{SupplyChain: p.supplyChain, RecordCapture: p.record, IntegrityAudit: p.integrity, Task: p.task, System: p.system, StallWindowS: p.stall, RerunOf: p.rerunOf,
 		NewSession: p.newSession, AllowEnvDrift: p.allowDrift, Labels: labels, Guards: runner.Guards(p.guard)}
 }
 
@@ -220,10 +222,11 @@ func main() {
 		env := fs.String("expect-env", "", "comma list of the environment variable names the jail sets")
 		relay := fs.String("relay", "", "the run relay's models URL (required)")
 		registry := fs.String("registry", "https://registry.npmjs.org/-/ping", "npm registry ping URL")
+		private := fs.Bool("private-network", false, "check isolated loopback and unreachable external addresses")
 		pos := parse(fs, args)
 		if *inside {
 			o := sandbox.Options{Out: *out, HostHome: *home, HostPaths: paths, Relay: *relay, Registry: *registry,
-				Writable: writable, ReadOnly: ro}
+				Writable: writable, ReadOnly: ro, PrivateNetwork: *private}
 			for _, g := range gids {
 				n, err := strconv.Atoi(g)
 				if err != nil {

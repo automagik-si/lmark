@@ -36,7 +36,10 @@ type dependencies struct {
 	Development  map[string]string `json:"devDependencies"`
 	Optional     map[string]string `json:"optionalDependencies"`
 	Peer         map[string]string `json:"peerDependencies"`
-	Workspaces   json.RawMessage   `json:"workspaces"`
+	PeerMetadata map[string]struct {
+		Optional bool `json:"optional"`
+	} `json:"peerDependenciesMeta"`
+	Workspaces json.RawMessage `json:"workspaces"`
 }
 
 func (d dependencies) empty() bool {
@@ -129,7 +132,8 @@ func sameDeps(a, b dependencies) bool {
 	// An omitted and an explicitly empty dependency map have the same meaning.
 	equal := func(m, n map[string]string) bool { return len(m) == 0 && len(n) == 0 || reflect.DeepEqual(m, n) }
 	return equal(a.Dependencies, b.Dependencies) && equal(a.Development, b.Development) &&
-		equal(a.Optional, b.Optional) && equal(a.Peer, b.Peer)
+		equal(a.Optional, b.Optional) && equal(a.Peer, b.Peer) &&
+		(len(a.PeerMetadata)+len(b.PeerMetadata) == 0 || reflect.DeepEqual(a.PeerMetadata, b.PeerMetadata))
 }
 
 func packagePath(path string) bool {
@@ -171,7 +175,8 @@ func (l packageLock) sources() error {
 			}
 		}
 		u, err := url.Parse(p.Resolved)
-		if err != nil || !registryURL(u) || !strings.Contains(u.Path, "/-/") || p.Version == "" || !validIntegrity(p.Integrity) {
+		if err != nil || !registryURL(u) || !canonicalRegistryPath(u) || !strings.Contains(u.Path, "/-/") ||
+			p.Version == "" || !validIntegrity(p.Integrity) {
 			return errors.New("each external package must resolve to an npm registry tarball with integrity")
 		}
 	}
@@ -188,16 +193,36 @@ func bundledBy(packs map[string]lockedPackage, path string) bool {
 }
 
 func validIntegrity(s string) bool {
+	return len(strongestIntegrity(s)) != 0
+}
+
+func strongestIntegrity(s string) []string {
+	var best []string
+	var strongest int
+	length := map[string]int{"sha1": 20, "sha256": 32, "sha384": 48, "sha512": 64}
 	for _, token := range strings.Fields(s) {
-		if alg, hash, ok := strings.Cut(token, "-"); ok && hash != "" {
-			switch alg {
-			case "sha1", "sha256", "sha384", "sha512":
-				length := map[string]int{"sha1": 20, "sha256": 32, "sha384": 48, "sha512": 64}
-				raw, err := base64.StdEncoding.DecodeString(hash)
-				if err == nil && len(raw) == length[alg] {
-					return true
-				}
-			}
+		alg, encoded, _ := strings.Cut(token, "-")
+		size := length[alg]
+		if size == 0 || size < strongest {
+			continue
+		}
+		raw, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil || len(raw) != size {
+			continue
+		}
+		if size > strongest {
+			best = best[:0]
+			strongest = size
+		}
+		best = append(best, token)
+	}
+	return best
+}
+
+func matchedIntegrity(integrity string, fetched map[string]bool) bool {
+	for _, sri := range strongestIntegrity(integrity) {
+		if fetched[sri] {
+			return true
 		}
 	}
 	return false
@@ -296,11 +321,7 @@ func (l packageLock) verify(work string, fetched map[string]map[string]bool) ([]
 			}
 			if strings.HasPrefix(p.Resolved, "https://") {
 				uri, _ := url.Parse(p.Resolved)
-				matched := false
-				for _, sri := range strings.Fields(p.Integrity) {
-					matched = matched || fetched[uri.Path][sri]
-				}
-				if !matched {
+				if !matchedIntegrity(p.Integrity, fetched[uri.Path]) {
 					return errors.New("installed registry package has no matching tarball fetch and integrity")
 				}
 			}
@@ -331,6 +352,39 @@ func (l packageLock) verify(work string, fetched map[string]map[string]bool) ([]
 		if installedPackage(path) && !seen[path] && !p.Optional {
 			return nil, errors.New("required locked package is absent after install")
 		}
+		if p.Link || installedPackage(path) && !seen[path] {
+			continue
+		}
+		if err := checkEdges(seen, path, p.dependencies); err != nil {
+			return nil, err
+		}
 	}
 	return graph, nil
+}
+
+func checkEdges(installed map[string]bool, importer string, d dependencies) error {
+	for i, group := range []map[string]string{d.Dependencies, d.Development, d.Peer} {
+		for name := range group {
+			if _, optional := d.Optional[name]; optional || i == 2 && d.PeerMetadata[name].Optional {
+				continue
+			}
+			if !registryPath("/" + name) {
+				return errors.New("invalid dependency name in the locked graph")
+			}
+			if kind, _, version := packageParts("/" + name); kind != "metadata" || version != nil {
+				return errors.New("invalid dependency name in the locked graph")
+			}
+			base := importer
+			for {
+				if installed[filepath.ToSlash(filepath.Join(base, "node_modules", name))] {
+					break
+				}
+				if base == "." || base == "" {
+					return errors.New("required dependency edge does not resolve in the installed lock graph")
+				}
+				base = filepath.Dir(base)
+			}
+		}
+	}
+	return nil
 }

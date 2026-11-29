@@ -45,17 +45,35 @@ func prepareAudit(dir string, st *State, j jail.Jail, inner []string, sandboxSta
 			return nil, nil, err
 		}
 	}
-	port, closeRegistry, err := gate.StartAgentRegistry(spoolDir)
-	if err != nil {
-		return nil, nil, err
+	setup := []string{"--unshare-user", "--disable-userns", "--json-status-fd", "3", "--seccomp", "4"}
+	var closeRegistry func() error
+	var port int
+	sockets := audit.SocketPolicy{TCP: []int{st.Relay.Port}}
+	entry := inner[0]
+	if st.SupplyChain {
+		routes, wrap, closeRoutes, err := gate.StartAgentRoutes(dir, st.RunID, "agent", j, st.Relay.Port)
+		if err != nil {
+			return nil, nil, err
+		}
+		setup = append(setup, routes...)
+		inner = wrap(inner)
+		port = j.RegistryPort
+		sockets.Unix = gate.AgentSockets
+		closeRegistry = func() error { return closeRoutes(st.T0.Time) }
+	} else {
+		port, closeRegistry, err = gate.StartAgentRegistry(spoolDir)
+		if err != nil {
+			return nil, nil, err
+		}
+		setup = append(setup,
+			"--setenv", "npm_config_registry", app.LoopbackURL(port)+"/",
+			"--setenv", "npm_config_replace_registry_host", "npmjs",
+			"--setenv", "npm_config_audit", "false", "--setenv", "npm_config_fund", "false",
+			"--setenv", "npm_config_update_notifier", "false")
 	}
-	setup := []string{"--unshare-user", "--disable-userns", "--json-status-fd", "3", "--seccomp", "4",
-		"--setenv", "npm_config_registry", app.LoopbackURL(port) + "/",
-		"--setenv", "npm_config_replace_registry_host", "npmjs",
-		"--setenv", "npm_config_audit", "false", "--setenv", "npm_config_fund", "false",
-		"--setenv", "npm_config_update_notifier", "false"}
+	sockets.TCP = append(sockets.TCP, port)
 	argv := append([]string{"/bin/sh", "-c", `filter=$1; shift; exec "$@" 3>"$0" 4<"$filter"`, sandboxStatus, filter}, audit.Wrap(base, j.Argv(inner, setup...))...)
-	policy := audit.ForJail(j, st.RunID, "agent", "contestant", inner[0], audit.SocketPolicy{TCP: []int{st.Relay.Port, port}}, setup)
+	policy := audit.ForJail(j, st.RunID, "agent", "contestant", entry, sockets, setup)
 	policy.RegistryPort = port
 	return argv, sync.OnceValue(func() error {
 		return errors.Join(closeRegistry(), audit.Collect(base, filepath.Join(dir, audit.AgentEvidence), policy))

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"automagik.si/lmark/internal/audit"
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/probe"
 )
 
@@ -116,6 +117,9 @@ func (r *Report) scanW9Probe(s *probe.Store, run *probe.Run, revision string) er
 	for _, name := range phaseNames {
 		if name == "install" {
 			r.scanProbeObserver(ev, meta, "registry_network", "registry.network.log", "probe.install", "registry")
+			if _, captured := ev.files[gate.RegistryLog]; captured {
+				r.scanSupplyPhase(ev, ".", "probe.install")
+			}
 		}
 		if view, ok := strings.CutSuffix(name, ".browser"); ok {
 			r.scanProbeObserver(ev, meta, view+"_chromium_network", view+".cdp.network.log", "probe."+name, "chromium")

@@ -16,7 +16,17 @@ import (
 const traceSet = "execve,execveat,open,openat,openat2,creat,clone,clone3,fork,vfork,%network,io_uring_setup"
 
 func Wrap(base string, argv []string) []string {
-	return append([]string{"strace", "--kill-on-exit", "-ff", "-ttt", "-s", "0", "-v", "-yy",
+	return wrap(base, argv, "0")
+}
+
+// WrapInstaller retains bounded exec arguments in the verifier's temporary
+// trace. Only structured, redacted observations enter the sealed record.
+func WrapInstaller(base string, argv []string) []string {
+	return wrap(base, argv, "4096")
+}
+
+func wrap(base string, argv []string, stringLimit string) []string {
+	return append([]string{"strace", "--kill-on-exit", "-ff", "-ttt", "-s", stringLimit, "-v", "-yy",
 		"--decode-pids=pidns", "-A", "-o", base, "-e", "trace=" + traceSet, "--"}, argv...)
 }
 

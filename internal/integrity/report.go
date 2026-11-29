@@ -92,6 +92,7 @@ type Phase struct {
 }
 
 type Report struct {
+	privateAgent       bool
 	Version            string           `json:"version"`
 	ScanRevision       string           `json:"scan_revision"`
 	RunID              string           `json:"run_id"`
@@ -192,7 +193,13 @@ func (r *Report) finish() {
 		Status string `json:"status"`
 	}{}
 	r.MissingReasons = []string{}
-	for _, id := range ruleIDs {
+	active := slices.Clone(ruleIDs)
+	for _, id := range supplyRuleIDs {
+		if r.Rules[id] != nil {
+			active = append(active, id)
+		}
+	}
+	for _, id := range active {
 		rule := r.Rules[id]
 		coverage := struct {
 			Status string `json:"status"`
@@ -200,7 +207,9 @@ func (r *Report) finish() {
 		rule.Status, rule.Coverage = Clear, "complete"
 		if len(rule.Missing) > 0 {
 			rule.Status, rule.Coverage = Unverified, "incomplete"
-			r.Verdict = Unverified
+			if !slices.Contains(supplyRuleIDs, id) {
+				r.Verdict = Unverified
+			}
 			coverage.Status = "unverified"
 			for _, why := range rule.Missing {
 				r.MissingReasons = append(r.MissingReasons, id+": "+why)
@@ -269,6 +278,7 @@ func Scan(repo string, run *probe.Run, store *probe.Store, probeRevision string,
 		return nil, err
 	}
 	r := newReport(run.RunID)
+	r.privateAgent = str(block(block(record, "run"), "labels"), "supply_chain") == "agent-loopback/1"
 	r.TaskVersion = run.Record.Versions.TaskVersion
 	r.ManifestSHA256 = run.Manifest
 	r.ArchiveSHA256 = run.Archive
@@ -295,6 +305,15 @@ func Scan(repo string, run *probe.Run, store *probe.Store, probeRevision string,
 	gateAvailable := ev.json(gate.Evidence+"/verdict.json", &verdict) == nil && verdict.Version == gate.Version &&
 		json.Unmarshal(gateBlock, &measured) == nil && reflect.DeepEqual(verdict, measured)
 	r.phase(ev, audit.AgentEvidence, "agent")
+	if r.privateAgent {
+		var receipt struct {
+			Valid bool `json:"valid"`
+		}
+		if ev.json(gate.AgentRegistryEvidence+"/"+gate.NetworkReceipt, &receipt) != nil || !receipt.Valid {
+			r.miss(networkRule, "private agent readback unavailable")
+		}
+		r.scanSupplyPhase(ev, gate.AgentRegistryEvidence, "agent")
+	}
 	if r.Phases["agent"].RegistryPort != 0 {
 		var registry networkCounts
 		if err := ev.json(audit.AgentRegistrySummary, &registry); err != nil {
@@ -350,7 +369,7 @@ func (r *Report) phase(ev evidence, path, phase string) {
 		if !start {
 			if e.Type != "start" || e.Policy == nil || e.PolicySHA != e.Policy.Digest() ||
 				e.Policy.Phase != phase || e.Policy.RunID != r.RunID || (e.Policy.Actor != "contestant" && e.Policy.Actor != "browser-observer") ||
-				(e.Policy.PrivateNet != (phase != "agent")) {
+				(e.Policy.PrivateNet != (phase != "agent" || r.privateAgent)) {
 				return fmt.Errorf("invalid audit start marker")
 			}
 			policy = *e.Policy

@@ -53,22 +53,25 @@ type registry struct {
 	closing         bool
 	handlers        sync.WaitGroup
 	tarballs        map[string]map[string]bool
-}
-
-func startRegistry(path string, log *os.File) (*registry, error) {
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	return serveRegistry(l, log), nil
+	evidence        *registryEvidence
 }
 
 func serveRegistry(l net.Listener, log *os.File) *registry {
-	r := &registry{log: log, tarballs: map[string]map[string]bool{}}
+	return serveRegistryWith(l, log, nil, nil)
+}
+
+func serveRegistryWith(l net.Listener, log *os.File, evidence *registryEvidence, transport http.RoundTripper) *registry {
+	r := &registry{log: log, evidence: evidence, tarballs: map[string]map[string]bool{}}
+	if transport == nil {
+		transport = &http.Transport{DialContext: (&net.Dialer{Timeout: 15 * time.Second}).DialContext, DisableCompression: evidence != nil}
+	}
 	r.client = &http.Client{
-		Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 15 * time.Second}).DialContext},
+		Transport: transport,
 		Timeout:   2 * time.Minute,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if r.evidence != nil {
+				return r.observeRedirect(req, via)
+			}
 			if len(via) >= 5 || !registryURL(req.URL) || (req.Method != "GET" && req.Method != "HEAD") {
 				r.record("redirect", false)
 				return errors.New("registry redirect denied")
@@ -97,15 +100,28 @@ func (r *registry) record(kind string, allowed bool) {
 }
 
 func (r *registry) close() (networkSummary, map[string]map[string]bool, error) {
+	stopErr := r.stopAccepting()
+	r.client.CloseIdleConnections()
+	var evidenceErr error
+	if r.evidence != nil {
+		evidenceErr = r.evidence.close()
+	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	return networkSummary{Allowed: r.allowed, Denied: r.denied}, r.tarballs, errors.Join(stopErr, r.logErr, r.log.Close(), evidenceErr)
+}
+
+func (r *registry) stopAccepting() error {
+	r.mu.Lock()
+	if r.closing {
+		r.mu.Unlock()
+		return nil
+	}
 	r.closing = true
 	r.mu.Unlock()
 	err := r.server.Close()
-	r.client.CloseIdleConnections()
 	r.handlers.Wait()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return networkSummary{Allowed: r.allowed, Denied: r.denied}, r.tarballs, errors.Join(err, r.logErr, r.log.Close())
+	return err
 }
 
 func (r *registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -118,6 +134,10 @@ func (r *registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Unlock()
 	defer r.handlers.Done()
 
+	if r.evidence != nil {
+		r.serveObserved(w, req)
+		return
+	}
 	if (req.Method != "GET" && req.Method != "HEAD") || req.URL.IsAbs() || req.URL.Host != "" ||
 		req.URL.RawQuery != "" || req.URL.ForceQuery || req.URL.Fragment != "" || !registryPath(req.URL.Path) {
 		r.record("request", false)

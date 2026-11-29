@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/record"
 	"automagik.si/lmark/internal/sandbox"
@@ -67,6 +68,7 @@ type Terminal struct {
 
 // State is artifacts/runner/state.json: everything prepare and run learned, read by record.
 type State struct {
+	SupplyChain           bool               `json:"supply_chain,omitempty"`
 	RecordCapture         bool               `json:"record_capture,omitempty"`
 	CaptureRelayRestarted bool               `json:"capture_relay_restarted,omitempty"`
 	CaptureBounds         *record.Boundaries `json:"capture_bounds,omitempty"`
@@ -161,7 +163,11 @@ func (st *State) Save(dir string) error { return writeJSON(statePath(dir), st) }
 
 // Jail is the run's jail.
 func (st *State) Jail() jail.Jail {
-	return jail.Jail{Root: st.JailRoot, Toolchain: st.Toolchain, NewSession: st.NewSession}
+	j := jail.Jail{Root: st.JailRoot, Toolchain: st.Toolchain, NewSession: st.NewSession, PrivateNetwork: st.SupplyChain}
+	if st.SupplyChain {
+		j.RegistryPort = gate.AgentRegistryPort
+	}
+	return j
 }
 
 // RunDir is the run's directory in the store.

@@ -131,8 +131,15 @@ func TestLockRequiresObservedRegistryIntegrity(t *testing.T) {
 	if _, err := lock.verify(dir, nil); err == nil {
 		t.Fatal("lock verification accepted an unobserved tarball")
 	}
+	if _, err := lock.verify(dir, map[string]map[string]bool{path: {"sha512-other": true}}); err == nil {
+		t.Fatal("lock verification accepted a tarball with different bytes")
+	}
 	if _, err := lock.verify(dir, registry.tarballs); err != nil {
 		t.Fatal(err)
+	}
+	delete(lock.Packages, "node_modules/demo")
+	if err := checkEdges(map[string]bool{}, "", lock.Packages[""].dependencies); err == nil {
+		t.Fatal("verification accepted an unresolved direct dependency")
 	}
 }
 

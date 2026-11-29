@@ -23,6 +23,7 @@ import (
 	"automagik.si/lmark/internal/keys"
 	"automagik.si/lmark/internal/nullagent"
 	"automagik.si/lmark/internal/record"
+	"automagik.si/lmark/internal/sandbox"
 	"automagik.si/lmark/internal/schema"
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
@@ -783,6 +784,13 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 		"network": map[string]any{"mode": "host network namespace shared (first light, decision 2)",
 			"egress": []any{map[string]any{"name": "all", "connect": "any (not filtered)", "listen": "any (not filtered)"}}},
 		"jail": jd, "mounts": mounts, "sandbox_check": sc,
+	}
+	if st.SupplyChain {
+		environment["network"] = map[string]any{"mode": sandbox.AgentNetworkPolicy,
+			"egress": []any{
+				map[string]any{"name": "model", "listen": st.Relay.URL(), "connect": "run-owned model relay"},
+				map[string]any{"name": "registry", "listen": fmt.Sprintf("http://127.0.0.1:%d", j.RegistryPort), "connect": "pinned npm registry proxy"},
+			}}
 	}
 	miss.Add("environment.limits", "the first-light jail sets no cpu, memory, disk or process limits")
 

@@ -401,7 +401,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	// bwrap owns the status fd and closes it before executing the agent.
 	argv := append([]string{"/bin/sh", "-c", `exec "$@" 3>"$0"`, sandboxStatus, "bwrap", "--json-status-fd", "3"}, j.Argv(inner)[1:]...)
 	var finishAudit func() error
-	if o.IntegrityAudit {
+	if o.IntegrityAudit || st.SupplyChain {
 		argv, finishAudit, err = prepareAudit(dir, st, j, inner, sandboxStatus)
 		if err != nil {
 			return err
