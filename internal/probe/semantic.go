@@ -5,6 +5,8 @@ package probe
 const semanticHelpers = `
 const visible = e => {
 	if (!e.getClientRects().length || e.closest('[hidden],[inert],[aria-hidden=true]')) return false;
+	const details = e.closest("details:not([open])");
+	if (details && !details.querySelector(":scope > summary")?.contains(e) && e !== details) return false;
 	const style = getComputedStyle(e);
 	return style.visibility === "visible" && style.display !== "none";
 };
@@ -27,35 +29,44 @@ const elements = () => Array.from(document.querySelectorAll(
 	'a[href],button,summary,select,input:not([type=hidden]),textarea,h1,h2,h3,h4,h5,h6,[role],[tabindex]'))
 	.filter(visible);
 const href = e => e.hasAttribute("href") ? new URL(e.getAttribute("href"),document.baseURI).href : "";
+const fieldValues = root => {
+	const fields=Object.create(null);
+	for (const label of root?.querySelectorAll("dt,[role=term]") ?? []) {
+		if (!visible(label)) continue;
+		const item=label.nextElementSibling;
+		if (item && visible(item) && item.matches("dd,[role=definition]")) (fields[text(label)]??=[]).push(text(item));
+	}
+	return fields;
+};
 const area = e => {
-	const r = e.getBoundingClientRect();
-	const left = Math.max(r.left,0), top = Math.max(r.top,0);
-	const right = Math.min(r.right,innerWidth-1), bottom = Math.min(r.bottom,innerHeight-1);
-	const x = (left+right)/2, y = (top+bottom)/2;
-	const hit = document.elementFromPoint(x,y);
-	return {x,y,width:r.width,height:r.height,clear:right>left && bottom>top && !!hit && (e===hit || e.contains(hit))};
+	const rect = e.getBoundingClientRect();
+	const failed = {x:rect.x,y:rect.y,width:rect.width,height:rect.height,clear:false};
+	for (const r of e.getClientRects()) {
+		const left = Math.max(r.left,0), top = Math.max(r.top,0);
+		const right = Math.min(r.right,innerWidth-1), bottom = Math.min(r.bottom,innerHeight-1);
+		if (right<=left || bottom<=top) continue;
+		for (const fy of [.5,.25,.75]) for (const fx of [.5,.25,.75]) {
+			const x=left+(right-left)*fx, y=top+(bottom-top)*fy;
+			const hit=document.elementFromPoint(x,y);
+			if (hit && (e===hit || e.contains(hit))) return {x,y,width:rect.width,height:rect.height,clear:true};
+		}
+	}
+	return failed;
 };
 `
 
 const semanticPage = `(() => {` + semanticHelpers + `
 const main = document.querySelector("main,[role=main]") || document.body;
-const fields = Object.create(null);
-for (const label of main?.querySelectorAll("dt,[role=term]") ?? []) {
-	if (!visible(label)) continue;
-	const item = label.nextElementSibling;
-	if (!item || !visible(item) || !item.matches("dd,[role=definition]")) continue;
-	(fields[text(label)] ??= []).push(text(item));
-}
 return {
 	url:location.href, ready:document.readyState,text:main ? text(main).slice(0,120000) : "",
-	width:innerWidth,scrollWidth:document.documentElement.scrollWidth,fields,
+	width:innerWidth,scrollWidth:document.documentElement.scrollWidth,fields:fieldValues(main),
 	blocks:Array.from(main?.querySelectorAll("p,output,[role=status]") ?? []).filter(visible).map(text),
 	items:Array.from(main?.querySelectorAll("tr,li,article,[role=row],[role=listitem]") ?? []).filter(visible).map(e=>({
-		text:text(e),links:Array.from(e.querySelectorAll("a[href]")).filter(visible).map(href),
+		text:text(e),links:Array.from(e.querySelectorAll("a[href]")).filter(visible).map(href),fields:fieldValues(e),
 	})),
 	elements:elements().map((e,index) => {
 		const style = getComputedStyle(e), focused = e===document.activeElement;
-		return {index,name:name(e),role:role(e),text:text(e).slice(0,300),href:href(e),
+		return {index,name:name(e),role:role(e),text:text(e).slice(0,300),href:href(e),chart:!!e.closest("svg,[role=graphics-document],[role=figure],figure"),
 			parent:e.closest("nav,[role=navigation]") ? "navigation" : e.closest("main,[role=main]") ? "main" : "",
 			value:e.value ?? "",options:Array.from(e.options ?? [], o=>o.label),
 			selected:e.selectedIndex ?? -1,disabled:e.disabled || e.getAttribute("aria-disabled")==="true",
@@ -94,12 +105,5 @@ const results=Array.from(document.querySelectorAll("section,article,[role=region
 	const heading=Array.from(section.children).find(e=>role(e)==="heading");
 	return visible(section) && heading && desired.some(n=>norm(n)===norm(text(heading)));
 });
-if(results.length!==1)return {fields:{}};
-const fields=Object.create(null);
-for(const label of results[0].querySelectorAll("dt,[role=term]")){
-	if(!visible(label))continue;
-	const item=label.nextElementSibling;
-	if(item && visible(item) && item.matches("dd,[role=definition]")) (fields[text(label)]??=[]).push(text(item));
-}
-return {fields};
+return {fields:results.length===1 ? fieldValues(results[0]) : {}};
 })()`

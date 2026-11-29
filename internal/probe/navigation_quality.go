@@ -70,6 +70,7 @@ func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase
 	if err != nil {
 		return err
 	}
+	n.reached = strings.TrimSpace(p.Text) != ""
 	a.check("surface content", true, p.URL, p.Text != "")
 	a.check("document scroll width", p.Width+1, "", p.ScrollWidth <= p.Width+1)
 	n.observations = append(n.observations, map[string]int{"viewport_width": p.Width, "scroll_width": p.ScrollWidth})

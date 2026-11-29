@@ -265,25 +265,13 @@ func (s *Store) navigationInputs(o Options, pins *Pins) (*navigationInputs, erro
 			for system := range d.Reference.Systems[task] {
 				add("viewer.distribution", navigationCase{Surface: "leaderboard", Task: task, System: system})
 			}
-			for _, flow := range []string{"compare", "arena"} {
-				add("viewer.keyboard", navigationCase{Surface: flow, Task: task, Flow: flow})
-			}
 		}
-		add("viewer.keyboard", navigationCase{Surface: "leaderboard", Flow: "leaderboard"})
-		tasks := make([]string, 0, len(d.Tasks))
-		for task := range d.Tasks {
-			tasks = append(tasks, task)
+		for _, flow := range []string{"leaderboard", "compare", "arena"} {
+			add("viewer.keyboard", navigationCase{Surface: flow, Flow: flow})
 		}
-		slices.Sort(tasks)
 		for _, id := range []string{"viewer.offline", "viewer.layout", "viewer.contrast"} {
 			for _, surface := range surfaces {
-				if surface == "run" || surface == "tasks" || surface == "arena" || surface == "compare" {
-					for _, task := range tasks {
-						add(id, navigationCase{Surface: surface, Task: task, Run: d.Pair[task][0]})
-					}
-				} else {
-					add(id, navigationCase{Surface: surface})
-				}
+				add(id, navigationCase{Surface: surface})
 			}
 		}
 		for _, keys := range pins.Coverage[set] {

@@ -23,6 +23,8 @@ type Browser struct {
 	o                     *browserObserver
 	session, output, name string
 	site                  string
+	target, storage       string
+	view                  viewport
 	screenshots           int
 }
 
@@ -61,10 +63,10 @@ func (b *Browser) ResourceDigest(ctx context.Context, raw string) (string, error
 }
 
 type BrowserResult struct {
-	Outcome  string `json:"outcome"`
-	Reason   string `json:"reason"`
-	Expected any    `json:"expected,omitempty"`
-	Evidence any    `json:"evidence,omitempty"`
+	Outcome           string `json:"outcome"`
+	Reason            string `json:"reason"`
+	NavigationReached bool   `json:"navigation_reached,omitempty"`
+	Evidence          any    `json:"evidence,omitempty"`
 }
 
 type browserInspection struct {
@@ -93,6 +95,63 @@ func initializeBrowserInspection(ctx context.Context, c *cdp, session string) er
 
 func (b *Browser) Changes() <-chan struct{} { return b.o.changed }
 func (b *Browser) Closed() <-chan struct{}  { return b.c.closed }
+
+func (b *Browser) Fresh(ctx context.Context) error {
+	var storage struct {
+		ID string `json:"browserContextId"`
+	}
+	if err := b.c.call(ctx, "", "Target.createBrowserContext", nil, &storage); err != nil {
+		return err
+	}
+	var target struct {
+		ID string `json:"targetId"`
+	}
+	if err := b.c.call(ctx, "", "Target.createTarget", map[string]string{"url": "about:blank", "browserContextId": storage.ID}, &target); err != nil {
+		return err
+	}
+	session, err := b.o.awaitTarget(ctx, b.c, target.ID)
+	if err != nil {
+		return err
+	}
+	if err := initializeBrowserInspection(ctx, b.c, session); err != nil {
+		return err
+	}
+	if err := b.c.call(ctx, session, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": b.view.w, "height": b.view.h, "deviceScaleFactor": 1, "mobile": false,
+	}, nil); err != nil {
+		return err
+	}
+	if b.storage != "" {
+		err = b.c.call(ctx, "", "Target.disposeBrowserContext", map[string]string{"browserContextId": b.storage}, nil)
+	} else {
+		err = b.c.call(ctx, "", "Target.closeTarget", map[string]string{"targetId": b.target}, nil)
+	}
+	if err != nil {
+		return err
+	}
+	b.session, b.target, b.storage = session, target.ID, storage.ID
+	b.o.mu.Lock()
+	b.o.main = session
+	b.o.mu.Unlock()
+	if err := b.c.call(ctx, session, "Page.bringToFront", nil, nil); err != nil {
+		return err
+	}
+	var nav navigation
+	if err := b.c.call(ctx, session, "Page.navigate", map[string]string{"url": b.Entry}, &nav); err != nil {
+		return err
+	}
+	if nav.Error != "" || nav.Loader == "" {
+		return errors.New("browser did not navigate to the cold entry")
+	}
+	_, status, err := b.o.entry(ctx, b.c, nav)
+	if err != nil {
+		return err
+	}
+	if status != 200 {
+		return errors.New("cold entry did not return HTTP 200")
+	}
+	return nil
+}
 
 func (b *Browser) Healthy(ctx context.Context) bool {
 	b.o.mu.Lock()

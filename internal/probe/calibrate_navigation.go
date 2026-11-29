@@ -137,6 +137,9 @@ func (s *Store) CalibrateNavigation(ctx context.Context, runs string, o Options,
 			samePins, e := jcs.SHA256Key(p.Pins)
 			pin, e2 := jcs.SHA256Key(good.Pins)
 			bound = bound && e == nil && e2 == nil && samePins == pin && p.Bundle == good.Bundle && p.Isolation == good.Isolation && CompletePlan(p) && p.Gate.Status == expectedGate
+			if c.Name != "empty" && c.Target == "" && !implemented(d.ID) {
+				bound = bound && navigationRoutesReached(p)
+			}
 			role := c.Name
 			r.Controls = append(r.Controls, ControlResult{role, p.Binding, digests[c.Name], p.Gate.Status, outcomes(p, d.ID)})
 		}
@@ -158,6 +161,27 @@ func (s *Store) CalibrateNavigation(ctx context.Context, runs string, o Options,
 		result[d.ID] = CalibrationResult{Digest: digest, Passed: r.Passed}
 	}
 	return result, nil
+}
+
+func navigationRoutesReached(p Report) bool {
+	expected := 0
+	for _, c := range p.Plan {
+		if c.ProbeID == "viewer.layout" {
+			expected++
+		}
+	}
+	observed := 0
+	for _, r := range p.Rows {
+		if r.ProbeID != "viewer.layout" {
+			continue
+		}
+		if r.Observed == nil || r.Observed.Browser == nil || !r.Observed.Browser.NavigationReached ||
+			(r.Outcome != verdict.Pass && r.Outcome != verdict.Fail) {
+			return false
+		}
+		observed++
+	}
+	return expected > 0 && observed == expected
 }
 
 func navigationReceiptPass(r Receipt) bool {

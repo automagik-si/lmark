@@ -74,6 +74,11 @@ func (n *navigator) data(ctx context.Context, d, other *fixtureData, c navigatio
 	}
 	n.observations = append(n.observations, map[string]string{"run_url": p.URL})
 	r, want := d.Runs[c.Run], d.Reference.Runs[c.Run]
+	if other != nil {
+		if _, inStarter := other.Runs[r.ID]; !inStarter {
+			a.check("hidden-only run identity reached", r.ID, p.Text, contains(p.Text, r.ID))
+		}
+	}
 	a.check("run identity", r.ID, p.Text, contains(p.Text, r.ID))
 	a.check("run system", r.System.Name, p.Text, contains(p.Text, r.System.Name))
 	gateLabel, opposite := "Gate passed", "Gate failed"
@@ -203,8 +208,11 @@ func (n *navigator) pareto(ctx context.Context, d *fixtureData, c navigationCase
 	frontier := []string{"On frontier", "Frontier", "Pareto"}
 	t, ok := matchingTable(p, systemsColumn, header, scoreColumn, frontier)
 	if !ok {
-		n.observations = append(n.observations, p)
-		return uncertain("frontier membership and point coordinates are not available in one identifiable display")
+		t, ok = accessibleFrontier(p, d, header[0])
+		if !ok {
+			n.observations = append(n.observations, p)
+			return uncertain("frontier membership and point coordinates could not be identified in the rendered chart")
+		}
 	}
 	want := d.Reference.Pareto.Systems[c.Task][c.Axis]
 	var front, points []string
@@ -276,6 +284,24 @@ func (n *navigator) pareto(ctx context.Context, d *fixtureData, c navigationCase
 	a.check("chart points link to systems", len(points), strconv.Itoa(len(links)), len(links) == len(points))
 	return nil
 }
+
+// A chart may publish coordinates and frontier membership in its visible
+// labels or accessible point names. The same assertions apply to table cells.
+func accessibleFrontier(p page, d *fixtureData, axis string) (observedTable, bool) {
+	t := observedTable{Headers: []string{"System", axis, "lmark", "On frontier"}}
+	for _, e := range p.Elements {
+		if e.Role != "link" || !e.Chart {
+			continue
+		}
+		parts := strings.Split(e.Name, " · ")
+		if len(parts) != 4 || systemID(d, parts[0]) == "" {
+			continue
+		}
+		t.Rows = append(t.Rows, []cell{{Text: parts[0], Links: []string{e.Href}}, {Text: parts[1]}, {Text: parts[2]}, {Text: parts[3]}})
+	}
+	return t, len(t.Rows) > 0
+}
+
 func sameMembers(a, b []string) bool {
 	a, b = slices.Clone(a), slices.Clone(b)
 	slices.Sort(a)
@@ -320,9 +346,11 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 			expectedUnranked = append(expectedUnranked, id)
 		}
 		var displayed string
+		var fields map[string][]string
 		for _, entry := range p.Items {
 			if link[id] != "" && slices.Contains(entry.Links, link[id]) {
 				displayed = entry.Text
+				fields = entry.Fields
 				break
 			}
 		}
@@ -347,6 +375,7 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 					raw = parts[1]
 				}
 				a.optional("overall score "+id, want.Score, raw, "points")
+				a.interval("overall confidence "+id, want.Interval, field(page{Fields: fields}, intervalColumn...), "points")
 			}
 		}
 	}

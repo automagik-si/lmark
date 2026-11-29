@@ -30,10 +30,12 @@ type element struct {
 	Options                               []string
 	Selected                              int
 	Disabled, Focused, FocusVisible       bool
+	Chart                                 bool
 }
 type cell struct {
-	Text  string
-	Links []string
+	Text   string
+	Links  []string
+	Fields map[string][]string
 }
 type observedTable struct {
 	Name    string
@@ -70,6 +72,7 @@ type navigator struct {
 	observations []any
 	keyboard     bool
 	resources    map[string]string
+	reached      bool
 }
 
 type problem struct{ outcome, reason string }
@@ -243,6 +246,9 @@ func (n *navigator) activate(ctx context.Context, e element) error {
 	}
 	n.observations = append(n.observations, box, e)
 	if !box.Clear {
+		if err := n.browser.Screenshot(action); err != nil {
+			return err
+		}
 		return missing("required control is outside the viewport or covered")
 	}
 	if err := n.browser.Click(action, box.X, box.Y); err != nil {

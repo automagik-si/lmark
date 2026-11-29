@@ -205,11 +205,11 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 		return
 	}
 	if v.inspection != nil {
-		browser := &Browser{Origin: o.origin, Entry: o.origin + entry, c: c, o: o, session: session, output: v.Output, name: name, site: site}
+		browser := &Browser{Origin: o.origin, Entry: o.origin + entry, c: c, o: o, session: session, output: v.Output, name: name, site: site, target: target.ID, view: size}
 		result := v.inspection.inspect(ctx, browser)
 		v.inspection.result = &result
 		o.mu.Lock()
-		if o.detached[session] || o.crashes != 0 {
+		if o.detached[browser.session] || o.crashes != 0 {
 			o.network.Gap++
 		}
 		o.mu.Unlock()

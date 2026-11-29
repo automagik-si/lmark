@@ -81,6 +81,9 @@ func (s *Store) checkReceipt(p Report, id, digest string) bool {
 			!CompletePlan(source) || c.Gate != source.Gate.Status {
 			return false
 		}
+		if target, good := navigationTargets[c.Role]; good && target == "" && !implemented(id) && !navigationRoutesReached(source) {
+			return false
+		}
 		counts, err := jcs.SHA256Key(outcomes(source, id))
 		claimed, err2 := jcs.SHA256Key(c.Outcomes)
 		if err != nil || err2 != nil || counts != claimed {

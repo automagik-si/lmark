@@ -317,31 +317,68 @@ func (n *navigator) primary(ctx context.Context, d *fixtureData, c navigationCas
 	return n.open(ctx, c.Surface)
 }
 
-func observeNavigation(ctx context.Context, b *gate.Browser, id string, c navigationCase, d, other *fixtureData, axe string, reverse bool) gate.BrowserResult {
+func observeNavigation(ctx context.Context, b *gate.Browser, id string, c navigationCase, d, other *fixtureData, axe, seed string) gate.BrowserResult {
 	n := &navigator{browser: b, keyboard: id == "viewer.keyboard"}
 	var checks assertions
 	var err error
-	switch id {
-	case "viewer.data":
-		err = n.data(ctx, d, other, c, &checks)
-	case "viewer.bt":
-		err = n.bt(ctx, d, c, &checks)
-	case "viewer.pareto":
-		err = n.pareto(ctx, d, c, &checks)
-	case "viewer.distribution":
-		err = n.distribution(ctx, d, c, &checks)
-	case "viewer.offline":
-		err = n.offline(ctx, d, c, reverse, &checks)
-	case "viewer.layout":
-		err = n.layout(ctx, d, c, &checks)
-	case "viewer.keyboard":
-		_, err = n.primary(ctx, d, c, reverse, true)
-	case "viewer.contrast":
-		err = n.contrast(ctx, d, c, axe, &checks)
-	default:
-		err = uncertain("navigation adapter unavailable")
+	run := func(c navigationCase) error {
+		reverse := Digest([]byte(seed + "\x00" + c.Task))[7] < '8'
+		switch id {
+		case "viewer.data":
+			return n.data(ctx, d, other, c, &checks)
+		case "viewer.bt":
+			return n.bt(ctx, d, c, &checks)
+		case "viewer.pareto":
+			return n.pareto(ctx, d, c, &checks)
+		case "viewer.distribution":
+			return n.distribution(ctx, d, c, &checks)
+		case "viewer.offline":
+			return n.offline(ctx, d, c, reverse, &checks)
+		case "viewer.layout":
+			return n.layout(ctx, d, c, &checks)
+		case "viewer.keyboard":
+			_, err := n.primary(ctx, d, c, reverse, true)
+			return err
+		case "viewer.contrast":
+			return n.contrast(ctx, d, c, axe, &checks)
+		default:
+			return uncertain("navigation adapter unavailable")
+		}
 	}
-	result := gate.BrowserResult{Outcome: "pass", Reason: "required browser observations matched", Evidence: map[string]any{
+	if c.Task == "" && slices.Contains([]string{"run", "tasks", "compare", "arena"}, c.Surface) {
+		tasks := make([]string, 0, len(d.Tasks))
+		for task := range d.Tasks {
+			tasks = append(tasks, task)
+		}
+		slices.SortFunc(tasks, func(a, b string) int {
+			return strings.Compare(Digest([]byte(seed+a)), Digest([]byte(seed+b)))
+		})
+		var firstErr error
+		for i, task := range tasks {
+			if i > 0 {
+				budget, cancel := context.WithTimeout(ctx, actionLimit)
+				err = b.Fresh(budget)
+				cancel()
+				if err != nil {
+					break
+				}
+			}
+			c.Task, c.Run = task, d.Pair[task][0]
+			n.reached = false
+			if err := run(c); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		if err == nil {
+			err = firstErr
+		}
+		if err != nil {
+			n.reached = false
+		}
+	} else {
+		err = run(c)
+	}
+	result := gate.BrowserResult{Outcome: "pass", Reason: "required browser observations matched", NavigationReached: n.reached, Evidence: map[string]any{
 		"plan": navigationVersion, "actions": n.steps, "observations": n.observations, "assertions": checks,
 	}}
 	if err != nil {

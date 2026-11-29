@@ -303,7 +303,7 @@ func (s *Store) pass(ctx context.Context, r *Run, o Options, calibration bool) (
 				}
 				requested = append(requested, gate.MeasurementCase{Name: c.Name, Set: c.Set, Viewport: *c.View, Offline: c.ProbeID == "viewer.offline",
 					Inspect: func(ctx context.Context, b *gate.Browser) gate.BrowserResult {
-						return observeNavigation(ctx, b, c.ProbeID, navigation, data, other, inputs.Axe, c.Name[0] < '8')
+						return observeNavigation(ctx, b, c.ProbeID, navigation, data, other, inputs.Axe, c.Name)
 					}})
 			}
 		}
@@ -349,6 +349,11 @@ func rows(p Report, observed map[string]*gate.Observation, referenceErr error, c
 		for path, digest := range p.Evidence {
 			if o != nil && (path == "metadata.json" || o.EvidencePrefix != "" && strings.HasPrefix(path, o.EvidencePrefix+".")) {
 				row.Evidence[path] = digest
+			}
+		}
+		if o != nil && o.Browser != nil {
+			if digest := row.Evidence[o.EvidencePrefix+".browser-evidence.json"]; digest != "" {
+				row.Expected = map[string]string{"assertion_evidence_digest": digest}
 			}
 		}
 		switch {
