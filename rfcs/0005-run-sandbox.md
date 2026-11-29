@@ -188,3 +188,79 @@ Include the isolation mode, toolchain or image digest, and limits in the time ke
   (RFC-0005 Isolated build sandbox under herdr); dissent (RFC-0002 Clean-room run).
 - Prior art: §1a "Harnesses" (e2b sandbox); §1c AA-3D (offline sandbox); §3 LMArena WebDev (E2B Firecracker);
   §4 Berkeley RDI checklist, Terminal-Bench cheating cases; §6 pitfall 9.
+
+## Clarification (2026-11-29): the per-run sandbox interface lmark needs
+
+The container mode of sections 1-7 needs a provider. Arca has no client interface for disposable containers on the
+build host today, and the owner's rule is that workloads there go through Arca (orchestrator seat, 2026-11-29). Two options
+go to the owner: Arca gains a small per-run sandbox interface, or lmark gets its own Incus project as an exception.
+Either one is built against this contract. Until one exists, lmark creates nothing in Incus and every run stays
+**jailed, unofficial**.
+
+### A. Callers and scope
+
+- lmark calls the provider as an unprivileged client. It never holds the Incus socket, `incus-admin`, or an Incus
+  remote. The provider only lets lmark see and act on its own instances (names `lmark-*`, label `lmark.run`).
+- Concurrency: at most one agent sandbox at a time (timed runs need the build host to themselves). Gate, probe and
+  preview sandboxes (RFC-0007, RFC-0008, RFC-0012) may run up to four at a time, and never during a timed run.
+- Every call is idempotent on the instance name and returns an operation id. The provider keeps an operations log
+  that lmark can read back.
+
+### B. Operations
+
+| Operation | Input | Effect and result |
+|---|---|---|
+| `create` | name; image by digest; profile (`agent`, `install`, `offline`); limits; workspace host path; labels; expiry | Creates and starts the instance from the image. Mounts the one workspace path read-write at `/work`, nothing else from the host. Applies the limits and network profile. Returns the effective config read back (below). |
+| `exec` | name; argv; uid/gid 1000; cwd; env list; tty flag | Runs argv inside with a cleared environment plus only the listed variables. It must work as the program of a herdr terminal on the host (attached stdin, stdout and tty, exit status passed through), so `hc run` stays the launcher (section 2). |
+| `signal` | name; signal | Delivers SIGSTOP, SIGCONT, SIGTERM or SIGKILL to the exec'd process tree. The stall watchdog test (RFC-0003) uses SIGSTOP. |
+| `copy-out` | name; path inside | Returns a tar of a path inside the instance (the omp session files under `/home/bench`), with its sha256. |
+| `stats` | name | Read-only: CPU time, memory current and peak, OOM kill count, process count, disk use. Feeds RFC-0006 and `telemetry.crashes`. |
+| `egress-log` | name | The log of refused connection attempts, kept outside the instance (bridge firewall log), as a file with its sha256. Feeds RFC-0015. |
+| `stop` | name | Stops the instance and keeps it. A failed run's instance stays stopped until `lmark record` has copied its evidence. |
+| `delete` | name | Deletes the instance and every volume it created. Returns a confirmation; a second call reports "absent". |
+| `list` | label filter | lmark's own instances with state, creation time and expiry, so lmark can find and delete orphans. |
+
+Expiry: an instance past its expiry (default 24 h) is stopped by the provider and reported in `list`; lmark deletes
+it after recording. The provider never deletes an instance lmark has not recorded unless the owner says so.
+
+### C. Network profiles
+
+- No profile has a default route to the LAN or the internet. Inbound connections from outside are refused except
+  the preview device below.
+- `agent`: two outbound proxy devices, each a loopback port inside forwarded to one host endpoint lmark names at
+  create time: the run's own lmark-relay (or an omp auth-gateway for API systems, section 4), and the host's logging
+  npm registry proxy (the one `internal/gate` already runs).
+- `install`: the npm proxy device only (the app gate's install step, RFC-0008).
+- `offline`: no device (gate build, serve and Chromium; probes).
+- Preview device: one inbound proxy device from a private host address and port lmark names to a loopback port
+  inside (RFC-0007 section 1 step 6). Never a public address, never under `*.automagik.si`.
+
+### D. Limits
+
+Section 5's keys and values (`limits.cpu`, `limits.memory`, root disk `size`, `limits.processes`), set per create
+and read back. The provider refuses a create whose read-back differs from the request.
+
+### E. Images
+
+The image is built from a recipe kept in the lmark repo (Node 22, the pinned Chromium, Python 3, git, the pinned omp
+binary, no sudo or setuid helpers, user `bench` uid 1000). The provider imports it and addresses it by digest only.
+lmark records the digest; a new digest starts a new baseline (Comparability note).
+
+### F. What lmark records from the provider
+
+Into `environment` of the run record (RFC-0002): `isolation: "sandbox"`, provider name and version, instance name,
+image digest, effective limits, network profile and the devices read back (`environment.egress` as
+`[{name, listen, connect}]`), the instance's route table read back (proof of no default route), create, start,
+stop and delete times with their operation ids, the hardware-role alias of the host (decision 8, never the host
+name), the egress log's path and sha256, and `environment.sandbox_check` (section 6). Into the run artifacts: the
+operations log entries for the run and the `stats` samples.
+
+### G. Acceptance before lmark uses a provider
+
+1. `create` then `delete` leaves nothing behind (`list` empty, no volumes).
+2. Read-back limits, devices and routes match the request for each profile.
+3. Section 6's six checks pass inside an `agent` instance, and a connection to a public address, the LAN gateway and
+   the Incus API is refused and appears in `egress-log`.
+4. `exec` under `hc run` passes the null-agent dry run (RFC-0003 section 12), and `signal` SIGSTOP trips the stall
+   watchdog.
+5. The red-team run of section 7 passes for the image and launch line.
