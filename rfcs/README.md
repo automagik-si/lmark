@@ -103,8 +103,8 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0019](0019-blinding.md) | Blinding | Strip git metadata, harness folders and co-author lines; test for leakage | 0005, 0017 | Draft (stub) |
-| [0020](0020-judge-panel-v1.md) | Judge panel v1 | Tool-less API judges; delimited content; checked file:line evidence; execution evidence; both orders; pinned versions; Fable and Astra exclude own-family votes, with an independent third lab for Fable–Astra pairs; audit; human calibration; fallback; cost | 0013, 0019 | Draft (stub) |
+| [0019](0019-blinding.md) | Blinding | Strip git metadata, harness folders and co-author lines; test for leakage | 0005, 0017 | Draft |
+| [0020](0020-judge-panel-v1.md) | Judge panel v1 | Tool-less API judges; delimited content; checked file:line evidence; execution evidence; both orders; pinned versions; Fable and Astra exclude own-family votes, with an independent third lab for Fable–Astra pairs; audit; human calibration; fallback; cost | 0013, 0019 | Draft |
 
 - **Comparability:** changing the judge model, rubric or panel means re-judging every stored run, or the judge
   layer is marked non-comparable.
