@@ -198,3 +198,16 @@ argv, patch digests, config digest and `max_model_len` 262144.
 **B and C meanwhile.** (B) and (C) may run before gate/2 passes, one GPU workload at a time and never overlapping
 the gate/2 windows, each under the same guardrails, and every result from them is tagged **provisional** until A
 passes under gate/2. (D) stays stopped until A passes.
+
+### gate/2 result (W45, 2026-11-29, window 17:46-19:51 UTC): inconclusive; numerically failed as written
+
+- Control pinned and verified (`78fcedcf...`); control mean 6-bin KL 0.0016 / 0.0015 / 0.0022 nats (short/8k/150k),
+  top-1 equal to NVFP4's in every group (256/256, 127/128, 127/128).
+- NVFP4 scored infinite in every group, from a defect in this spec: at 207 positions (94/64/49) the candidate's five
+  recorded probabilities sum to at least 1 by float rounding (e.g. 1.000000000011905) while the reference keeps a
+  positive residual (e.g. 4.67e-12), so `max(0, 1 - sum q)` gives zero candidate mass and infinite KL. Under the
+  rules as published every group fails; that verdict stays on record. No finite NVFP4 KL was computed.
+- Coding fixture did not qualify at 8,192: Q8 passed 4/5 (cents hit the cap again), so NVFP4 coding was skipped.
+- The agent-serving engine was restored and verified (argv, six patch digests, config `f3c768c1...`, 262144).
+- Any fix of the residual bin or the fixture is gate/3, to be decided and published before any rescoring.
+  Report `docs/reports/2026-11-29-w45-gate2-report.md`.
