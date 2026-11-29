@@ -22,14 +22,18 @@ func unixDial(path string) (net.Conn, error) {
 
 // Worker runs only the small in-namespace forwarding and launch helpers.
 func Worker(args []string) error {
-	if len(args) == 2 && args[0] == "install" {
-		l, err := net.Listen("tcp4", app.LoopbackAddr(proxyPort))
+	if len(args) == 3 && args[0] == "install" {
+		port, err := strconv.Atoi(args[1])
+		if err != nil || port < 1 || port > 65535 {
+			return errors.New("invalid install proxy port")
+		}
+		l, err := net.Listen("tcp4", app.LoopbackAddr(port))
 		if err != nil {
 			return err
 		}
 		defer l.Close()
 		go app.Relay(l, func() (net.Conn, error) { return unixDial(registrySocket) })
-		cmd := exec.Command("/bin/bash", "-c", args[1])
+		cmd := exec.Command("/bin/bash", "-c", args[2])
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		return cmd.Run()
 	}

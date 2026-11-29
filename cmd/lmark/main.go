@@ -44,6 +44,9 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark preview [--addr IP] <run-id>                    start a private owner preview
   lmark preview --stop <run-id>                         stop its preview
   lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
+  lmark probe [--verifier-root DIR] [--replay DIGEST] <run-id>
+  lmark probe calibrate [control flags]
+  lmark score [--verifier-root DIR] [--probe-report DIGEST] <run-id>
   lmark validate <run-id|run-dir>
   lmark experiment verdict <plan.json>                  evaluate a tuning experiment
   lmark series verdict <series.json>                    evaluate a stability series
@@ -171,6 +174,11 @@ func main() {
 	}
 	cmd, args := os.Args[1], os.Args[2:]
 	switch cmd {
+	case "probe", "score":
+		if err := probeScoreCommand(cmd, args); err != nil {
+			die(err)
+		}
+
 	case "experiment", "series":
 		if err := verdictCommand(cmd, args); err != nil {
 			die(err)
