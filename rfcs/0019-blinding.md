@@ -1,6 +1,6 @@
 # RFC-0019: Blinding
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.5 "Blind judge"
 - **Prerequisites:** RFC-0005, RFC-0017
 - **Decisions:** [2 (sandbox), 3 (brand clearance), 7 (blind comparison), 8 (host aliases)](README.md#decisions-2026-11-28)
@@ -71,3 +71,11 @@ Which systems have enough independent, cleared builds for the first leakage test
 - [Council synthesis, 0.5 and architecture, delivery and product lenses](../docs/council/2026-11-28-v0-council.md) · [Prior art, GDPval and pitfall 4](../docs/research/2026-11-28-prior-art.md)
 - [Run record](0002-run-record-v1.md) · [Sandbox](0005-run-sandbox.md) · [Integrity](0015-integrity-scan-v1.md) · [Signed record](0016-tamper-evident-record.md)
 - [Capture](0017-capture-v1.md) · [Scrub and media clearance](0018-publication-privacy-scrub.md) · [Measured pass and demo](0047-demo-explorer-and-first-working-build.md) · [Judge panel](0020-judge-panel-v1.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Leakage cohort.** The leakage trial runs on private jailed builds first; its judges are the same pinned judges as
+  RFC-0020, so it waits for the same owner keys and allowance. The 10-point tolerance is a pilot value, revisited
+  with task-1 evidence through an RFC change.

@@ -1,6 +1,6 @@
 # RFC-0020: Judge panel v1
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.5 "Blind judge"
 - **Prerequisites:** RFC-0013, RFC-0019
 - **Decisions:** [2 (official runs), 3 (brand clearance), 6 (provider caps), 7 (own-family exclusion)](README.md#decisions-2026-11-28)
@@ -111,3 +111,12 @@ Which exact tool-less releases, independent third lab, tariffs and judge allowan
 - [Council consensus, 0.5 conditions, conflict resolution 7 and the five lenses](../docs/council/2026-11-28-v0-council.md) · [Prior art §§1f, 3, 4, 5 row 8 and 6 pitfall 3](../docs/research/2026-11-28-prior-art.md) · [Arca decision background](../docs/decisions/2026-11-28-astra-brainstorm.md)
 - [Versioning](0001-versioning-and-comparability.md) · [Starter kit and brand](0004-task-01-starter-kit-v1.md) · [Probe framework](0012-probe-framework.md) · [Task-1 probes](0013-task-01-probes-v1.md)
 - [Score contract](0014-score-contract-v1.md) · [Integrity scan](0015-integrity-scan-v1.md) · [Scrub](0018-publication-privacy-scrub.md) · [Blind bundle](0019-blinding.md) · [Composite](0031-composite-v1.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Owner inputs.** The judge allowance (amount, tokens, providers) and the provider keys come from the owner; no live
+  judge call, calibration call or leakage call happens before he records them. The two blind human readers for
+  calibration are named by the owner; inviting anyone is an outward act and waits for his word.
+- **Score.** 0.5 publishes the judge layer on its own; `score/0.3` and every probe stay as they are until RFC-0031.
