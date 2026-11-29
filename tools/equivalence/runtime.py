@@ -122,6 +122,7 @@ def engine_evidence(args):
             "adapter_sha256": sha(args.reference_binary), "weight_format": "UD-Q8_K_XL GGUF",
             "gguf_source": "unsloth/Inkling-2-Mini-GGUF@8078d149",
             "gguf_sha256": q8, "kv": "FP16", "context_capacity": 151552,
+            "layer_visit_split": [30, 70],
             "transport": "local stdin/stdout",
         },
         "parent_checkpoint": {

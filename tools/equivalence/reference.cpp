@@ -142,6 +142,10 @@ int main(int argc, char ** argv) {
         model_params.n_gpu_layers = vocab_only ? 0 : -1;
         model_params.split_mode = LLAMA_SPLIT_MODE_LAYER;
         model_params.devices = vocab_only ? nullptr : devices;
+        // The 48 visits share 24 sets of weights. A 50:50 visit split
+        // assigns almost all first-use tensors to CUDA0.
+        const float visit_split[] = {30.0f, 70.0f};
+        model_params.tensor_split = vocab_only ? nullptr : visit_split;
         std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
             llama_model_load_from_file(argv[2], model_params), llama_model_free);
         if (!model) {
