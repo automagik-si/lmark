@@ -21,6 +21,7 @@ import (
 	"automagik.si/lmark/internal/hc"
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/jcs"
+	"automagik.si/lmark/internal/record"
 	"automagik.si/lmark/internal/sandbox"
 	"automagik.si/lmark/internal/schema"
 	"automagik.si/lmark/internal/serving"
@@ -67,6 +68,7 @@ func New(newTel func(relayLog, relayStats string) Telemetry) (*Runner, error) {
 
 // PrepareOptions are the options of `lmark prepare`.
 type PrepareOptions struct {
+	RecordCapture  bool
 	IntegrityAudit bool
 	Task           string
 	System         string
@@ -219,10 +221,21 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	st := &State{RunID: runID, Task: o.Task, SystemID: o.System, N: n, UID: uid, RerunOf: o.RerunOf, Labels: labels,
+	if _, reserved := labels["record_capture"]; reserved {
+		return "", fmt.Errorf("record_capture is set by --record")
+	}
+	if o.RecordCapture {
+		labels["record_capture"] = record.Policy
+	}
+	st := &State{RecordCapture: o.RecordCapture, RunID: runID, Task: o.Task, SystemID: o.System, N: n, UID: uid, RerunOf: o.RerunOf, Labels: labels,
 		Phase: "preparing", Errors: []string{}, StallWindowS: o.StallWindowS, NewSession: o.NewSession,
 		RunnerCommit: commit, RunnerDirty: dirty, RunnerBinarySHA256: sha256File(tc.Lmark),
 		JailRoot: filepath.Join(JailRoot(), uid), Toolchain: tc, TPrepareStart: TS{time.Now()}}
+	if o.RecordCapture {
+		if err := r.prepareCapture(dir, st); err != nil {
+			return runID, err
+		}
+	}
 	if err := st.Save(dir); err != nil {
 		return "", err
 	}
@@ -234,10 +247,15 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 			st.Relay.Stop()
 		}
 		_ = st.Save(dir)
+		if st.RecordCapture {
+			if _, closeErr := record.Finalize(dir, runID, record.Boundaries{}, st.TPrepareStart.Time); closeErr != nil {
+				r.Log.Printf("partial capture close: %v", closeErr)
+			}
+		}
 		r.Log.Printf("prepare FAILED: %v", err)
 		return runID, err
 	}
-	rr, err := startRelay(dir, 0, sys.IsNull(), o.IntegrityAudit)
+	rr, err := startRelay(dir, 0, sys.IsNull(), o.IntegrityAudit, st.captureRun())
 	if err != nil {
 		return fail(fmt.Errorf("run relay: %w", err))
 	}

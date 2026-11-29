@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
+	"time"
+
+	"automagik.si/lmark/internal/record"
 
 	"automagik.si/lmark/internal/telemetry"
 )
@@ -59,6 +63,7 @@ type request struct {
 	head, tail                        []byte // response body: first bodyHeadKeep bytes, last bodyTailKeep..2x bytes
 	done                              bool
 	auditModel                        bool
+	capture                           *capturedRequest
 }
 
 type usage struct {
@@ -150,12 +155,15 @@ type tracker struct {
 
 	reqF, respF framer
 
-	reqs         int        // requests started on this connection
-	pending      []*request // requests whose response is not complete, oldest first
-	uploading    *request   // request whose head or body is being read from the client
-	unparsed     []string   // directions marked unparsed, in order
-	respUnparsed bool
-	auditModels  bool
+	reqs           int        // requests started on this connection
+	pending        []*request // requests whose response is not complete, oldest first
+	uploading      *request   // request whose head or body is being read from the client
+	unparsed       []string   // directions marked unparsed, in order
+	respUnparsed   bool
+	auditModels    bool
+	capture        *capture
+	captureSession string
+	captured       map[int]*request
 }
 
 func newTracker(cid int, log *eventLog, stats *telemetry.RelayStatsWriter) *tracker {
@@ -197,6 +205,7 @@ func (t *tracker) start(d dir, now epoch) {
 		r := &request{n: t.reqs, tStart: now}
 		t.uploading = r
 		t.pending = append(t.pending, r)
+		t.captureOpen(r, now)
 		return
 	}
 	if r := t.target(); r != nil && r.tResp == 0 {
@@ -223,8 +232,15 @@ type framing struct {
 func (t *tracker) head(d dir, h parsedHead) (framing, error) {
 	if d == dirReq {
 		if r := t.uploading; r != nil {
+			if r.capture != nil {
+				r.capture.requestHead = h.meta
+				r.capture.target = h.target
+			}
 			r.method = h.method
 			r.path = h.target
+			if r.capture != nil {
+				r.path = capturePath(r.path)
+			}
 			if len(r.path) > pathKeep {
 				r.path = r.path[:pathKeep]
 			}
@@ -251,8 +267,14 @@ func (t *tracker) head(d dir, h parsedHead) (framing, error) {
 	if st >= 100 && st < 200 {
 		return framing{kind: frInterim}, nil
 	}
+	if r == nil {
+		t.gap("orphan_response", time.Now())
+	}
 	if r != nil {
 		r.status = st
+		if r.capture != nil {
+			r.capture.responseHead = h.meta
+		}
 		if r.method == "CONNECT" && st/100 == 2 {
 			return framing{kind: frTunnel}, nil
 		}
@@ -282,6 +304,9 @@ func (t *tracker) body(d dir, b []byte, now epoch) {
 	if d == dirReq {
 		if t.uploading != nil {
 			t.uploading.reqBody += int64(len(b))
+			if c := t.uploading.capture; c != nil {
+				c.request.Write(b)
+			}
 		}
 		return
 	}
@@ -293,6 +318,9 @@ func (t *tracker) body(d dir, b []byte, now epoch) {
 		r.tBody = now
 	}
 	r.respBody += int64(len(b))
+	if r.capture != nil {
+		r.capture.response.Write(b)
+	}
 	limit := bodyHeadKeep
 	if t.auditModels && r.method == "POST" && modelPath(r.path) {
 		r.auditModel = true
@@ -316,6 +344,10 @@ func (t *tracker) done(d dir, now epoch) {
 	if d == dirReq {
 		if t.uploading != nil {
 			t.uploading.tSent = now
+			if c := t.uploading.capture; c != nil {
+				c.sent = true
+				t.captureTerminal(t.uploading, now, "")
+			}
 		}
 		t.uploading = nil
 		return
@@ -326,6 +358,10 @@ func (t *tracker) done(d dir, now epoch) {
 	}
 	r.tEnd = now
 	r.done = true
+	if r.capture != nil {
+		r.capture.answered = true
+		t.captureTerminal(r, now, "")
+	}
 	t.pending[0] = nil
 	t.pending = t.pending[1:]
 	t.stats.Add(telemetry.StatReqsTotal, 1)
@@ -334,6 +370,7 @@ func (t *tracker) done(d dir, now epoch) {
 
 // tunnel: after a 101 (or a CONNECT 2xx) neither direction is HTTP any more. Not an error.
 func (t *tracker) tunnel() {
+	t.gap("unsupported_tunnel", time.Now())
 	t.reqF.state = stTunnel
 	t.respF.state = stTunnel
 	t.uploading = nil
@@ -341,6 +378,7 @@ func (t *tracker) tunnel() {
 
 func (t *tracker) broken(d dir, why string) {
 	t.unparsed = append(t.unparsed, d.String())
+	t.gap("unparsed_"+d.String(), time.Now())
 	if d == dirReq {
 		// Bytes whose head never parsed were not a request: forget the record their first byte opened.
 		if r := t.uploading; r != nil && r.method == "" {
@@ -353,6 +391,9 @@ func (t *tracker) broken(d dir, why string) {
 		t.uploading = nil
 	} else {
 		t.respUnparsed = true
+	}
+	if t.capture != nil {
+		why = "HTTP framing failed"
 	}
 	t.log.emit("unparsed", unparsedEv{C: t.cid, Dir: d.String(), Why: why})
 }
@@ -412,6 +453,9 @@ func (f *framer) fail(why string) {
 
 // eof: the stream ended. A body framed by the connection closing completes here.
 func (f *framer) eof(now epoch) {
+	if !f.broken && f.state == stHead && f.inMsg && len(f.buf) > 0 {
+		f.t.gap("incomplete_"+f.d.String()+"_head", observed(now))
+	}
 	if !f.broken && f.state == stClose {
 		f.done(now)
 	}
@@ -467,11 +511,18 @@ func (f *framer) parse(data []byte, now epoch) error {
 			if len(head) > headLimit {
 				return errors.New("head too large")
 			}
-			h, err := parseHead(f.d, head)
+			h, err := parseHead(f.d, head, f.t.capture != nil)
 			f.buf = f.buf[:0]
 			f.lineOK = false
 			if err != nil {
 				return err
+			}
+			if f.t.capture != nil && h.te != "" {
+				if !strings.EqualFold(strings.TrimSpace(h.te), "chunked") {
+					f.t.gap("unsupported_transfer_coding", observed(now))
+				} else if h.cl >= 0 {
+					f.t.gap("ambiguous_transfer_framing", observed(now))
+				}
 			}
 			fr, err := f.t.head(f.d, h)
 			if err != nil {
@@ -692,12 +743,13 @@ type parsedHead struct {
 	startLine
 	cl      int64  // content-length, -1 when absent
 	te      string // transfer-encoding, "" when absent
-	chunked bool   // the final transfer coding is chunked
+	meta    record.HTTPMeta
+	chunked bool // the final transfer coding is chunked
 }
 
 // parseHead parses a message head (without the blank line). The start line is checked strictly; header lines
 // are read leniently, since only content-length and transfer-encoding matter here.
-func parseHead(d dir, head []byte) (parsedHead, error) {
+func parseHead(d dir, head []byte, capture ...bool) (parsedHead, error) {
 	h := parsedHead{cl: -1}
 	first, rest, _ := bytes.Cut(head, []byte("\n"))
 	sl, err := parseStartLine(d, bytes.TrimRight(first, "\r"))
@@ -720,6 +772,10 @@ func parseHead(d dir, head []byte) (parsedHead, error) {
 		name = bytes.TrimSpace(name)
 		value = bytes.TrimSpace(value)
 		switch {
+		case len(capture) > 0 && capture[0] && bytes.EqualFold(name, []byte("content-type")):
+			h.meta.ContentType = joinHeader(h.meta.ContentType, string(value))
+		case len(capture) > 0 && capture[0] && bytes.EqualFold(name, []byte("content-encoding")):
+			h.meta.ContentEncoding = joinHeader(h.meta.ContentEncoding, string(value))
 		case bytes.EqualFold(name, []byte("content-length")):
 			n, err := parseContentLength(value)
 			if err != nil {
@@ -743,6 +799,13 @@ func parseHead(d dir, head []byte) (parsedHead, error) {
 		h.chunked = bytes.EqualFold(last, []byte("chunked"))
 	}
 	return h, nil
+}
+
+func joinHeader(previous, value string) string {
+	if previous == "" {
+		return value
+	}
+	return previous + ", " + value
 }
 
 func parseContentLength(v []byte) (int64, error) {

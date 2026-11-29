@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"automagik.si/lmark/internal/jail"
+	"automagik.si/lmark/internal/record"
 	"automagik.si/lmark/internal/sandbox"
 )
 
@@ -66,18 +67,21 @@ type Terminal struct {
 
 // State is artifacts/runner/state.json: everything prepare and run learned, read by record.
 type State struct {
-	RunID        string            `json:"run_id"`
-	Task         string            `json:"task"`
-	SystemID     string            `json:"system_id"`
-	N            int               `json:"n"`
-	UID          string            `json:"uid"`
-	RerunOf      string            `json:"rerun_of,omitempty"`
-	Labels       map[string]string `json:"labels"`
-	Phase        string            `json:"phase"`
-	AppGate      bool              `json:"app_gate,omitempty"`
-	Errors       []string          `json:"errors"`
-	StallWindowS float64           `json:"stall_window_s"`
-	NewSession   bool              `json:"new_session"`
+	RecordCapture         bool               `json:"record_capture,omitempty"`
+	CaptureRelayRestarted bool               `json:"capture_relay_restarted,omitempty"`
+	CaptureBounds         *record.Boundaries `json:"capture_bounds,omitempty"`
+	RunID                 string             `json:"run_id"`
+	Task                  string             `json:"task"`
+	SystemID              string             `json:"system_id"`
+	N                     int                `json:"n"`
+	UID                   string             `json:"uid"`
+	RerunOf               string             `json:"rerun_of,omitempty"`
+	Labels                map[string]string  `json:"labels"`
+	Phase                 string             `json:"phase"`
+	AppGate               bool               `json:"app_gate,omitempty"`
+	Errors                []string           `json:"errors"`
+	StallWindowS          float64            `json:"stall_window_s"`
+	NewSession            bool               `json:"new_session"`
 
 	RunnerCommit       string         `json:"runner_commit"`
 	RunnerDirty        bool           `json:"runner_dirty"`

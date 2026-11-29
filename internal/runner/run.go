@@ -23,14 +23,17 @@ import (
 	"automagik.si/lmark/internal/endstate"
 	"automagik.si/lmark/internal/hc"
 	"automagik.si/lmark/internal/jail"
+	"automagik.si/lmark/internal/record"
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
+	"automagik.si/lmark/internal/taskmanifest"
 	"automagik.si/lmark/internal/telemetry"
 	"automagik.si/lmark/internal/validate"
 )
 
 // RunOptions are the options of `lmark run`.
 type RunOptions struct {
+	RecordCapture  bool
 	IntegrityAudit bool
 	Delivery       string // "initial-message" (path A, default) or "hc-send-notes-off" (path B)
 	// TestSigstop stops the agent's processes once the prompt has arrived (watchdog test, hidden flag).
@@ -271,6 +274,14 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	if st.Phase != "prepared" {
 		return fmt.Errorf("run %s is in phase %s, not prepared", runID, st.Phase)
 	}
+	if o.RecordCapture && !st.RecordCapture {
+		return errors.New("--record must be enabled in lmark prepare to capture warm-up traffic")
+	}
+	if st.RecordCapture {
+		if err := r.checkCaptureLocations(dir, st, o.HiddenFixtures); err != nil {
+			return err
+		}
+	}
 	sys, err := LoadSystem(r.Repo, st.SystemID)
 	if err != nil {
 		return err
@@ -286,7 +297,7 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	if err := lmarkLive(name); err != nil {
 		return err
 	}
-	if st.Relay == nil || !st.Relay.Alive() || o.IntegrityAudit && !st.Relay.AuditModels {
+	if st.Relay == nil || !st.Relay.Alive() || o.IntegrityAudit && !st.Relay.AuditModels || st.RecordCapture != st.Relay.RecordCapture {
 		port := 0
 		if st.Relay != nil {
 			port = st.Relay.Port // the jailed models.yml points at this port
@@ -295,10 +306,11 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 				return err
 			}
 		}
-		rr, err := startRelay(dir, port, sys.IsNull(), o.IntegrityAudit)
+		rr, err := startRelay(dir, port, sys.IsNull(), o.IntegrityAudit, st.captureRun())
 		if err != nil {
 			return fmt.Errorf("run relay: %w", err)
 		}
+		st.CaptureRelayRestarted = st.RecordCapture
 		reason := "the run relay was not running at lmark run; started again"
 		if o.IntegrityAudit {
 			reason = "restarted the run relay with answering-model audit enabled"
@@ -397,6 +409,25 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		defer finishAudit()
 		st.Labels["integrity_audit"] = "strace/1"
 	}
+	var shadows *record.Shadows
+	var starter, starterHash string
+	if st.RecordCapture {
+		manifest, _, err := taskmanifest.Load(r.Repo, st.Task)
+		if err != nil {
+			return err
+		}
+		starter = filepath.Join(r.Repo, "tasks", st.Task, "starter")
+		starterHash, _ = manifest["starter_tree_sha256"].(string)
+		shadows, err = record.NewShadows(dir, j.Work(), sessHost)
+		if err != nil {
+			return err
+		}
+		defer shadows.Abort()
+		if o.Delivery != "hc-send-notes-off" {
+			shadows.Baseline(starter, starterHash)
+			st.TDeliveryRunner = TS{shadows.Delivery(st.TPrepareEnd.Time)}
+		}
+	}
 	a, err := hc.RunBG(name, "lmark="+runID, j.Root, argv)
 	if err != nil {
 		st.Phase = "run-failed"
@@ -431,6 +462,10 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 			st.Errors = append(st.Errors, "path B: herdr notes are on (global setting), the message carries a wrapper")
 		}
 		st.TDeliveryRunner = TS{time.Now()}
+		if shadows != nil {
+			shadows.Baseline(starter, starterHash)
+			st.TDeliveryRunner = TS{shadows.Delivery(st.TPrepareEnd.Time)}
+		}
 		sr, err := hc.SendIfIdle(t, prompt, true)
 		st.SendResult = sr
 		if err != nil {
@@ -465,6 +500,9 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		}
 	}
 	_ = st.Save(dir)
+	if shadows != nil {
+		shadows.Start(st.TDeliveryRunner.Time, t0)
+	}
 	if found {
 		r.Log.Printf("t0 %s (%.2f s after delivery), prompt match %v", ISO(t0), t0.Sub(st.TDeliveryRunner.Time).Seconds(),
 			*st.PromptMatch)
@@ -610,6 +648,10 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		}
 	}
 	tEndSeen := time.Now()
+	var endClock record.Clock
+	if shadows != nil {
+		tEndSeen, endClock = record.SampleClock()
+	}
 	close(stopSampler)
 	<-samplerDone
 	st.EngineMaxRunning = p.maxRunning
@@ -699,6 +741,21 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	if runnerInfra != "" {
 		tEnd = tEndSeen
 		observed = endstate.InfraFail
+	}
+
+	if shadows != nil {
+		status, statusErr := readSandboxStatus(sandboxStatus)
+		// For session- and watchdog-derived end times, an executor can still
+		// write after t_end. The later state cannot certify that boundary.
+		stoppedAtEnd := observed == endstate.Exited && finishedMS > 0 && tEnd.Equal(time.UnixMilli(finishedMS)) &&
+			statusErr == nil && status.PID > 0 && status.Code != nil && !final.Live() &&
+			!childRunning(sandboxStatus) && len(jailProcesses(st.JailRoot)) == 0
+		bounds, err := shadows.Finish(tEnd, endClock, stoppedAtEnd)
+		bounds.RelayRestarted = st.CaptureRelayRestarted
+		st.CaptureBounds = &bounds
+		if err != nil {
+			st.Errors = append(st.Errors, "record snapshot producer close could not be persisted")
+		}
 	}
 
 	var evidence []string
