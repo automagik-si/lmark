@@ -1,39 +1,121 @@
 # RFC-0058: Serving-stack equivalence and decode profile
 
-- **Status:** Draft (stub, to be specified)
-- **Version:** lmark/0.2
+- **Status:** Draft
+- **Version:** lmark/0.2 "Fast and stable"
 - **Prerequisites:** RFC-0006, RFC-0009, RFC-0010
+- **Owner decisions:** 2 (jailed runs), 4 (real task times), 8 (hardware-role aliases). Arca scope approved 2026-11-29.
 
 ## Summary
 
-Before any speed work, prove that the local serving stack computes the same model as a reference, then measure where
-each decoded token's time goes. A numerically wrong stack makes every speed number worthless.
+Check the patched NVFP4 serving stack against a higher-precision copy of Inkling-2-Mini before tuning it. Establish a high-effort task-1 baseline, measure where a single decode stream spends its time, then test one serving change at a time. The tuning result is seconds to a finished, gated task-1 build.
 
-## Scope (orchestrator seat seat-8f5c69, 2026-11-29, from the owner's words)
+## Scope (orchestrator seat, approved by the owner)
 
-The owner, after opening the three Dusk Regatta games of his manual trio: "the inkling result was REALLY BAD"; on
-speed: "eu preciso que a velocidade melhore tbm... 40tps em duas gpus nao faz sentido". 0.2 runs in this order:
+After opening the three Dusk Regatta games in his manual comparison, the owner wrote “the inkling result was REALLY BAD”. On speed he wrote “eu preciso que a velocidade melhore tbm... 40tps em duas gpus nao faz sentido”. He approved the order A, B, C, D below. A tests for serving errors. B fixes effort at high. C accounts for decode time at about 8k and 150k context. D starts with DSpark and ends with the all-reduce path.
 
-1. **Equivalence gate (A).** NVFP4 on vLLM with the SM89 patches against a reference of the same model: the Q8 copy
-   in the GPU container's model store, or BF16 if it fits. Same prompts; logprob or top-token agreement, plus a few
-   short coding tasks. If they differ, find the patch at fault before any speed work. One GPU workload at a time;
-   the agent-serving engine comes back afterwards. This gate must still pass after every later knob.
-2. **Effort (B).** New Inkling runs use high effort (RFC-0028 clarification of 2026-11-29); a new baseline at high,
-   N >= 3. Run 1 (medium) stays as it is.
-3. **Decode profile (C).** Single-stream decode costs about 25 ms per token, roughly 8 times the memory-bandwidth
-   floor for about 3B active parameters on 2 x 288 GB/s. Attribute those 25 ms at about 8k and about 150k context:
-   emulated FP4 MoE kernels on Ada, the 48 tensor-parallel all-reduces per token across PCIe host bridges with no
-   peer-to-peer, expert-parallel traffic, the sampler, CPU scheduling (async scheduling is off).
-4. **Knobs (D)**, one at a time under RFC-0009, each judged by task-1 completion time (N >= 3, median) with (A) still
-   passing, in this order: the DSpark drafter (speculative decoding, 7 tokens, already in the launch script and never
-   used in an agent run); if it takes KV room below 262,144 tokens, move KV to CPU RAM (allowed; NVMe too), never
-   below 256k context; then async scheduling, a larger prefill chunk (1024 today), and the all-reduce path. Each
-   result goes into the 0.2 report.
+## Motivation
 
-To be specified: the agreement metric and its threshold, the prompt set and coding tasks, the profiler and its
-overhead, and the record each check leaves. Every change happens inside the GPU container only; the engine is shared
-with the owner, so engine work waits until his terminals are idle.
+Task-1 run 1 took **1 h 20 min 12 s** (4,811.8 s) across **119 turns and 145,270 output tokens**, with one compaction. It used medium effort and had the engine to itself. The build host was shared. The council's ten smaller tasks reached about 40 output tokens/s and a 91% prefix-cache hit rate. Neither that rate nor a single build tells us how much time a serving change saves on task 1. [0.1 release record](../releases/lmark-0.1.md) · [Council synthesis, first speed loop](../docs/council/2026-11-28-v0-council.md)
+
+The P1–P4 functional checks exercised normal completion, a stalled agent, a dropped relay and session isolation. On P3 the agent retried for 6.5 minutes before the infra failure, and an end-only serving read lost the model length from the system key. Capture the effective configuration before each check and retain end evidence even on failure. Those smoke checks leave numerical accuracy and long-context decode cost open. [P1–P4 report](../docs/reports/2026-11-29-engine-tests-p1-p4.md)
+
+## Specification
+
+The engine also serves the owner. Work only while his terminals and other engine users are idle. Record the runner's idle guard, empty running/waiting queue and operator go-ahead before each restart, including restoration. Run one GPU workload at a time. Make engine changes only inside the GPU container. Save the agent-serving launch configuration before each check. At its end, including failure, restore it and verify health, model identity, context capacity and effective flags. Reserve an uninterrupted RFC-0010 block and its soak as one check. If the owner needs the engine, close the check, preserve partial evidence and return the service. Each restart starts a new series. Use hardware-role aliases in records. [RFC-0009 §1](0009-serving-tuning-protocol.md) · [Decisions 2, 4 and 8](README.md#decisions-2026-11-28)
+
+### A. Check equivalence before speed
+
+Compare the SM89-patched NVFP4 vLLM build with the Q8 copy of the **same model revision** in the GPU container's model store, or with BF16 if it fits the full check. Use a reference implementation independent of the patches under test. Select one reference before collecting candidate output and keep it across arms. Record the parent checkpoint, both weight digests and formats, engine builds, ordered patch hashes, tokenizer, vocabulary/ID mapping, chat template, special tokens, effective effort and decode settings. A different reference or fixture revision requires a fresh baseline check.
+
+**Freeze the inputs.** Register a private manifest, `inkling-equivalence/1`, before the first comparison. It contains the exact rendered prompt bytes and token IDs, their hashes, the generator revision for long inputs, tests and scoring settings. Both engines receive the same IDs, including the assistant prefix. Use one stream, fresh request state, greedy decoding (argmax, lowest token ID on a tie), fixed seed and identical stop rules. Use explicit high effort for the diagnostic prompts. Use these three groups.
+
+| Group | Fixed prompts |
+|---|---|
+| Short | One integer calculation, one JSON tool-call argument repair, one code completion and one instruction to copy an identifier verbatim. Include the expected tool schema where used. |
+| 8k | Two prompts of 8,192 tokens each. In one, retrieve an early declaration by name after intervening source text. In the other, trace a final function call to its definition in the middle. |
+| 150k | The same two questions with 150,000-token inputs. Extend the intervening text with distinct, indexed declarations. Retain the target, question and template in the counted tokens. |
+
+**Score matched positions.** Once per prompt, save the reference's first 64 greedy token IDs, stopping earlier at EOS and counting that decision. At position `i`, feed both engines the prompt and the first `i − 1` *reference* tokens, even after a disagreement. Read normalized next-token log probabilities in natural logs before sampling. Take the reference's five most probable IDs (break ties by ID). Gather the candidate log probability for **each of those same IDs** from its distribution, even when an ID falls outside its own top five.
+
+For each group let `n` be its number of scored positions. Top-1 agreement is the count of matching argmax IDs divided by `n`. Mean absolute logprob difference is the sum of `abs(logp_candidate − logp_reference)` over the five reference IDs at every position, divided by `5 × n`. Keep position-level IDs and values, each prompt's totals, all three group totals and the largest discrepancies. A missing prompt, incompatible IDs or unavailable required logits makes the check inconclusive. A candidate assigning zero probability to a scored reference ID gives infinite error.
+
+The **pilot passes** the numerical check when **each group** has top-1 agreement **≥ 90%** and mean absolute logprob difference **≤ 0.20 nats**, using unrounded values. Top-1 allows some near-tie flips under NVFP4 but flags a changed greedy choice more than once in ten positions. The second limit catches moved probability mass even when the winner holds (0.20 nats corresponds to a factor of about 1.22 in probability). Five IDs sample plausible alternatives and 64 steps sample a short continuation at bounded cost. Separate length groups keep a short-context success from hiding a long-context defect. These are pilot tolerances for the frozen corpus. Any recalibration needs a dated rationale, a new gate revision and fresh comparisons.
+
+**Test generated code.** Freeze the following five standalone function tasks, one prompt and one independent test file each. On each engine generate one solution per task from the original prompt under greedy decoding, with the same template, parser, stop rules and a 2,048-output-token cap per solution. Extract the final function using the pinned parser and run the task's tests offline in the same isolated interpreter. Save output tokens, extracted source, test hashes, exit statuses and failures.
+
+| Function | Its tests cover |
+|---|---|
+| Parse signed decimal text to integer cents | Zero, negative cents, one fractional digit, refusal of a third digit |
+| Merge half-open intervals | Unsorted input, overlap, disjoint ranges, adjacent ranges kept separate |
+| Parse a single CSV row | Empty fields, commas inside quotes, doubled quotes, unmatched quote |
+| Sort dependencies with a lexical tie-break | Empty graph, diamond, independent nodes, cycle rejection |
+| Apply a line splice at a zero-based offset | Insert at start, delete through end, empty replacement, bounds error |
+
+The reference must pass every test on all five tasks for the fixture to qualify. The candidate must also pass **5/5**, including every case. The cap bounds short diagnostics. A truncated or unparsable solution fails its task. A broken test runner leaves the check inconclusive. A candidate **differs** if either numerical bound fails on any group or it fails any qualified coding task. Only a complete passing A opens speed work.
+
+**Localize a difference.** Preserve the first failing build and reference outputs. Bisect the ordered SM89 patch series with buildable prefix checkpoints on the same NVFP4 weights, prompts, forced tokens and tests. At the suspected boundary, revert one patch at a time against the failing build, then reapply it and reproduce the failure. Record the build, patch diff and verdict at every step. An unbootable revert supplies no accuracy evidence. If a prefix cannot run or patches interact, test compatible individual reversions, record dependencies and leave attribution open until a controlled change reproduces it. If no patch explains the difference, retain quantisation and engine differences as possible causes. Stop speed work until the whole gate passes. Repeat A on the effective configuration after **every** D knob.
+
+### B. Establish the high-effort baseline
+
+Register `omp-19.2.1_inkling-2-mini_nvfp4_think-high`. Pin and verify `--thinking high` and the effective request setting. The Inkling template maps high to 0.9 and medium to 0.7. Freeze the task, prompt, brand subset, sandbox, omp profile, limits and effective serving configuration. Obtain **N ≥ 3** fresh, completed, app-gated task-1 runs under RFC-0003. Record all attempts, time bounds, tokens and medians. Keep all six end states and their attribution. A system failure consumes a slot. An infra failure keeps its record and gets a new numbered `rerun_of` if retried. Preserve medium run 1 as 0.1 history. Only high-effort runs may form the two arms of a D comparison. [RFC-0028 clarification](0028-roster-and-budget.md#clarification-2026-11-29-inkling-effort-is-high) · [Run protocol](0003-clean-room-run-protocol.md)
+
+### C. Attribute single-stream decode time
+
+At about 40 tokens/s, a decode step costs about **25 ms/token**, roughly **8 times** the estimated memory-bandwidth floor for about **3B active parameters on 2 × 288 GB/s**. This estimate motivates the measurement. Capture one stream at both 8,192 and 150,000 prompt tokens on B's configuration, with its full context limit. Use the function-tracing prompt from each length group in A. Pin the prompt IDs, warm-up and cache state and record the actual starting context at the first measured step. Mark prefill end and successive token-ready boundaries inside the engine. Measure the same consecutive complete decode intervals after the first token in each pass. Save up to 64 intervals, ending earlier at EOS. A request with no complete interval leaves that context unmeasured. Exclude prefill and first-token latency and report both separately.
+
+Use NVIDIA Nsight Systems inside the container to collect a common CUDA, NVTX and OS-runtime timeline from the scheduler and both GPU workers. Mark decode step, layer, collective, sampler and scheduler ranges. Correlate launches, waits, host-staged copies and kernels across ranks to each emitted token. For each length, report elapsed ms/token and percentage of elapsed time for:
+
+- Emulated FP4 mixture-of-experts compute kernels on Ada.
+- The expected 48 tensor-parallel all-reduces per token across PCIe host bridges without peer-to-peer. Verify the observed count and show bytes and exposed wait time.
+- Expert-parallel dispatch and combine traffic, including host staging.
+- Sampling and token selection.
+- CPU scheduler work with async scheduling off, and other CPU work on the decode path.
+
+Follow the dependency that delays the next token-ready boundary. Count overlapping activity once on that critical path. Show attention/other GPU work, idle gaps and unresolved intervals as separate residuals so each token's elapsed breakdown sums to its wall interval. Report raw busy durations per rank separately for inspection. Record ambiguities rather than assigning a host wait on an all-reduce to both CPU and TP.
+
+For each context, bracket the profiled request with identical unprofiled diagnostic requests. Record token IDs and counts, interval mean and median and the profiler slowdown as `100 × (traced mean ms/token / mean of the two untraced means − 1)` percent. Compare the same decode positions across passes. Mark unmatched windows or unavailable counters and explain any timing distortion. Archive the raw trace, tool version and options, engine/patch and fixture hashes, warm-up policy, untraced timings, step-to-range mapping and per-context breakdown. Missing attribution leaves the profile incomplete. These instrumented and control passes are diagnostic only. RFC-0006 supplies the wall-time split for timed task runs. [Telemetry and exclusivity](0006-process-and-serving-telemetry.md)
+
+### D. Compare one serving change at a time
+
+Declare each pair before its first run. Keep task-1 inputs, high effort, hardware, engine and cache policy fixed except for the named field. Preserve BF16 KV and at least **256k (262,144 tokens)** of usable context per request on every arm. Verify the effective model limit and KV capacity, including draft reservations. A launch flag alone cannot establish usable capacity.
+
+| Order | Named intervention and control |
+|---|---|
+| 1. DSpark | Off versus on with **7 draft tokens**, already in the launch script and never used in an agent run at the time of the proposal. Give DSpark a new system row until matched outputs, tool calls, arguments and stop reasons demonstrate losslessness at 256k on SM89. Check A on the actual speculative output path as well as its target-model logits. |
+| 1a. KV offload if needed | If the drafter leaves less than 262,144 tokens, record that capacity failure and skip timing that configuration. Compare offload off/on with DSpark **off** at full capacity, then compare DSpark off/on with the **same** qualifying offload setting. CPU RAM is allowed, as is NVMe. Test each placement separately. Treat placement or a capacity change as output-changing pending evidence. |
+| 2. Async scheduling | Compare off with on against the current qualifying baseline. Keep KV placement, capacity requirement and prefill chunk fixed. |
+| 3. Prefill chunk | Compare the current **1024** batched tokens with one larger, predeclared value. Keep scheduling fixed. |
+| 4. All-reduce path | Compare the current TP collective with one named container-supported alternative. Keep topology and EP fixed. If it needs a host or driver change, record it as unavailable. |
+
+For each feasible candidate rerun A before timing. Use RFC-0009's output-identical class for async and batched tokens. An unlisted all-reduce change gets its own row pending evidence. For a DSpark check, compare its emitted greedy token IDs to the same-build non-speculative target on matched prefixes. A mismatch here fails the DSpark greedy check even if the target logits pass. The separate 256k tool-call proof governs row identity.
+
+Use two predeclared, separately identified arms with equal attempt budgets (target five each) and **at least three completed, gated runs per arm**. Time real task-1 builds from prompt delivery to RFC-0003 end. Report each arm's median, min, max, output-token median and gate pass rate. Keep all attempts in the RFC-0009 ledger. Apply its accepted guards on unrounded values:
+
+- The baseline median time minus the candidate median must exceed the larger arm's unscaled median absolute deviation (MAD) in seconds.
+- The candidate's median output tokens must be at least the baseline median minus the larger output-token MAD. Its gate pass rate must equal or exceed baseline.
+- Record the RFC-0009 verdict (keep, reject or inconclusive) and the RFC-0010 stability result separately. Promote only a candidate that passes A, earns a keep and passes stability. A failed gate, missing observations or insufficient N cannot yield a promotion.
+
+Schedule RFC-0010 for each measured arm. To pass, it needs the declared consecutive gated runs and the real two-hour soak on the same uninterrupted engine instance. Require zero crashes, OOMs, preemptions, relay drops and restarts, sample CV ≤ 0.10 and worst/best time ≤ 1.25. Apply the accepted soak floors: qualifying requests at ≥ 75% of model length, their union covering ≥ 50% of the window, and at least one request at ≥ 90%. Record failed blocks and missing evidence. A failed stability series can document the experiment. [RFC-0009 and its output-token clarification](0009-serving-tuning-protocol.md) · [RFC-0010 and its soak clarification](0010-stability-bar.md)
+
+## What ships it
+
+The internal 0.2 report links the frozen A manifest, both distributions' scored values, per-task test outcomes and patch-isolation evidence for any failure. It links the B baseline's ordered records, both C traces, their overhead measurements and the per-token accounting. It lists **every** D arm in order, including rejected, infeasible and interrupted arms, with the control, single changed field, row class, series IDs, effective capacity, A result, run ledger, timing and token guards, stability evidence and verdict or reason it could not run. Include the idle, restart and restoration records. A reader can recompute the gate, time split, overhead and every measured verdict from these artifacts.
+
+## Comparability note
+
+Pool repeats only within the same task version, system row, serving block, omp version, time key and uninterrupted series. Compare registered baseline and candidate medians as separate arms. A passing pilot establishes agreement within its tolerances on its fixture. RFC-0009 requires separate evidence of output identity to reclassify a knob. Diagnostic tokens/s and 0.1 medium run 1 contribute no times to the high-effort comparison. Jailed results stay private and unofficial. The 0.2 speed series carries no score.
 
 ## Dissent
 
-Added when the RFC is written in full.
+Added after the council synthesis.
+
+## Open questions
+
+Which differences, if any, trace to the SM89 patches? How much of the 25 ms estimate is exposed collective time at each context? Can seven-token DSpark retain full context and tool-call identity and improve gated task-1 time? The gate, traces and experiment ledger supply the answers.
+
+## References
+
+- [RFC index and delegated decisions](README.md) · [Council synthesis](../docs/council/2026-11-28-v0-council.md)
+- [Run protocol](0003-clean-room-run-protocol.md) · [Serving telemetry](0006-process-and-serving-telemetry.md) · [App gate](0008-app-gate-v1.md)
+- [Serving tuning protocol](0009-serving-tuning-protocol.md) · [Stability bar](0010-stability-bar.md) · [Roster and effort](0028-roster-and-budget.md)
+- [Task-1 run record](../releases/lmark-0.1.md) · [P1–P4 functional checks](../docs/reports/2026-11-29-engine-tests-p1-p4.md)
