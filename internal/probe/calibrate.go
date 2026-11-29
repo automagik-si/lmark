@@ -28,14 +28,15 @@ type ControlResult struct {
 }
 
 type Receipt struct {
-	Version   string          `json:"version"`
-	Probe     string          `json:"probe_id"`
-	Bundle    string          `json:"probe_bundle_digest"`
-	Pins      Pins            `json:"pins"`
-	Isolation string          `json:"isolation"`
-	Controls  []ControlResult `json:"controls"`
-	Passed    bool            `json:"passed"`
-	Reason    string          `json:"reason"`
+	Version      string            `json:"version"`
+	Probe        string            `json:"probe_id"`
+	Bundle       string            `json:"probe_bundle_digest"`
+	Pins         Pins              `json:"pins"`
+	Isolation    string            `json:"isolation"`
+	Controls     []ControlResult   `json:"controls"`
+	Declarations map[string]string `json:"control_expectations,omitempty"`
+	Passed       bool              `json:"passed"`
+	Reason       string            `json:"reason"`
 }
 
 type CalibrationResult struct {
@@ -74,6 +75,7 @@ func (s *Store) checkReceipt(p Report, id, digest string) bool {
 	if err != nil || err2 != nil || a != b {
 		return false
 	}
+	reports := map[string]Report{}
 	for _, c := range r.Controls {
 		var source Report
 		if s.ReadObject("probe-reports", c.Report, &source) != nil || source.Version != "probe-report/1" ||
@@ -84,6 +86,7 @@ func (s *Store) checkReceipt(p Report, id, digest string) bool {
 		if target, good := navigationTargets[c.Role]; good && target == "" && !implemented(id) && !navigationRoutesReached(source) {
 			return false
 		}
+		reports[c.Role] = source
 		counts, err := jcs.SHA256Key(outcomes(source, id))
 		claimed, err2 := jcs.SHA256Key(c.Outcomes)
 		if err != nil || err2 != nil || counts != claimed {
@@ -91,9 +94,9 @@ func (s *Store) checkReceipt(p Report, id, digest string) bool {
 		}
 	}
 	if len(r.Controls) == 3 {
-		return implemented(id) && receiptPass(r)
+		return p.Pins.Navigation == "" && implemented(id) && receiptPass(r)
 	}
-	return navigationReceiptPass(r)
+	return s.navigationReceiptPass(r, reports)
 }
 
 func receiptPass(r Receipt) bool {

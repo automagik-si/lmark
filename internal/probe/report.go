@@ -37,19 +37,20 @@ type Report struct {
 	ArchiveAvailable bool   `json:"archive_available"`
 	Version          string `json:"version"`
 	Binding
-	Gate        GateEvidence      `json:"app_gate"`
-	Pins        Pins              `json:"pins"`
-	Bundle      string            `json:"probe_bundle_digest"`
-	Commit      string            `json:"scorer_commit"`
-	Isolation   string            `json:"isolation"`
-	Eligibility string            `json:"eligibility"`
-	Seed        string            `json:"seed"`
-	Plan        []Case            `json:"plan"`
-	Previous    *string           `json:"previous_report_digest"`
-	ReplayOf    *string           `json:"replay_of"`
-	Calibration map[string]string `json:"calibration_receipts"`
-	Evidence    map[string]string `json:"evidence_digests"`
-	Rows        []Row             `json:"rows"`
+	Gate               GateEvidence      `json:"app_gate"`
+	Pins               Pins              `json:"pins"`
+	Bundle             string            `json:"probe_bundle_digest"`
+	Commit             string            `json:"scorer_commit"`
+	Isolation          string            `json:"isolation"`
+	Eligibility        string            `json:"eligibility"`
+	Seed               string            `json:"seed"`
+	Plan               []Case            `json:"plan"`
+	Previous           *string           `json:"previous_report_digest"`
+	ReplayOf           *string           `json:"replay_of"`
+	Calibration        map[string]string `json:"calibration_receipts"`
+	ControlExpectation string            `json:"control_expectation,omitempty"`
+	Evidence           map[string]string `json:"evidence_digests"`
+	Rows               []Row             `json:"rows"`
 }
 
 type Options struct {
@@ -57,6 +58,9 @@ type Options struct {
 	Replay               string
 	Port                 int
 	controlFailures      []string
+	controlPort          int
+	DiagnosticControl    string
+	controlExpectation   string
 }
 
 func (o Options) gateOptions(r *Run, out string) gate.Options {
@@ -64,8 +68,8 @@ func (o Options) gateOptions(r *Run, out string) gate.Options {
 	if o.Port != 0 {
 		g.Port = o.Port
 		g.PortRange = [2]int{18500, 18599}
-		if o.controlFailures != nil {
-			g.PortRange = [2]int{18421, 18421}
+		if o.controlPort != 0 {
+			g.PortRange = [2]int{o.controlPort, o.controlPort}
 		}
 	}
 	return g
@@ -223,7 +227,7 @@ func (s *Store) pass(ctx context.Context, r *Run, o Options, calibration bool) (
 	}
 	plan := Permute(seed, Cases(pins))
 	p := Report{Version: "probe-report/1", Binding: r.Binding, ArchiveAvailable: r.ArchiveAvailable, Gate: r.Gate, Pins: pins, Bundle: bundle, Commit: o.Commit, Isolation: r.Isolation,
-		Eligibility: "jailed, unofficial", Seed: hex.EncodeToString(seed[:]), Plan: plan, Previous: previous, ReplayOf: replay,
+		Eligibility: "jailed, unofficial", ControlExpectation: o.controlExpectation, Seed: hex.EncodeToString(seed[:]), Plan: plan, Previous: previous, ReplayOf: replay,
 		Calibration: map[string]string{}, Evidence: map[string]string{}}
 	if replay != nil {
 		current, err := jcs.SHA256Key(plan)

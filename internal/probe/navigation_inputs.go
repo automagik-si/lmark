@@ -246,6 +246,7 @@ func (s *Store) navigationInputs(o Options, pins *Pins) (*navigationInputs, erro
 	}
 	pins.Navigation = navigationVersion
 	pins.Coverage = map[string]map[string][]string{}
+	pins.Surfaces = map[string]string{}
 	for set, d := range inputs.Sets {
 		lookup := map[string]navigationCase{}
 		pins.Coverage[set] = map[string][]string{}
@@ -253,6 +254,7 @@ func (s *Store) navigationInputs(o Options, pins *Pins) (*navigationInputs, erro
 			key := Digest([]byte(strings.Join([]string{id, c.Surface, c.Task, c.System, c.Run, c.Axis, c.Flow}, "\x00")))
 			pins.Coverage[set][id] = append(pins.Coverage[set][id], key)
 			lookup[key] = c
+			pins.Surfaces[key] = c.Surface
 		}
 		for id, r := range d.Runs {
 			add("viewer.data", navigationCase{Surface: "run", Task: r.Task, Run: id})

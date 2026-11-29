@@ -1,0 +1,6 @@
+{
+  "archive_sha256": "sha256:904a9f3541aab48143078db7fd39eb9f81ce71d158dad0c9863bc204980b2fdf",
+  "target_probe": "viewer.bt",
+  "collateral": {},
+  "mutation": "Changes a displayed Bradley–Terry confidence interval."
+}

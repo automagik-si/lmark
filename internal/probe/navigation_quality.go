@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCase, reverse bool, a *assertions) error {
-	p, err := n.primary(ctx, d, c, reverse, true)
+func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCase, actions flowActions, a *assertions) error {
+	p, err := n.primary(ctx, d, c, actions, true)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func containsRun(ids []string, id string) bool {
 }
 
 func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase, a *assertions) error {
-	p, err := n.primary(ctx, d, c, false, false)
+	p, err := n.primary(ctx, d, c, flowActions{}, false)
 	if err != nil {
 		return err
 	}
@@ -163,7 +163,7 @@ func (n *navigator) contrast(ctx context.Context, d *fixtureData, c navigationCa
 	if axe == "" {
 		return uncertain("pinned axe-core asset unavailable")
 	}
-	p, err := n.primary(ctx, d, c, false, false)
+	p, err := n.primary(ctx, d, c, flowActions{}, false)
 	if err != nil {
 		return err
 	}

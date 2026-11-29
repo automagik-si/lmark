@@ -1,0 +1,6 @@
+{
+  "archive_sha256": "sha256:5e90ff808cdd731f1b0358c5f3730f9a1873a167cfae29d1bc393e903fbcace8",
+  "target_probe": "viewer.data",
+  "collateral": {},
+  "mutation": "Changes the permanent run page’s displayed score."
+}

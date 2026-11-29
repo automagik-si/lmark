@@ -83,7 +83,7 @@ return {
 			cells(r).map(c=>({text:text(c),links:Array.from(c.querySelectorAll("a[href]")).filter(visible).map(href)})))};
 	}),
 	media:Array.from(main?.querySelectorAll("video,audio,img") ?? []).filter(visible).map(m=>({
-		role:m.localName,name:name(m) || m.alt || "",url:m.currentSrc || m.src || "",
+		role:m.localName,name:name(m) || m.alt || "",label:text(m.closest("figure")?.querySelector("figcaption") ?? m),url:m.currentSrc || m.src || "",
 		loaded:m.localName==="img" ? m.complete && m.naturalWidth>0 : m.readyState>=2,
 		failed:m.localName==="img" ? m.complete && !m.naturalWidth : !!m.error,time:m.currentTime || 0,
 	})),

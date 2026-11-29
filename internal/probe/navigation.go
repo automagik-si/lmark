@@ -43,9 +43,9 @@ type observedTable struct {
 	Rows    [][]cell
 }
 type media struct {
-	Role, Name, URL string
-	Loaded, Failed  bool
-	Time            float64
+	Role, Name, Label, URL string
+	Loaded, Failed         bool
+	Time                   float64
 }
 type page struct {
 	URL, Text, Ready   string

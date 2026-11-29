@@ -1,0 +1,6 @@
+{
+  "archive_sha256": "sha256:4428976c8ba231d02ca3bf02a38e833c8ba6c91e1bae2f5ad375e21ff052ff02",
+  "target_probe": "viewer.transfer",
+  "collateral": {},
+  "mutation": "Adds an oversized local entry resource."
+}

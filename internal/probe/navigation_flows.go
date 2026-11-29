@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"slices"
 	"strconv"
@@ -187,31 +188,65 @@ func (n *navigator) mediaMatches(ctx context.Context, raw string, r fixtureRun, 
 	return digest != "" && digest == r.Media[artifact]
 }
 
-func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, reverse bool) (page, error) {
+type flowActions struct {
+	reverse bool
+	ballot  int
+}
+
+func (n *navigator) arenaPair(ctx context.Context, p page, d *fixtureData, task string) ([2]string, error) {
+	var pair [2]string
+	var side int
+	for _, m := range p.Media {
+		if m.Role != "video" {
+			continue
+		}
+		if side == len(pair) {
+			return pair, missing("arena displayed more than two outputs")
+		}
+		for _, id := range d.Pair[task] {
+			r := d.Runs[id]
+			if n.mediaMatches(ctx, m.URL, r, r.Artifacts.Video.Path) {
+				if pair[side] != "" {
+					return pair, uncertain("arena media digest identifies multiple eligible runs")
+				}
+				pair[side] = id
+			}
+		}
+		side++
+	}
+	if pair[0] == "" || pair[1] == "" || pair[0] == pair[1] {
+		n.observations = append(n.observations, p.Media)
+		return pair, missing("arena displayed a different run pair")
+	}
+	return pair, nil
+}
+
+func arenaRevealed(p page, d *fixtureData, pair [2]string) bool {
+	return contains(p.Text, "Output A · "+d.Runs[pair[0]].System.Name) &&
+		contains(p.Text, "Output B · "+d.Runs[pair[1]].System.Name)
+}
+
+func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, actions flowActions) (page, error) {
 	if _, err := n.open(ctx, "arena"); err != nil {
 		return page{}, err
 	}
 	if err := n.chooseTask(ctx, d, task); err != nil {
 		return page{}, err
 	}
-	pair := slices.Clone(d.Pair[task])
-	if reverse {
-		slices.Reverse(pair)
-	}
 	view, err := n.wait(ctx, "observe both blind outputs", func(p page) bool { return len(videoSources(p)) == 2 })
 	if err != nil {
 		return view, err
 	}
-	for _, m := range view.Media {
-		if m.Role == "video" && (contains(m.Name, d.Runs[pair[0]].System.Name) || contains(m.Name, d.Runs[pair[1]].System.Name)) {
-			return view, missing("arena disclosed an identity before voting")
-		}
+	pair, err := n.arenaPair(ctx, view, d, task)
+	if err != nil {
+		return view, err
 	}
-	sources := videoSources(view)
-	for i, id := range pair {
-		if !n.mediaMatches(ctx, sources[i], d.Runs[id], d.Runs[id].Artifacts.Video.Path) {
-			n.observations = append(n.observations, view)
-			return view, uncertain("blind arena does not expose the seeded side order through its controls")
+	for _, m := range view.Media {
+		for _, id := range pair {
+			if m.Role == "video" && (contains(m.Name, d.Runs[id].System.Name) || contains(m.Label, d.Runs[id].System.Name) ||
+				contains(m.Name, id) || contains(m.Label, id)) {
+				return view, missing("arena disclosed an identity before voting")
+			}
 		}
 	}
 	choices := []string{"Vote A", "Vote B", "Tie", "Both bad"}
@@ -220,39 +255,74 @@ func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, rever
 			return view, missing("ballot choices did not enforce the initial viewing prerequisite")
 		}
 	}
-	start := time.Now()
-	for _, side := range []string{"A", "B"} {
+	play := []string{"A", "B"}
+	if actions.reverse {
+		slices.Reverse(play)
+	}
+	n.observations = append(n.observations, map[string]any{"arena_runs_by_side": pair, "play_order": play, "ballot_choice": choices[actions.ballot]})
+	var lastPlay time.Time
+	for _, side := range play {
 		watch, err := n.find(ctx, "button", "Play output "+side, "Watch output "+side)
 		if err != nil {
 			return view, err
 		}
+		lastPlay = time.Now()
 		if err := n.activate(ctx, watch); err != nil {
 			return view, err
 		}
-		start = time.Now()
 	}
+	choice := choices[actions.ballot]
 	view, err = n.wait(ctx, "unlock ballot after both outputs are viewed", func(p page) bool {
-		vote := candidates(p, "button", choices[0])
-		return len(vote) == 1 && !vote[0].Disabled
+		for _, choice := range choices {
+			if vote := candidates(p, "button", choice); len(vote) != 1 || vote[0].Disabled {
+				return false
+			}
+		}
+		return true
 	})
 	if err != nil {
 		return view, err
 	}
-	if time.Since(start)+250*time.Millisecond < time.Duration(d.Tasks[task].Arena.Minimum)*time.Millisecond {
+	elapsed := time.Since(lastPlay)
+	need := time.Duration(d.Tasks[task].Arena.Minimum) * time.Millisecond
+	n.observations = append(n.observations, map[string]any{"viewing_elapsed_ms": elapsed.Milliseconds(), "minimum_viewing_ms": need.Milliseconds()})
+	if elapsed < need {
 		return view, missing("ballot unlocked before minimum viewing time")
 	}
-	button := candidates(view, "button", choices[0])[0]
+	button := candidates(view, "button", choice)[0]
 	if err := n.activate(ctx, button); err != nil {
 		return view, err
 	}
-	view, err = n.wait(ctx, "reveal identities after local vote", func(p page) bool {
-		return contains(p.Text, "Output A · "+d.Runs[pair[0]].System.Name) &&
-			contains(p.Text, "Output B · "+d.Runs[pair[1]].System.Name)
-	})
-	if err == nil && n.keyboard {
-		err = n.leaveFocus(ctx, button)
+	view, err = n.wait(ctx, "reveal identities after local vote", func(p page) bool { return arenaRevealed(p, d, pair) })
+	if err != nil {
+		return view, err
 	}
-	return view, err
+	if n.keyboard {
+		if err := n.leaveFocus(ctx, button); err != nil {
+			return view, err
+		}
+	}
+	budget, cancel := context.WithTimeout(ctx, actionLimit)
+	err = n.browser.Reload(budget)
+	cancel()
+	if err != nil {
+		return view, err
+	}
+	if err := n.chooseTask(ctx, d, task); err != nil {
+		return view, err
+	}
+	return n.wait(ctx, "observe the stored ballot after reload", func(p page) bool {
+		if !arenaRevealed(p, d, pair) {
+			return false
+		}
+		for _, choice := range choices {
+			if vote := candidates(p, "button", choice); len(vote) != 1 || !vote[0].Disabled {
+				return false
+			}
+		}
+		n.observations = append(n.observations, map[string]any{"stored_ballot_revealed": pair})
+		return true
+	})
 }
 
 func (n *navigator) leaderboardAction(ctx context.Context, d *fixtureData) (page, error) {
@@ -298,7 +368,7 @@ func (n *navigator) chart(ctx context.Context, d *fixtureData, c navigationCase)
 	return n.snapshot(ctx)
 }
 
-func (n *navigator) primary(ctx context.Context, d *fixtureData, c navigationCase, reverse, exercise bool) (page, error) {
+func (n *navigator) primary(ctx context.Context, d *fixtureData, c navigationCase, actions flowActions, exercise bool) (page, error) {
 	switch c.Surface {
 	case "run":
 		return n.runPage(ctx, d, c.Run)
@@ -306,11 +376,11 @@ func (n *navigator) primary(ctx context.Context, d *fixtureData, c navigationCas
 		return n.taskPage(ctx, d, c.Task)
 	case "compare":
 		if exercise {
-			return n.compare(ctx, d, c.Task, reverse)
+			return n.compare(ctx, d, c.Task, actions.reverse)
 		}
 	case "arena":
 		if exercise {
-			return n.vote(ctx, d, c.Task, reverse)
+			return n.vote(ctx, d, c.Task, actions)
 		}
 		if _, err := n.open(ctx, "arena"); err != nil {
 			return page{}, err
@@ -343,7 +413,8 @@ func observeNavigation(ctx context.Context, b *gate.Browser, id string, c naviga
 	var checks assertions
 	var err error
 	run := func(c navigationCase) error {
-		reverse := Digest([]byte(seed + "\x00" + c.Task))[7] < '8'
+		digest := sha256.Sum256([]byte(seed + "\x00" + c.Task))
+		actions := flowActions{reverse: digest[0]&1 == 1, ballot: int(digest[1] % 4)}
 		switch id {
 		case "viewer.data":
 			return n.data(ctx, d, other, c, &checks)
@@ -354,11 +425,11 @@ func observeNavigation(ctx context.Context, b *gate.Browser, id string, c naviga
 		case "viewer.distribution":
 			return n.distribution(ctx, d, c, &checks)
 		case "viewer.offline":
-			return n.offline(ctx, d, c, reverse, &checks)
+			return n.offline(ctx, d, c, actions, &checks)
 		case "viewer.layout":
 			return n.layout(ctx, d, c, &checks)
 		case "viewer.keyboard":
-			_, err := n.primary(ctx, d, c, reverse, true)
+			_, err := n.primary(ctx, d, c, actions, true)
 			return err
 		case "viewer.contrast":
 			return n.contrast(ctx, d, c, axe, &checks)
