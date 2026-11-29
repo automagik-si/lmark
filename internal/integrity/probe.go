@@ -21,8 +21,11 @@ func (r *Report) scanProbeBundle(dir string) error {
 	n := 0
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		phase, ok := strings.CutSuffix(path, ".audit.jsonl")
-		if !ok || !strings.HasPrefix(phase, "probe.") {
+		if !ok {
 			continue
+		}
+		if !strings.HasPrefix(phase, "probe.") {
+			phase = "probe." + phase
 		}
 		if _, exists := r.Phases[phase]; exists {
 			return errors.New("duplicate probe phase across audit bundles")
@@ -90,8 +93,14 @@ func (r *Report) scanW9Probe(s *probe.Store, run *probe.Run, revision string) er
 			name = failedName
 		}
 		if (hadNetwork || failed) && !slices.Contains(phaseNames, name) {
-			r.miss(fileRule, "probe."+name+" syscall audit spool unavailable")
-			r.miss(networkRule, "probe."+name+" syscall audit spool unavailable")
+			phase := "probe." + name
+			if view, browser := strings.CutSuffix(name, ".browser"); browser {
+				r.browserPhase(ev, meta, name, phase)
+				r.scanProbeObserver(ev, meta, view+"_chromium_network", view+".cdp.network.log", phase, "chromium")
+			} else {
+				r.miss(fileRule, phase+" syscall audit spool unavailable")
+				r.miss(networkRule, phase+" syscall audit spool unavailable")
+			}
 		}
 	}
 	for _, row := range p.Rows {

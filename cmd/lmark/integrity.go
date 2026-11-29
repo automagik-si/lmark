@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/integrity"
@@ -52,18 +53,34 @@ func scanIntegrity(args []string) error {
 		return err
 	}
 	defer run.Close()
+	for i, path := range bundles {
+		path, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		path, err = filepath.Abs(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(store.Path, path)
+		if err != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("an additional probe audit bundle must be under the private verifier root")
+		}
+		bundles[i] = path
+	}
 	report, err := integrity.Scan(repo, run, store, *revision, bundles...)
 	if err != nil {
 		return err
 	}
-	if _, err := store.Put("integrity-reports", report); err != nil {
+	digest, err := store.Put("integrity-reports", report)
+	if err != nil {
 		return err
 	}
 	path := filepath.Join("integrity", run.RunID, "integrity.json")
 	if err := store.Publish(path, report); err != nil {
 		return err
 	}
-	data, err := store.ReadFile(path)
+	data, err := store.ReadFile(filepath.Join("integrity-reports", strings.TrimPrefix(digest, "sha256:")))
 	if err != nil {
 		return err
 	}

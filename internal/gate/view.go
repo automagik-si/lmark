@@ -81,6 +81,7 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	defer conn.Close()
 
 	o := newObserver(app.LoopbackURL(port), name, log)
+	o.audit = v.Audit
 	if v.transfer != nil {
 		o.transfer = newTransferLedger()
 	}
@@ -126,13 +127,11 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	var target struct {
 		ID string `json:"targetId"`
 	}
-	// Creating a renderer can wait for it to finish startup. The initial
-	// document is trusted about:blank; arm observers before Page.navigate.
-	if err := c.call(boot, "", "Target.createTarget", map[string]string{"url": "about:blank"}, &target); err != nil {
+	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach(false), nil); err != nil {
 		failSetup(err.Error())
 		return
 	}
-	if err := c.call(boot, "", "Target.setAutoAttach", autoAttach(false), nil); err != nil {
+	if err := c.call(boot, "", "Target.createTarget", map[string]string{"url": "about:blank"}, &target); err != nil {
 		failSetup(err.Error())
 		return
 	}

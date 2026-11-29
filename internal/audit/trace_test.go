@@ -96,3 +96,23 @@ func TestTraceMissingChildAndExit(t *testing.T) {
 		t.Fatalf("expected both missing child and exit: %s %v", data, err)
 	}
 }
+
+func TestSpoolMustBeOutsideActualBindSources(t *testing.T) {
+	root := t.TempDir()
+	j := jail.Jail{Root: filepath.Join(root, "jail")}
+	if err := j.Create(); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked-work")
+	if err := os.Symlink(j.Work(), link); err != nil {
+		t.Fatal(err)
+	}
+	if err := OutsideMounts(filepath.Join(root, "outside"), j, nil); err != nil {
+		t.Fatalf("outside evidence path rejected: %v", err)
+	}
+	for _, path := range []string{j.Root, filepath.Join(j.Work(), "audit"), filepath.Join(link, "audit")} {
+		if err := OutsideMounts(path, j, nil); err == nil {
+			t.Error("overlapping evidence path permitted")
+		}
+	}
+}

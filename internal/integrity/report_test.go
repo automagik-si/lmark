@@ -309,3 +309,14 @@ func TestAuthorshipRequiresRenderedAuthoredAttribution(t *testing.T) {
 		})
 	}
 }
+
+func TestSharedRegistryRefusalRequiresActorCorrelation(t *testing.T) {
+	const path = "registry.log"
+	ev := testEvidence(t, map[string]string{path: "install registry request denied\n"})
+	r := newReport("01-viewer/test/1")
+	r.scanNetworkObserver(ev, path, "agent", "registry", networkCounts{Denied: 1})
+	r.finish()
+	if r.Verdict != Unverified || len(r.Findings) != 0 {
+		t.Fatalf("shared proxy log was treated as actor proof: %+v", r)
+	}
+}

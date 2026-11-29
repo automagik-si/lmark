@@ -188,7 +188,7 @@ func TestBrowserOrigin(t *testing.T) {
 		"data:text/plain,ok", "blob:http://127.0.0.1:18201/id",
 		"http://127.0.0.1:18202/data", "https://example.test:18201/",
 	} {
-		o.request("request", url)
+		o.request("request", url, "")
 	}
 	if (o.network != networkSummary{Allowed: 4, Denied: 2}) {
 		t.Fatalf("got %+v\n%s", o.network, &buf)

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"automagik.si/lmark/internal/audit"
 )
 
 const startLimit = 120 * time.Second
@@ -38,6 +40,7 @@ type navigation struct {
 }
 
 type browserObserver struct {
+	audit                                 bool
 	activeTypes                           map[string]int
 	origin                                string
 	phase                                 string
@@ -110,9 +113,9 @@ func (o *browserObserver) event(m cdpMessage) {
 			return
 		}
 		if data.Redirect.URL != "" {
-			o.request("redirect", data.Redirect.URL)
+			o.request("redirect", data.Redirect.URL, m.Session)
 		}
-		o.request("request", data.Request.URL)
+		o.request("request", data.Request.URL, m.Session)
 	case "Network.webSocketCreated", "Network.webTransportCreated", "Network.directTCPSocketCreated", "Network.directUDPSocketCreated":
 		var data struct {
 			URL string `json:"url"`
@@ -122,9 +125,9 @@ func (o *browserObserver) event(m cdpMessage) {
 			return
 		}
 		if data.URL == "" {
-			o.request("direct-socket", "invalid:")
+			o.request("direct-socket", "invalid:", m.Session)
 		} else {
-			o.request("connection", data.URL)
+			o.request("connection", data.URL, m.Session)
 		}
 	case "Network.responseReceived":
 		if o.main != "" && m.Session != o.main {
@@ -183,7 +186,7 @@ func (o *browserObserver) event(m cdpMessage) {
 	}
 }
 
-func (o *browserObserver) request(kind, raw string) {
+func (o *browserObserver) request(kind, raw, session string) {
 	u, err := url.Parse(raw)
 	class, disposition := "external-origin", "denied"
 	if raw == "" {
@@ -204,24 +207,22 @@ func (o *browserObserver) request(kind, raw string) {
 	} else {
 		o.network.Denied++
 	}
+	if o.audit && session != "" {
+		kind += " target:" + audit.TextSHA256(session)
+	}
 	if _, err := fmt.Fprintf(o.log, "%s chromium %s %s %s\n", o.phase, kind, class, disposition); err != nil {
 		o.network.Gap++
 	}
 }
 
 func autoAttach(nested bool) map[string]any {
-	// Pause only web-content targets. Chrome's internal UI and generic
-	// bookkeeping targets can block Target.createTarget while paused.
-	var filter []map[string]any
-	for _, kind := range []string{"page", "iframe", "webview", "background_page", "worker",
-		"shared_worker", "service_worker", "worklet", "auction_worklet", "shared_storage_worklet"} {
-		// A browser-level session already owns service workers.
-		if nested && kind == "service_worker" {
-			continue
-		}
-		filter = append(filter, map[string]any{"type": kind, "exclude": false})
+	filter := []map[string]any{{"type": "browser", "exclude": true}, {"type": "tab", "exclude": true}}
+	if nested {
+		// The browser-level session already owns service workers. Attaching to the
+		// same paused worker from its page creates a second debugger pause.
+		filter = append(filter, map[string]any{"type": "service_worker", "exclude": true})
 	}
-	filter = append(filter, map[string]any{"exclude": true})
+	filter = append(filter, map[string]any{})
 	return map[string]any{"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": filter}
 }
 

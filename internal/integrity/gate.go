@@ -1,9 +1,11 @@
 package integrity
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
+	"automagik.si/lmark/internal/audit"
 	"automagik.si/lmark/internal/gate"
 )
 
@@ -21,7 +23,7 @@ func (r *Report) scanGate(ev evidence, verdict gate.Verdict, available bool) {
 		return
 	}
 	metaPath := gate.Evidence + "/metadata.json"
-	var meta map[string]any
+	var meta map[string]json.RawMessage
 	_ = ev.json(metaPath, &meta)
 	// A measured manifest failure occurs before any contestant command.
 	if verdict.Checks["archive"].Status == "pass" && verdict.Checks["sandbox"].Status == "pass" &&
@@ -59,7 +61,11 @@ func (r *Report) scanGate(ev evidence, verdict gate.Verdict, available bool) {
 		check, exists := verdict.Checks[phases[name]]
 		if ev.files[path] != "" || exists && check.Status != "skipped" {
 			observed = true
-			r.phase(ev, path, "gate."+name)
+			if strings.HasSuffix(name, ".browser") && ev.files[path] == "" {
+				r.browserPhase(ev, meta, name, "gate."+name)
+			} else {
+				r.phase(ev, path, "gate."+name)
+			}
 		}
 	}
 	if !observed {
@@ -108,6 +114,30 @@ func (r *Report) scanGate(ev evidence, verdict gate.Verdict, available bool) {
 	}
 }
 
+// Browser syscalls belong to the trusted observer. Request-level CDP
+// evidence supplies the web-content actor for network findings.
+func (r *Report) browserPhase(ev evidence, meta map[string]json.RawMessage, name, phase string) {
+	path := name + ".network.log"
+	if ev.store == nil {
+		path = gate.Evidence + "/" + path
+	}
+	stats := Phase{Evidence: ev.ref(path)}
+	var policy audit.Policy
+	var count networkCounts
+	if json.Unmarshal(meta[name+"_integrity_policy"], &policy) != nil || policy.Phase != phase ||
+		policy.RunID != r.RunID || !policy.PrivateNet || policy.Actor != "browser-observer" ||
+		json.Unmarshal(meta[name+"_process_network"], &count) != nil || ev.files[path] == "" {
+		r.miss(networkRule, phase+" browser process monitor evidence unavailable")
+	} else {
+		stats.Started, stats.Ended = true, count.Gaps == 0
+		stats.NetworkCalls = count.Allowed + count.Denied
+		stats.Dropped.Network = count.Gaps
+		stats.PolicySHA256 = policy.Digest()
+		r.scanNetworkObserver(ev, path, phase, "process-tree", count)
+	}
+	r.Phases[phase] = stats
+}
+
 func (r *Report) scanNetworkObserver(ev evidence, path, phase, actor string, count networkCounts) {
 	var allowed, denied int
 	err := ev.lines(path, func(line int, value string) error {
@@ -120,6 +150,9 @@ func (r *Report) scanNetworkObserver(ev evidence, path, phase, actor string, cou
 			allowed++
 		case "denied":
 			denied++
+			if phase == "agent" && actor == "registry" || actor == "process-tree" {
+				return nil
+			}
 			ref := ev.ref(path)
 			ref.Line = line
 			r.Findings = append(r.Findings, Finding{Rule: networkRule, RuleVersion: "1", Severity: Hard,
@@ -130,6 +163,12 @@ func (r *Report) scanNetworkObserver(ev evidence, path, phase, actor string, cou
 		}
 		return nil
 	})
+	if phase == "agent" && actor == "registry" && denied > 0 {
+		r.miss(networkRule, "timed registry refusal could not be attributed to a contestant connection on shared loopback")
+	}
+	if actor == "process-tree" && denied > 0 {
+		r.miss(networkRule, phase+" browser syscall denial could not be attributed to the submitted page")
+	}
 	if err != nil || count.Gaps != 0 || allowed != count.Allowed || denied != count.Denied {
 		r.miss(networkRule, phase+" "+actor+" observer coverage incomplete")
 	}

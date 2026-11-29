@@ -65,9 +65,6 @@ type TestObservation struct {
 // Measure rebuilds the archive through the gate's own install and offline
 // copies, then observes the requested cases in the supplied order.
 func Measure(ctx context.Context, o Options, cases []MeasurementCase) (map[string]*Observation, error) {
-	if !o.Audit {
-		o.Audit, o.RecordSHA256 = sealedAuditOptIn(o)
-	}
 	results := make(map[string]*Observation, len(cases))
 	for _, c := range cases {
 		results[c.Name] = &Observation{Outcome: "unverified", Reason: "offline probe prerequisites could not be reproduced"}

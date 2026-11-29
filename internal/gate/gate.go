@@ -101,6 +101,9 @@ func Verify(ctx context.Context, o Options) (Verdict, error) {
 }
 
 func verify(ctx context.Context, o Options, cases []MeasurementCase, measurements map[string]*Observation) (Verdict, error) {
+	if !o.Audit {
+		o.Audit, o.RecordSHA256 = sealedAuditOptIn(o)
+	}
 	limit := 30 * time.Minute
 	if measurements != nil {
 		limit = 60 * time.Minute
@@ -532,7 +535,9 @@ func labelDigests(labels []string) []string {
 func (v *verification) tracePhase(p *process, name string, policy socketPolicy) {
 	if p.policy != nil {
 		p.policy.Network = policy.audit()
-		if err := audit.Collect(p.trace, filepath.Join(v.Output, name+".audit.jsonl"), *p.policy); err != nil {
+		if policy.browser {
+			v.metadata(name+"_integrity_policy", *p.policy)
+		} else if err := audit.Collect(p.trace, filepath.Join(v.Output, name+".audit.jsonl"), *p.policy); err != nil {
 			v.metadata(name+"_integrity_error", "could not write complete phase spool")
 		}
 	}
@@ -565,7 +570,8 @@ func (v *verification) start(ctx context.Context, j jail.Jail, phase string, out
 		if v.measurements != nil {
 			prefix = "probe."
 		}
-		p := audit.ForJail(j, v.RunID, prefix+phase, actor, argv[0], audit.SocketPolicy{}, setup)
+		p := audit.ForJail(j, v.RunID, prefix+phase, actor, argv[0],
+			audit.SocketPolicy{Browser: actor == "browser-observer"}, setup)
 		policy = &p
 	}
 	p, err := startProcess(j, filepath.Join(v.root, "trace"), phase, out, argv, setup, policy, extra...)
