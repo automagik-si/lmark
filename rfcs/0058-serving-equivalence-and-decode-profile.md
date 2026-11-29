@@ -265,3 +265,12 @@ stays stopped until then.
   discard. One new exclusive W38-guarded window runs (b) exactly as gate/3 says (all five tasks, greedy, 8,192, one
   attempt each, cents in its own slot, 4/4 required), with the fixed runner and nothing else changed. A second
   harness failure stops (b) and goes to seat-8f5c69.
+
+### gate/3 (b) result (W48, 2026-11-29, window 20:12:53-20:19:32 UTC): **A FAILS under gate/3**
+
+NVFP4 passed 3/4 qualified tasks in one attempt each: intervals (673 tokens), dependencies (1,685) and splice
+(1,018) passed; csv reached the 8,192-token cap before EOS (Q8 finished it in 2,272) and its test did not run. Cents,
+reported only, also hit the cap. With (a) passed and (b) at 3/4, A fails. gate/3 was the last metric revision on
+these rows, so this verdict is final for `inkling-equivalence/1`. D stays stopped; B and C stay provisional. The
+engine was restored and verified (argv, launch digests, unit environment, config `f3c768c1...`, six patch records,
+262144). Report `docs/reports/2026-11-29-w48-gate3-coding-report.md`.
