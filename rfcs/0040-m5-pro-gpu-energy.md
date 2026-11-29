@@ -1,6 +1,6 @@
 # RFC-0040: GPU energy on the M5 Pro without root
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.0 "Game task"
 - **Prerequisites:** RFC-0024. Game measurements use RFC-0039.
 - **Owner decisions:** Every use of the owner's Mac needs his typed word. A root-level sampler needs his separate word. [Decision register](README.md#other-owner-words-the-rfcs-need-not-among-the-eight)
@@ -57,3 +57,11 @@ Can a standard account read a documented GPU domain with enough time resolution,
 
 - [Council, architecture RFC-0028, delivery RFC-032, product RFC-0101 and security unknowns](../docs/council/2026-11-28-v0-council.md) · [3DMark prior art §2](../docs/research/2026-11-28-prior-art.md)
 - [Reference protocol](0024-m5-pro-protocol.md) · [App measurements](0025-app-efficiency-and-performance-layer.md) · [Process energy and price](0030-process-efficiency-ranking.md) · [Game pass](0039-task-02-game.md) · [Measured media](0047-demo-explorer-and-first-working-build.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Owner gates.** Every use of the owner's Mac waits for his typed word; a root sampler needs his separate word.
+  The repeatability limits are pilot values. Energy carries no score weight.

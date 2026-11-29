@@ -1,6 +1,6 @@
 # RFC-0042: Multi-task aggregation
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.0 "Game task" (MAJOR)
 - **Prerequisites:** RFC-0031. Ranked cohorts use RFC-0027 and the RFC-0039 game contract.
 - **Decisions:** The lead selected equal task weights under the owner's delegation. Decisions 2, 5, 7 and 8 still govern provenance, arena sufficiency, judge eligibility and hardware-role aliases. [Decision register](README.md#decisions-2026-11-28)
@@ -63,3 +63,14 @@ Will the first official cohort supply all six game layer mappings, reference rec
 
 - [Council, synthesis and product RFC-0103](../docs/council/2026-11-28-v0-council.md) · [AA equal category weights and 3DMark harmonic mean](../docs/research/2026-11-28-prior-art.md) · [Design and scoring](../DESIGN.md)
 - [Version policy](0001-versioning-and-comparability.md) · [Run and anchor score](0014-score-contract-v1.md) · [Five slots, exact quantiles and ranks](0027-repeats-and-uncertainty.md) · [Composite and accepted weights](0031-composite-v1.md) · [Game inputs](0039-task-02-game.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Task weights.** Equal task weights are a lead decision under the owner's delegation; a change is a versioned
+  RFC change.
+- **Open dependency.** The task-2 layer mappings (game efficiency and performance onto RFC-0031's layers) need
+  their own versioned scoring contract, a new RFC written with the 2.x batch. Until it is Accepted and shipped the
+  game score, and so the combined score, stay pending.

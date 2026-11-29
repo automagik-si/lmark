@@ -1,6 +1,6 @@
 # RFC-0041: Load ramps and stability loops
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/2.0 "Game task"
 - **Prerequisites:** RFC-0039
 - **Owner decisions:** RFC-0024 governs each use of the reference Mac. Decisions 2 and 8 govern container provenance and hardware-role aliases. [Decision register](README.md#decisions-2026-11-28)
@@ -67,3 +67,12 @@ Do the pilot maxima reach a budget crossing on representative games? Can indepen
 
 - [Council, architecture RFC-0029, delivery RFC-031 and product RFC-0102](../docs/council/2026-11-28-v0-council.md) · [Design, game performance](../DESIGN.md) · [3DMark and AA-3D](../docs/research/2026-11-28-prior-art.md)
 - [Stability method](0010-stability-bar.md) · [Reference measurements](0024-m5-pro-protocol.md) · [Benchmark route and levels](0039-task-02-game.md) · [Capture modes](0047-demo-explorer-and-first-working-build.md)
+
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Task-2 interface.** The stress controls (marker buoys, lights, render scale) are folded into the task-2 prompt
+  and kit before its first comparative run, as a new prompt hash under RFC-0039's clarification; games built
+  without them show the ramps as unavailable. The 97% loop limit and the steps are pilot values.

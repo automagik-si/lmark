@@ -184,9 +184,9 @@ declared non-comparable.
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
 | [0039](0039-task-02-game.md) | Task-02 game spec and gate | Original WebGPU engine and procedural assets. Seeded camera route, frame and GPU timings, screenshots, agent step interface and rendered-scene gate | 0012, 0017, 0024 | Accepted |
-| [0040](0040-m5-pro-gpu-energy.md) | GPU energy on the M5 Pro without root | Per-scene GPU joules and frames per joule on an owner-authorized, repeatable sampler | 0024 | Draft |
-| [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Three load ramps against 16.7 ms and a 20-loop frame-rate stability test | 0039 | Draft |
-| [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | Equal-weight mean of two task composites with an exact five-slot bootstrap within each task | 0031 | Draft |
+| [0040](0040-m5-pro-gpu-energy.md) | GPU energy on the M5 Pro without root | Per-scene GPU joules and frames per joule on an owner-authorized, repeatable sampler | 0024 | Accepted |
+| [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Three load ramps against 16.7 ms and a 20-loop frame-rate stability test | 0039 | Accepted |
+| [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | Equal-weight mean of two task composites with an exact five-slot bootstrap within each task | 0031 | Accepted |
 | [0047](0047-demo-explorer-and-first-working-build.md) | Demo, explorer and first working build | Verify game demo, explorer and measured pass capture under RFC-0039. | 0002, 0008, 0016, 0017 (0.4), 0039 (2.0) | Accepted |
 
 **2.x pilots**
