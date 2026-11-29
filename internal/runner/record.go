@@ -31,8 +31,8 @@ import (
 	"automagik.si/lmark/internal/validate"
 )
 
-// NewSessionTested is what the first-light test of bwrap --new-session with the omp TUI found.
-var NewSessionTested = "not tested"
+// NewSessionTested records the first-light result for bwrap --new-session with the omp TUI.
+const NewSessionTested = "P4 passed: omp completed without a controlling terminal (00-smoke/omp-19.2.1_inkling-2-mini_nvfp4_think-medium/12)"
 
 // GenericMissing is the reason given to a null that no step of the runner explains.
 const GenericMissing = "not measured by the lmark 0.1 runner"
@@ -684,13 +684,12 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 			}
 			f = fr
 		}
-		var models map[string]any
-		if err := readJSON(filepath.Join(dir, "artifacts/serving/models.json"), &models); err != nil {
-			miss.Add("serving.models_endpoint", "GET /v1/models through the run relay failed at the end of the run")
-			models = nil
-		}
 		UseRelay(st.Relay)
-		servingBlock = serving.Block(f, models, miss)
+		var err error
+		servingBlock, err = recordServing(dir, f, st.ModelsEndIssue, miss)
+		if err != nil {
+			return nil, err
+		}
 		if st.Relay != nil {
 			servingBlock["relay"] = map[string]any{"route": st.Relay.Route(), "auth": "none", "hops": int64(2)}
 		}

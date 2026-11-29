@@ -302,19 +302,7 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 		return fail(fmt.Errorf("workspace: %w", err))
 	}
 	if !sys.IsNull() {
-		if sys.ProfileTemplate == nil {
-			return fail(fmt.Errorf("system %s names no profile template", sys.ID))
-		}
-		if err := os.MkdirAll(j.ProfileDir(), 0o755); err != nil {
-			return fail(err)
-		}
-		for _, f := range []string{"models.yml", "config.yml"} {
-			if err := copyTree(filepath.Join(r.Repo, "profiles", *sys.ProfileTemplate, f), filepath.Join(j.ProfileDir(), f)); err != nil {
-				return fail(fmt.Errorf("profile template: %w", err))
-			}
-		}
-		st.ProfileTemplate = TemplateRef(r.Repo, *sys.ProfileTemplate)
-		if err := pointAtRelay(filepath.Join(j.ProfileDir(), "models.yml"), st.Relay.Port); err != nil {
+		if err := r.prepareProfile(st, sys); err != nil {
 			return fail(err)
 		}
 		if v := ompVersion(tc.Omp); sys.HarnessVersion != "" && v != sys.HarnessVersion {
@@ -359,6 +347,12 @@ func (r *Runner) Prepare(o PrepareOptions) (string, error) {
 		r.Log.Printf("warm-up")
 		if err := r.warmup(dir, st, sys); err != nil {
 			return fail(err)
+		}
+		if err := captureModels(dir, modelsPreparePath); err != nil {
+			return fail(fmt.Errorf("GET /v1/models through the run relay after warm-up: %w", err))
+		}
+		if _, err := readModelSnapshot(dir, modelsPreparePath); err != nil {
+			return fail(fmt.Errorf("prepare model snapshot: %w", err))
 		}
 		cfg, err := r.effectiveConfig(st)
 		if err != nil {
@@ -646,6 +640,23 @@ func terminalSummary(g hc.Answer) map[string]any {
 		}
 	}
 	return out
+}
+
+func (r *Runner) prepareProfile(st *State, sys System) error {
+	if sys.ProfileTemplate == nil {
+		return fmt.Errorf("system %s names no profile template", sys.ID)
+	}
+	profileDir := st.Jail().ProfileDir()
+	if err := os.MkdirAll(profileDir, 0o755); err != nil {
+		return err
+	}
+	for _, name := range []string{"models.yml", "config.yml"} {
+		if err := copyTree(filepath.Join(r.Repo, "profiles", *sys.ProfileTemplate, name), filepath.Join(profileDir, name)); err != nil {
+			return fmt.Errorf("profile template: %w", err)
+		}
+	}
+	st.ProfileTemplate = TemplateRef(r.Repo, *sys.ProfileTemplate)
+	return pointAtRelay(filepath.Join(profileDir, "models.yml"), st.Relay.Port)
 }
 
 func (r *Runner) effectiveConfig(st *State) (map[string]any, error) {

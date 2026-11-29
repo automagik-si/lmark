@@ -1,0 +1,36 @@
+# lmark profile template inkling-bench-high (RFC-0003 section 2), for omp 19.2.1.
+# Every model role is pinned to the one model under test, so no request can leave for another model.
+# No skills, MCP servers, extensions or rules ship with the template; the run flags turn the loaders off as well.
+modelRoles:
+  default: gpu-host/thinkingmachines/Inkling-2-Mini
+  smol: gpu-host/thinkingmachines/Inkling-2-Mini
+  slow: gpu-host/thinkingmachines/Inkling-2-Mini
+  plan: gpu-host/thinkingmachines/Inkling-2-Mini
+  commit: gpu-host/thinkingmachines/Inkling-2-Mini
+  tiny: gpu-host/thinkingmachines/Inkling-2-Mini
+  memory: gpu-host/thinkingmachines/Inkling-2-Mini
+  task: gpu-host/thinkingmachines/Inkling-2-Mini
+  advisor: gpu-host/thinkingmachines/Inkling-2-Mini
+  widget: gpu-host/thinkingmachines/Inkling-2-Mini
+  vision: gpu-host/thinkingmachines/Inkling-2-Mini
+  judge: gpu-host/thinkingmachines/Inkling-2-Mini
+# setupVersion 3 marks first-run setup as done, so the warm-up shows no setup question.
+setupVersion: 3
+update:
+  auto: false
+startup:
+  checkUpdate: false
+models:
+  offline: true
+  noSpotlight: true
+  noJudge: true
+web_search:
+  enabled: false
+providers:
+  webKeyless: false
+telemetry:
+  otlpExportEnabled: false
+tools:
+  approvalMode: yolo
+skills:
+  enabled: false
