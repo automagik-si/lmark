@@ -249,3 +249,19 @@ pass 4/4 qualified tasks; cents runs in its own slot, reported only.
 
 **Verdict.** A passes only when (a) passes in all three groups and (b) passes 4/4. B and C stay provisional and D
 stays stopped until then.
+
+### gate/3 result (W47, 2026-11-29): (a) PASSED; (b) not measured, harness defect before generation
+
+- Live stack matched gate/1 (argv, six patch records, config `f3c768c1...`). Numerical, tau 1e-6, every group
+  passes: NVFP4 mean KL 0.00082 / 0.00158 / 0.00115 nats (short/8k/150k) vs Q4 0.00156 / 0.00148 / 0.00225; max
+  0.018 / 0.032 / 0.036; top-1 256/256, 127/128, 127/128; no invalid position; no verdict flip at 1e-9 or 1e-4; Q4
+  moved by at most 4.5e-7 nats from gate/2. Candidate-only floored positions: 0 / 2 / 0 (largest Q8 residual 1.8e-6).
+- Cents audit: a thinking loop (a 16-token cycle from output token 1,505 to the cap), no stop, template, EOS or
+  sliding-window defect. Cents is **disqualified: reference hit the 8,192 cap (thinking loop)**.
+- The coding window (20:06:53-20:07:41 UTC) ended at the first request: vLLM returned HTTP 400 because the runner put
+  `gate/3` (a slash) into `cache_salt`. Zero tokens were generated and no test ran; the engine was restored and
+  verified. Fixed in the runner (`gate-3`, with a request-boundary test).
+- **Lead ruling.** A request the server refused before generation is not an attempt: no output exists to keep or
+  discard. One new exclusive W38-guarded window runs (b) exactly as gate/3 says (all five tasks, greedy, 8,192, one
+  attempt each, cents in its own slot, 4/4 required), with the fixed runner and nothing else changed. A second
+  harness failure stops (b) and goes to seat-8f5c69.
