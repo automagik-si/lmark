@@ -102,3 +102,8 @@ Will the 1% pixel rule admit the sparsest known-good mobile view and reject a bl
   an invalid verifier fixture stands.
 - **Timing.** The gate runs after RFC-0003's `t_end` and before the record is sealed; its time never enters
   `times.wall_s`. RFC-0007's `preview` runs on the sealed record and is separate.
+- **Lockfile formats (from the W6 build).** v1 verifies npm lockfiles v2 and v3, or an empty dependency graph. A
+  yarn, pnpm or bun lockfile records `lock: unverified` with the file named and `passed: false`; it is missing
+  verifier evidence, not a measured app failure, and is not charged to the system. Declared dependencies with no
+  lockfile, or a malformed npm lockfile, stay `fail`. `lmark gate` and `lmark go/run --app-gate` produce the verdict;
+  the runner default stays first light until 0.2 ships.
