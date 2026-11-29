@@ -54,6 +54,7 @@ type browserObserver struct {
 	detached                              map[string]bool
 	responses                             map[navigation]int
 	commits                               map[navigation]time.Time
+	transfer                              *transferLedger
 }
 
 func newObserver(origin, phase string, log io.Writer) *browserObserver {
@@ -72,6 +73,9 @@ func (o *browserObserver) notify() {
 func (o *browserObserver) event(m cdpMessage) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.transfer != nil {
+		o.transfer.event(m)
+	}
 	switch m.Method {
 	case "Target.attachedToTarget":
 		var a attachment
@@ -253,8 +257,14 @@ func (o *browserObserver) enable(ctx context.Context, c *cdp, a attachment) erro
 	}
 	empty := map[string]any{}
 	commands := []initCommand{{"Network.enable", empty}, {"Runtime.enable", empty}}
+	if o.transfer != nil {
+		commands = append(commands, initCommand{"Network.setCacheDisabled", map[string]bool{"cacheDisabled": true}})
+	}
 	switch a.Target.Kind {
 	case "page", "iframe", "webview", "background_page":
+		if o.transfer != nil {
+			commands = append(commands, initCommand{"Page.setLifecycleEventsEnabled", map[string]bool{"enabled": true}})
+		}
 		commands = append(commands, initCommand{"Page.enable", empty}, initCommand{"Log.enable", empty},
 			initCommand{"Inspector.enable", empty}, initCommand{"Target.setAutoAttach", autoAttach(true)})
 	case "worker":

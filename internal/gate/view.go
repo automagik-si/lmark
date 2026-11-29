@@ -81,6 +81,9 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	defer conn.Close()
 
 	o := newObserver(app.LoopbackURL(port), name, log)
+	if v.transfer != nil {
+		o.transfer = newTransferLedger()
+	}
 	c := openCDP(conn, o.event)
 	worker, stop := context.WithCancel(ctx)
 	defer stop()
@@ -147,6 +150,12 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	}
 
 	started := time.Now()
+	if o.transfer != nil {
+		o.mu.Lock()
+		o.transfer.started = started
+		o.transfer.main = session
+		o.mu.Unlock()
+	}
 	load, endLoad := context.WithTimeout(ctx, startLimit)
 	defer endLoad()
 	var nav navigation
@@ -173,8 +182,15 @@ func (v *verification) view(ctx context.Context, site, copy string, port int, en
 	v.metadata(name+"_navigation", map[string]any{"started_utc": started.UTC(), "committed_utc": at.UTC(),
 		"commit_seconds": at.Sub(started).Seconds(), "status": code})
 	v.result(name+".http", code == 200, code, 200, "Chromium entry document status", "metadata.json")
+	if v.transfer != nil {
+		v.transfer.HTTPStatus = code
+	}
 	if code != 200 {
 		v.console(name, o, false)
+		return
+	}
+	if v.transfer != nil {
+		v.measureTransfer(ctx, c, o, nav, name, size, want)
 		return
 	}
 	if err := o.observe(ctx, c, at); err != nil {

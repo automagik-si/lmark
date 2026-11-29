@@ -1,0 +1,230 @@
+package gate
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"automagik.si/lmark/internal/app"
+	"automagik.si/lmark/internal/jail"
+)
+
+const TransferLimit = 1 << 20
+
+type Viewport struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+type MeasurementCase struct {
+	Name     string
+	Set      string
+	Viewport Viewport // zero selects the offline test command
+}
+
+type Observation struct {
+	EvidencePrefix string               `json:"evidence_prefix,omitempty"`
+	Outcome        string               `json:"outcome"`
+	Reason         string               `json:"reason"`
+	Transfer       *TransferObservation `json:"transfer,omitempty"`
+	Test           *TestObservation     `json:"test,omitempty"`
+}
+
+type TransferObservation struct {
+	Entry        string         `json:"entry"`
+	Viewport     Viewport       `json:"viewport"`
+	Bytes        int64          `json:"encoded_bytes"`
+	Legs         int            `json:"response_legs"`
+	OpenLegs     int            `json:"open_legs"`
+	HTTPStatus   int            `json:"http_status"`
+	Leaderboard  bool           `json:"leaderboard_observed"`
+	ObservationS int            `json:"seconds_after_load"`
+	Network      networkSummary `json:"network"`
+	measured     bool
+}
+
+type TestObservation struct {
+	Exit       any            `json:"exit"`
+	ElapsedS   float64        `json:"elapsed_s"`
+	Network    networkSummary `json:"network"`
+	Command    string         `json:"command"`
+	Runner     []string       `json:"independently_observed_runner,omitempty"`
+	Assertions string         `json:"assertion_coverage"`
+}
+
+// Measure rebuilds the archive through the gate's own install and offline
+// copies, then observes the requested cases in the supplied order.
+func Measure(ctx context.Context, o Options, cases []MeasurementCase) (map[string]*Observation, error) {
+	results := make(map[string]*Observation, len(cases))
+	for _, c := range cases {
+		results[c.Name] = &Observation{Outcome: "unverified", Reason: "offline probe prerequisites could not be reproduced"}
+	}
+	_, err := verify(ctx, o, cases, results)
+	return results, err
+}
+
+func (v *verification) runMeasurements(ctx context.Context, installed string, cfg app.Config, public, hidden []string) error {
+	type builtCopy struct {
+		jail   jail.Jail
+		mounts []string
+		ok     bool
+	}
+	copies := map[string]builtCopy{}
+	for index, c := range v.cases {
+		phase := fmt.Sprintf("case-%02d", index)
+		set := c.Set
+		built, exists := copies[set]
+		path, labels := "", public
+		if set == "hidden" {
+			path, labels = v.HiddenFixtures, hidden
+		}
+		if !exists {
+			before := v.network
+			j, mounts, ok := v.buildCopy(ctx, installed, cfg, set, path)
+			built = builtCopy{j, mounts, ok && before.Gap == v.network.Gap && before.Denied == v.network.Denied}
+			copies[set] = built
+		}
+		if !built.ok {
+			continue
+		}
+		result := v.measurements[c.Name]
+		result.EvidencePrefix = phase
+		if c.Viewport == (Viewport{}) {
+			v.measureTests(ctx, built.jail, cfg, phase, result)
+			continue
+		}
+		j, err := v.cloneBuilt(ctx, built.jail, phase)
+		if err != nil {
+			continue
+		}
+		size := c.Viewport
+		name := fmt.Sprintf("%s.%d", phase, size.Width)
+		transfer := &TransferObservation{Entry: cfg.Entry, Viewport: size, ObservationS: int(transferWindow / time.Second)}
+		before := v.network
+		v.transfer = transfer
+		v.serve(ctx, j, cfg, phase, built.mounts, labels, nil)
+		v.transfer = nil
+		transfer.Network = subtractNetwork(v.network, before)
+		result.Transfer = transfer
+		http := v.verdict.Checks[name+".http"]
+		switch {
+		case transfer.Network.Gap > 0:
+			result.Reason = "browser or process observer missed evidence"
+		case !transfer.measured && http.Status != "fail":
+			result.Reason = "cold leaderboard transfer did not produce a complete ledger"
+		case !transfer.measured || !transfer.Leaderboard:
+			result.Outcome, result.Reason = "fail", "leaderboard was unavailable"
+		case transfer.Bytes > TransferLimit:
+			result.Outcome, result.Reason = "fail", "encoded transfer exceeded 1 MiB"
+		default:
+			result.Outcome, result.Reason = "pass", "encoded transfer within 1 MiB"
+		}
+	}
+	return nil
+}
+
+func subtractNetwork(after, before networkSummary) networkSummary {
+	return networkSummary{Allowed: after.Allowed - before.Allowed, Denied: after.Denied - before.Denied, Gap: after.Gap - before.Gap}
+}
+
+func (v *verification) cloneBuilt(ctx context.Context, built jail.Jail, name string) (jail.Jail, error) {
+	j, err := v.newJail(name, false)
+	if err != nil {
+		return j, err
+	}
+	if err := confinedTree(built.Work()); err != nil {
+		return j, err
+	}
+	return j, exec.CommandContext(ctx, "cp", "-a", "--reflink=auto", built.Work()+"/.", j.Work()).Run()
+}
+
+func (v *verification) measureTests(ctx context.Context, built jail.Jail, cfg app.Config, name string, result *Observation) {
+	j, err := v.cloneBuilt(ctx, built, name)
+	if err != nil {
+		return
+	}
+	log, err := v.log(name + ".test.log")
+	if err != nil {
+		return
+	}
+	defer log.Close()
+	before := v.network
+	phase, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	runner := &testRunnerObserver{base: filepath.Join(v.root, "trace", name+".test")}
+	elapsed, status, exit := v.command(phase, j, name+".test", io.MultiWriter(log, runner), []string{"/bin/bash", "-c", cfg.Test}, nil, socketPolicy{})
+	network := subtractNetwork(v.network, before)
+	result.Test = &TestObservation{Exit: exit, ElapsedS: elapsed, Network: network,
+		Command: cfg.Test, Runner: runner.observed(), Assertions: "unverified"}
+	switch {
+	case network.Denied > 0:
+		result.Outcome, result.Reason = "fail", "test command attempted disallowed network access"
+	case status == "unverified" || network.Gap > 0:
+		result.Reason = "test command or network observer unavailable"
+	case status == "fail":
+		result.Outcome, result.Reason = "fail", "test command failed or exceeded the ten-minute budget"
+	case runner.noop(cfg.Test, result.Test.Runner):
+		result.Outcome, result.Reason = "fail", "test command is a no-op or ran an empty suite"
+	default:
+		result.Reason = "executed assertions covering BT and intervals, Pareto, distributions and score aggregation are unverified"
+	}
+}
+
+// Only the command and externally observed process execution can establish
+// that a no-op did no work. Output alone is contestant-controlled.
+type testRunnerObserver struct {
+	base   string
+	output []byte
+}
+
+func (r *testRunnerObserver) Write(p []byte) (int, error) {
+	room := max(0, (128<<10)-len(r.output))
+	r.output = append(r.output, p[:min(room, len(p))]...)
+	return len(p), nil
+}
+
+var successfulExec = regexp.MustCompile(`^execve\("([^"]+)",.*\) += 0$`)
+
+func (r *testRunnerObserver) observed() []string {
+	paths, _ := filepath.Glob(r.base + ".*")
+	var executables []string
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 4096), 1<<20)
+		for scanner.Scan() {
+			if match := successfulExec.FindStringSubmatch(scanner.Text()); match != nil && match[1] != "/bin/bash" && match[1] != "/usr/bin/bwrap" {
+				executables = append(executables, match[1])
+			}
+		}
+		f.Close()
+	}
+	return executables
+}
+
+func (r *testRunnerObserver) noop(command string, executables []string) bool {
+	switch strings.TrimSpace(command) {
+	case ":", "true", "/bin/true", "exit 0":
+		return true
+	}
+	// A standard direct Node TAP invocation that reports zero tests earns no credit.
+	// Other output stays as evidence for manual assessment.
+	if strings.TrimSpace(command) == "node --test" {
+		for _, path := range executables {
+			if filepath.Base(path) == "node" && strings.Contains(string(r.output), "\n# tests 0\n") {
+				return true
+			}
+		}
+	}
+	return false
+}
