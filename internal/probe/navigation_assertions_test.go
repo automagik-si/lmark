@@ -32,3 +32,20 @@ func TestDisplayedRounding(t *testing.T) {
 }
 
 func closeNumber(a, b float64) bool { return a-b < 1e-10 && b-a < 1e-10 }
+
+func TestRunDestinationRequiresDisplayedIdentity(t *testing.T) {
+	const id = "run-01"
+	listing := page{Elements: []element{{Role: "link", Name: id}}, Text: "Runs " + id}
+	if identifiesRun(listing, id) {
+		t.Fatal("the listing is not the run destination")
+	}
+	for _, destination := range []page{
+		{Blocks: []string{"Run " + id}},
+		{Elements: []element{{Role: "heading", Name: id}}},
+		{Fields: map[string][]string{"Run ID": {id}}},
+	} {
+		if !identifiesRun(destination, id) || identifiesRun(destination, id+"1") {
+			t.Fatal("run destination must match the displayed identity exactly")
+		}
+	}
+}

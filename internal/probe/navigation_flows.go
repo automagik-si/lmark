@@ -55,7 +55,14 @@ func (n *navigator) runPage(ctx context.Context, d *fixtureData, id string) (pag
 	if err != nil {
 		return page{}, err
 	}
-	return n.followWhen(ctx, e, func(p page) bool { return contains(p.Text, id) })
+	return n.followWhen(ctx, e, func(p page) bool { return identifiesRun(p, id) })
+}
+
+func identifiesRun(p page, id string) bool {
+	if named(field(p, "Run", "Run ID"), id) || len(candidates(p, "heading", id, "Run "+id)) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(p.Blocks, func(block string) bool { return named(block, id, "Run "+id) })
 }
 
 func (n *navigator) taskPage(ctx context.Context, d *fixtureData, id string) (page, error) {

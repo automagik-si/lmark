@@ -67,7 +67,7 @@ func (n *navigator) data(ctx context.Context, d, other *fixtureData, c navigatio
 		return err
 	}
 	p, err = n.wait(ctx, "reload permanent run page", func(p page) bool {
-		return p.URL == runURL && p.Ready == "complete" && contains(p.Text, c.Run)
+		return p.URL == runURL && p.Ready == "complete" && identifiesRun(p, c.Run)
 	})
 	if err != nil {
 		return err
@@ -421,7 +421,7 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 		if err != nil {
 			return err
 		}
-		run, err := n.follow(ctx, link)
+		run, err := n.followWhen(ctx, link, func(p page) bool { return identifiesRun(p, id) })
 		if err != nil {
 			return err
 		}
@@ -429,7 +429,9 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 		if err := n.browser.Back(ctx); err != nil {
 			return err
 		}
-		if _, err := n.wait(ctx, "return to system runs", func(q page) bool { return q.URL == p.URL && q.Ready == "complete" }); err != nil {
+		if _, err := n.wait(ctx, "return to system runs", func(q page) bool {
+			return q.URL == p.URL && q.Ready == "complete" && len(candidates(q, "link", id)) > 0
+		}); err != nil {
 			return err
 		}
 	}

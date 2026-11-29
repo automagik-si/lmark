@@ -266,27 +266,36 @@ func (n *navigator) followWhen(ctx context.Context, e element, ready func(page) 
 	if !strings.HasPrefix(e.Href, n.browser.Origin+"/") {
 		return page{}, missing("required destination was not local to the served viewer")
 	}
+	before, err := n.snapshot(ctx)
+	if err != nil {
+		return page{}, err
+	}
 	if err := n.activate(ctx, e); err != nil {
 		return page{}, err
 	}
 	return n.wait(ctx, "reach link destination", func(p page) bool {
-		return p.URL == e.Href && p.Ready == "complete" && strings.TrimSpace(p.Text) != "" && ready(p)
+		return p.URL == e.Href && p.Ready == "complete" && strings.TrimSpace(p.Text) != "" &&
+			(p.URL == before.URL || p.Text != before.Text) && ready(p)
 	})
 }
 
 func (n *navigator) open(ctx context.Context, surface string) (page, error) {
+	names := surfaceNames[surface]
 	if surface == "leaderboard" {
-		return n.wait(ctx, "observe leaderboard entry", func(p page) bool {
-			return len(candidates(p, "heading", surfaceNames[surface]...)) != 0
+		p, err := n.wait(ctx, "locate leaderboard entry or link", func(p page) bool {
+			return len(candidates(p, "heading", names...)) != 0 || len(candidates(p, "link", names...)) != 0
 		})
+		if err != nil || len(candidates(p, "heading", names...)) != 0 {
+			return p, err
+		}
 	}
-	e, err := n.find(ctx, "link", surfaceNames[surface]...)
+	e, err := n.find(ctx, "link", names...)
 	if err != nil {
 		return page{}, err
 	}
 	return n.followWhen(ctx, e, func(p page) bool {
 		for _, element := range p.Elements {
-			if element.Role == "heading" && (named(element.Name, surfaceNames[surface]...) || contains(element.Name, e.Name)) {
+			if element.Role == "heading" && (named(element.Name, names...) || contains(element.Name, e.Name)) {
 				return true
 			}
 		}
