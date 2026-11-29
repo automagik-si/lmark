@@ -134,7 +134,10 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0026](0026-self-use-protocol.md) | Self-use protocol | Fresh session in a separate container that reaches only the served output; one pinned browser tool for all, with an accessibility-tree path; five hidden rotated questions; modality recorded; floor applied | 0005, 0012, 0021 | Draft (stub) |
+| [0026](0026-self-use-protocol.md) | Self-use protocol | Fresh browser-only omp session of the build system uses its hidden-set viewer. Report correct answers out of five, turns, time and modality. | 0005, 0012, 0021 | Draft |
+
+- **Ships when:** RFC-0005 disposable containers enforce the separate output and model routes, and a verified same-system pass, rotation, checker and floor have ship evidence. Jailed rehearsals stay private and unofficial.
+- **Comparability:** self-use scores before 0.8 are void. Show self-use as a separate layer with modality. The score remains `score/0.3` until RFC-0031.
 
 ### 0.9 "Repeats, roster, composite"
 
@@ -291,4 +294,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.3: [0012](0012-probe-framework.md), [0013](0013-task-01-probes-v1.md), [0014](0014-score-contract-v1.md), [0015](0015-integrity-scan-v1.md)
 - Full RFCs, 0.6: [0021](0021-bootstrap-site-and-untrusted-output-serving.md), [0022](0022-arena-protocol-and-backend.md), [0023](0023-arena-rating.md)
 - Full RFCs, 0.7: [0024](0024-m5-pro-protocol.md), [0025](0025-app-efficiency-and-performance-layer.md)
+- Full RFCs, 0.8: [0026](0026-self-use-protocol.md)
 - The roadmap tables above list the other RFCs and their current status.
