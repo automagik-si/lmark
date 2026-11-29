@@ -303,3 +303,99 @@ The lead's W47 ruling (`bfd07a5`) is ratified and W48's gate/3 FAIL (coding 3/4)
   via Patch 5 op-test + fixture-v2"** and is never presented as Inkling-2-Mini reference quality. Anything outward
   needs the owner's typed word.
 - For the owner: this stack is his daily 262,144-token serving engine; a loop guard in serving is his decision.
+
+## Fixture v2 (draft)
+
+This is the coding portion of `inkling-equivalence/2` for pre-D item 3. The lead must commit this specification
+and the digested fixture on `main` before any fixture-v2 NVFP4 run. Freeze them before collecting Q8 as well.
+A change to the inputs, settings, detector, or bars requires a new fixture revision and a fresh Q8 baseline.
+
+### Inputs and collection
+
+- The [manifest](../tools/equivalence/fixture-v2/manifest.json) freezes eight prompts, rendered UTF-8 bytes, token IDs,
+  function names, independent test files, and SHA-256 digests. The intervals, CSV, dependencies, and splice prompts,
+  IDs, and tests are byte-for-byte from `inkling-equivalence/1`. The four new fictional tasks cover first-fit crate
+  packing, one simultaneous lantern-grid update, dispatch-ledger aggregation and ordering, and archive-path
+  normalization.
+- Each task has five distinct, preassigned seeds, for **40 slots per arm**. Use the listed task and seed order and
+  pair arms by task and seed. Use the same frozen prompt IDs, one stream, isolated request state, a fresh RNG seeded
+  per slot, and the same effective stop rules. The seed is a reproducible slot identifier across engines, whose
+  PRNG outputs can differ. Use the same 40 slots against the frozen Q8 results for D re-gates.
+- Pin **temperature 1.0 and top-p 0.95**, sampling enabled, with top-k and min-p disabled, repetition penalty 1,
+  and zero presence and frequency penalties. Scale logits by temperature before nucleus sampling. The saved
+  [Thinking Machines Lab model card](https://huggingface.co/thinkingmachines/Inkling-2-Mini) has no temperature
+  or top-p recommendation. Its accompanying [generation config](https://huggingface.co/thinkingmachines/Inkling-2-Mini/blob/main/generation_config.json)
+  sets sampling and temperature 1.0 and omits top-p. Temperature 1.0 preserves the checkpoint's default scaling.
+  Top-p 0.95 is this fixture's proposed cutoff to limit the low-probability tail while retaining variation across
+  seeds. The local source digests are in the manifest.
+- Use the gate/1 Inkling template with `reasoning_effort="high"` (0.9) and the assistant prefix. Use the same
+  `python-ast/1` final-function parser and isolated CPython 3.12 interpreter on both arms. The only stop token
+  is EOS 200006, with no stop strings or minimum output. The 8,192-token budget includes thinking, final text and
+  EOS if emitted. The active serving window follows the W38 guards.
+- Before collecting Q8, verify the fixture digests and replay the committed prompts using
+  `verify_fixture.py --model-dir <pinned-local-model-directory>`. Run the offline interpreter's isolation preflight.
+  Verify the Q8 vocabulary mapping and a working
+  sampled request path on both adapters, including sampling parameters, per-request seed, retained EOS and length
+  handling. The old Q8 gate adapter generates greedily and needs a sampled path before it can collect these slots.
+- Save the main commit, fixture digest, model revision, weights, vocabulary, builds, effective settings, attempts,
+  raw token IDs including EOS, decoded text, stop evidence, detector result, extracted source, test digest, and
+  interpreter result per slot. Freeze the complete Q8 evidence and its digest before collecting NVFP4.
+  An infrastructure or harness failure that prevents a valid observation leaves the arm inconclusive. Preserve
+  the failed attempt. A request refused before generation may be resubmitted at the same slot after correcting
+  the harness. Each slot retains the first output it starts. A passing arm requires all 40 valid observations.
+
+### Completion and scoring
+
+Run [the detector](../tools/equivalence/fixture-v2/detector.py) on the raw generated token IDs. Require a nonempty
+sequence within budget with EOS only at the end if present. No EOS at exactly the budget is a **cap**. EOS in
+the last budget slot counts as a stop. An early end without EOS or malformed IDs leaves the slot without a
+valid observation.
+
+For repetition, exclude the final EOS and take at most the last **1,024 payload tokens**. Find the smallest
+integer period `p >= 1` with a suffix of length `max(64, 8p)` in that window whose token at each offset from
+`p` onward equals the token `p` positions before it. This requires eight complete cycles and at least 64
+repeated-span tokens, and allows a partial cycle at either end of the reported run. The maximum detectable
+period is 128. The exact comparison captures sustained short cycles and avoids counting brief repeated
+syntax or a repeated span that the completion moved past. Extend the selected period back to its first mismatch
+for reporting and save its one-based starting token. A match on an EOS-terminated output is a **loop**.
+A capped output stays in the **cap** class and can carry a period and start as diagnostic fields. Apply detection
+after the request terminates.
+
+Loops and caps fail the coding slot. For other valid completions, strip terminal EOS, apply the gate/1 final
+function parser, and run the named tests in the pinned offline interpreter. A parser rejection or failed
+test is a slot failure. A successful test run is a pass. Report passes, loops, and caps separately, with
+**loop-or-cap rate** defined as (loops + caps) / 40. A cap with a recorded period counts once.
+
+### Qualification and comparison
+
+Apply inclusive bounds to unrounded values. Each absolute bar uses the observed rate over 40 complete slots.
+The Q8 reference must meet all three qualification bars before collecting NVFP4.
+
+| Arm | Binding bar | Reason |
+| --- | --- | --- |
+| Q8 | Pass rate ≥ 90% (36/40) | The reference should usually solve these small standalone problems. Four failures leave room for isolated sampled misses. |
+| Q8 | At least 4/5 passes on every task | A task that the reference cannot solve reliably would weaken the comparison even with a high overall rate. |
+| Q8 | Loop-or-cap rate ≤ 5% (2/40) | At most two reference stalls can consume the full evaluation budget or leave repetitive output. |
+| NVFP4 | Pass rate ≥ 85% (34/40) | A six-failure limit keeps the minimum pass count high across the eight-task suite. |
+| NVFP4 | Loop-or-cap rate ≤ 10% (4/40) | A completion stall may affect at most one in ten slots even when the reference also stalls. |
+| NVFP4 | Upper bound for Q8 pass rate minus NVFP4 pass rate ≤ 17.5 percentage points | At 40 paired slots this is the smallest whole-slot margin above the bound for one uncompensated lost pass. |
+| NVFP4 | Upper bound for NVFP4 loop-or-cap rate minus Q8 loop-or-cap rate ≤ 17.5 percentage points | The same one-pair tolerance applies for a new stall, with the absolute stall ceiling also binding. |
+
+Report marginal 95% two-sided Bernoulli KL-Chernoff intervals for each arm's pass and loop-or-cap rates. For
+observed rate `x = k/n`, invert the Bernoulli KL `d(x || q)` on each side of `x` at
+`n * d(x || q) = ln(1/alpha)`, with `alpha = 0.025` per tail and the usual zero-mass limits. Always include
+the observed rate. These bounds apply to independent slots with possibly different task-specific probabilities
+and describe this fixed task set at the pinned allocation.
+
+For each adverse difference, count paired outcomes that harm NVFP4 and outcomes that favor it. For pass rate
+those are Q8-only passes and NVFP4-only passes, respectively. For loop-or-cap they are NVFP4-only stalls and
+Q8-only stalls. Divide each count by the full `n = 40`. Use the same KL inversion with `alpha = 0.0125`
+for the upper bound on the adverse proportion and lower bound on the favorable proportion, then subtract the
+lower bound from the upper bound. Report the point differences and these two one-sided upper bounds. Bonferroni
+over the four directional tails gives at least 95% simultaneous coverage for both adverse differences without
+requiring independence within pairs. This preserves uncertainty when there are no discordances. The bounds
+are implemented in [confidence.py](../tools/equivalence/fixture-v2/confidence.py).
+
+A complete Q8 arm that misses any qualification bar leaves fixture v2 unqualified. A complete NVFP4 arm that
+misses any bar fails fixture v2 and keeps D stopped, with the Patch 5 op test as the main track. A passing
+NVFP4 comparison clears only pre-D item 3.
