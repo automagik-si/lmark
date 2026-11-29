@@ -150,6 +150,12 @@ func (p Packager) bind(run *probe.Run, proof scrub.VerifiedSeal, spec RunPlan) (
 			addIdentity(family)
 		}
 	}
+	pin.AnswerVerified = len(pin.Answers) > 0 && !slices.ContainsFunc(run.Record.Missing, func(m verdict.Missing) bool {
+		return m.Field == "served_by" || strings.HasPrefix(m.Field, "served_by.")
+	})
+	for _, served := range sealed.Served {
+		pin.AnswerVerified = pin.AnswerVerified && served.Source == "relay response" && served.Model != "" && served.Requests > 0
+	}
 	slices.Sort(pin.Answers)
 	pin.Answers = slices.Compact(pin.Answers)
 	return &frozenRun{run, pin, identities, starterFiles, "sha256:" + taskmanifest.TreeSHA256(public)}, nil

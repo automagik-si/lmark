@@ -69,15 +69,16 @@ type Packager struct {
 
 type sourcePin struct {
 	probe.Binding
-	Revision    string            `json:"verified_revision"`
-	Seal        string            `json:"seal_sha256"`
-	Source      string            `json:"source_archive_path"`
-	Starter     string            `json:"starter_sha256"`
-	TaskVersion string            `json:"task_version"`
-	Families    map[string]string `json:"verified_answer_families"`
-	Answers     []string          `json:"verified_answers"`
-	Probe       string            `json:"probe_report,omitempty"`
-	Integrity   string            `json:"integrity_report,omitempty"`
+	Revision       string            `json:"verified_revision"`
+	Seal           string            `json:"seal_sha256"`
+	Source         string            `json:"source_archive_path"`
+	Starter        string            `json:"starter_sha256"`
+	TaskVersion    string            `json:"task_version"`
+	Families       map[string]string `json:"verified_answer_families"`
+	Answers        []string          `json:"verified_answers"`
+	AnswerVerified bool              `json:"complete_relay_attribution,omitempty"`
+	Probe          string            `json:"probe_report,omitempty"`
+	Integrity      string            `json:"integrity_report,omitempty"`
 }
 
 type inventoryEntry struct {
@@ -86,10 +87,11 @@ type inventoryEntry struct {
 }
 
 type lineMap struct {
-	Original string `json:"sealed_path"`
-	Digest   string `json:"original_sha256"`
-	Lines    int    `json:"lines"`
-	Masked   []int  `json:"masked_lines,omitempty"`
+	Original         string `json:"sealed_path"`
+	Digest           string `json:"original_sha256"`
+	Lines            int    `json:"lines"`
+	Masked           []int  `json:"masked_lines,omitempty"`
+	UnchangedStarter bool   `json:"unchanged_starter,omitempty"`
 }
 
 type omission struct {

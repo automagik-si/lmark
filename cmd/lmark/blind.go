@@ -14,6 +14,7 @@ import (
 
 	"automagik.si/lmark/internal/blind"
 	"automagik.si/lmark/internal/gate"
+	"automagik.si/lmark/internal/judge"
 	"automagik.si/lmark/internal/probe"
 	"automagik.si/lmark/internal/runner"
 	"automagik.si/lmark/internal/scrub"
@@ -21,7 +22,7 @@ import (
 )
 
 const blindUsage = `usage:
-  lmark blind --plan NAME [--verifier-root DIR] [<run-id> [<run-id>]]
+  lmark blind --plan NAME [--task-1-judge] [--verifier-root DIR] [<run-id> [<run-id>]]
   lmark blind handoff --recipient NAME --order A|AB|BA <package-digest>
   lmark blind cite --recipient NAME --order A|AB|BA --side A|B --path PATH --line N [--last-line N] <package-digest>
   lmark blind register --plan NAME
@@ -46,12 +47,16 @@ func blindCommand(args []string, out, errOut io.Writer) int {
 	root := fs.String("verifier-root", os.Getenv("LMARK_VERIFIER_ROOT"), "private verifier root")
 	var plan, recipient, order, side, path string
 	var first, last int
+	var taskJudge bool
 	switch action {
 	case "stage", "register", "leakage":
 		fs.StringVar(&plan, "plan", "", "private plan basename")
 	case "handoff", "cite":
 		fs.StringVar(&recipient, "recipient", "", "local rehearsal recipient")
 		fs.StringVar(&order, "order", "", "request order")
+	}
+	if action == "stage" {
+		fs.BoolVar(&taskJudge, "task-1-judge", false, "use the pinned task-1 judge request fields")
 	}
 	if action == "cite" {
 		fs.StringVar(&side, "side", "", "cited side")
@@ -95,32 +100,10 @@ func blindCommand(args []string, out, errOut io.Writer) int {
 		return fail("private verifier root unavailable")
 	}
 	defer store.Close()
-	binary, err := os.Executable()
+	p, err := newBlindPackager(store, repo, hidden)
 	if err != nil {
-		return fail("could not identify the local verifier")
-	}
-	scanner, err := scrub.RunningBinaryDigest()
-	if err != nil {
-		return fail("could not identify the scrub scanner")
-	}
-	options := scrub.Options{Verifier: store, Aliases: localAliases(runner.Store())}
-	if err := scrub.ReadConfig(&options, ""); err != nil {
 		return fail(err.Error())
 	}
-	local := scrub.LocalDictionary(repo, runner.Store(), store.Path, options.Aliases)
-	options.Dictionary.Identity = append(options.Dictionary.Identity, local.Identity...)
-	options.Dictionary.Infrastructure = append(options.Dictionary.Infrastructure, local.Infrastructure...)
-	hiddenFiles, err := taskmanifest.Listing(hidden)
-	if err != nil && (!errors.Is(err, os.ErrNotExist) || gate.HiddenPath() != "") {
-		return fail("private fixture inventory unavailable")
-	}
-	var digests []string
-	for _, file := range hiddenFiles {
-		digests = append(digests, "sha256:"+file.SHA256)
-	}
-	slices.Sort(digests)
-	p := blind.Packager{Store: store, Repo: repo, ScannerDigest: scanner, Dictionary: options.Dictionary, HiddenDigests: slices.Compact(digests),
-		Verify: func(run string) scrub.VerifySeal { return scrub.OfflineVerifier(binary, store, run) }}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	read := func(value any) error { return scrub.ReadPrivateJSON(store.Root, "blind/plans/"+plan, value) }
@@ -139,6 +122,11 @@ func blindCommand(args []string, out, errOut io.Writer) int {
 					return fail("run arguments differ from the chosen order")
 				}
 			}
+		}
+		if taskJudge {
+			pinned := judge.BlindPlan(spec.Runs)
+			pinned.Dictionary = spec.Dictionary
+			spec = pinned
 		}
 		pin, code, err := p.Stage(ctx, spec)
 		if err != nil {
@@ -193,4 +181,33 @@ func blindCommand(args []string, out, errOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+func newBlindPackager(store *probe.Store, repo, hidden string) (blind.Packager, error) {
+	binary, err := os.Executable()
+	if err != nil {
+		return blind.Packager{}, errors.New("could not identify the local verifier")
+	}
+	scanner, err := scrub.RunningBinaryDigest()
+	if err != nil {
+		return blind.Packager{}, errors.New("could not identify the scrub scanner")
+	}
+	options := scrub.Options{Verifier: store, Aliases: localAliases(runner.Store())}
+	if err := scrub.ReadConfig(&options, ""); err != nil {
+		return blind.Packager{}, err
+	}
+	local := scrub.LocalDictionary(repo, runner.Store(), store.Path, options.Aliases)
+	options.Dictionary.Identity = append(options.Dictionary.Identity, local.Identity...)
+	options.Dictionary.Infrastructure = append(options.Dictionary.Infrastructure, local.Infrastructure...)
+	hiddenFiles, err := taskmanifest.Listing(hidden)
+	if err != nil && (!errors.Is(err, os.ErrNotExist) || gate.HiddenPath() != "") {
+		return blind.Packager{}, errors.New("private fixture inventory unavailable")
+	}
+	var digests []string
+	for _, file := range hiddenFiles {
+		digests = append(digests, "sha256:"+file.SHA256)
+	}
+	slices.Sort(digests)
+	return blind.Packager{Store: store, Repo: repo, ScannerDigest: scanner, Dictionary: options.Dictionary, HiddenDigests: slices.Compact(digests),
+		Verify: func(run string) scrub.VerifySeal { return scrub.OfflineVerifier(binary, store, run) }}, nil
 }

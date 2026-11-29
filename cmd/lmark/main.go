@@ -47,6 +47,7 @@ const usage = `lmark: the lmark runner (lmark 0.1, first light)
   lmark gate [--hidden-fixtures DIR] [--output DIR] <run-id>
   lmark scrub <run-id|run-dir> --stage DIR              stage and scan a private publication candidate
   lmark blind --plan NAME                              stage checked private judge text (blind --help for handoff)
+  lmark judge --help                                   run and replay the private local judge panel
   lmark integrity <run-id>                              scan the sealed integrity evidence
   lmark probe [--verifier-root DIR] [--replay DIGEST] <run-id>
   lmark probe calibrate [control flags]
@@ -194,6 +195,8 @@ func main() {
 		os.Exit(scrubCommand(args, os.Stdout, os.Stderr))
 	case "blind":
 		os.Exit(blindCommand(args, os.Stdout, os.Stderr))
+	case "judge":
+		os.Exit(judgeCommand(args, os.Stdout, os.Stderr))
 	case "integrity":
 		integrityCommand(args)
 	case "null-agent":
