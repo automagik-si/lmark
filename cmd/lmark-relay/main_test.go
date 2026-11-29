@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,51 @@ import (
 	"testing"
 	"time"
 )
+
+func TestNullRelayHealth(t *testing.T) {
+	cfg, err := parseArgs([]string{"0", "--null-agent", "--log=-", "--stats=-"}, func(key string) string {
+		if key == "LMARK_RELAY_UPSTREAM_TCP" {
+			return "invalid-upstream"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := newRelay(cfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		r.Run()
+		close(done)
+	}()
+	t.Cleanup(func() {
+		r.Stop()
+		<-done
+	})
+	cl := &http.Client{Timeout: time.Second}
+	base := "http://127.0.0.1:" + strconv.Itoa(r.port)
+	resp, err := cl.Get(base + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var models struct{ Data []struct{ ID string } }
+	if err := json.NewDecoder(resp.Body).Decode(&models); err != nil || resp.StatusCode != http.StatusOK ||
+		len(models.Data) != 1 || models.Data[0].ID != "null" {
+		t.Fatalf("null health response: status %d, body %+v, error %v", resp.StatusCode, models, err)
+	}
+	resp, err = cl.Get(base + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("null relay /metrics status = %d", resp.StatusCode)
+	}
+}
 
 // TestMain doubles as the relay binary: with LMARK_RELAY_TEST_MAIN=1 the test binary runs main's body with its
 // arguments, so a test can start a real relay process and send it a real SIGTERM.

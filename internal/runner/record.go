@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
 	"automagik.si/lmark/internal/taskmanifest"
+	"automagik.si/lmark/internal/telemetry"
 	"automagik.si/lmark/internal/validate"
 )
 
@@ -917,6 +919,26 @@ func (r *Runner) build(dir string, st *State, sys System, manifest map[string]an
 			keep = append(keep, x)
 		}
 		tmiss = keep
+	}
+	crashes, crashMissing, err := collectCrashes(dir, isNull)
+	if err != nil {
+		return nil, err
+	}
+	tblock["crashes"] = nil
+	if crashes == nil {
+		miss.Add("telemetry.crashes", crashMissing)
+	} else {
+		tblock["crashes"] = *crashes
+		src, _ := tblock["sources"].(map[string]any)
+		if src == nil {
+			src = map[string]any{}
+			tblock["sources"] = src
+			tmiss = slices.DeleteFunc(tmiss, func(x any) bool {
+				e, ok := x.(map[string]any)
+				return ok && e["field"] == "telemetry.sources"
+			})
+		}
+		src["crashes"] = telemetry.ArtifactCrashEvidence
 	}
 	for _, x := range tmiss {
 		if e, ok := x.(map[string]any); ok {

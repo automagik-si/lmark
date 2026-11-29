@@ -14,6 +14,7 @@ import (
 
 	"automagik.si/lmark/internal/gate"
 	"automagik.si/lmark/internal/keys"
+	"automagik.si/lmark/internal/telemetry"
 	"automagik.si/lmark/internal/validate"
 )
 
@@ -179,9 +180,12 @@ type Record struct {
 	Usage struct {
 		ToolCalls *int64 `json:"tool_calls"`
 	} `json:"usage"`
-	Missing []Missing      `json:"missing"`
-	Engine  Engine         `json:"-"`
-	Data    map[string]any `json:"-"`
+	Missing         []Missing           `json:"missing"`
+	Engine          Engine              `json:"-"`
+	Data            map[string]any      `json:"-"`
+	PrepareSnapshot *telemetry.Boundary `json:"-"`
+	EndSnapshot     *telemetry.Boundary `json:"-"`
+	ObservedCrashes int64               `json:"-"`
 }
 
 type Engine struct {
@@ -217,6 +221,9 @@ func (r Record) Events() Events {
 	e := Events{r.Telemetry.Crashes, r.Telemetry.OOMs, r.Telemetry.Preemptions, r.Telemetry.RelayDrops, r.Telemetry.Restarts.Count}
 	// RFC-0010 includes runner-reported infrastructure failures as crash evidence.
 	one := int64(1)
+	if e.Crashes == nil && r.ObservedCrashes > 0 {
+		e.Crashes = &r.ObservedCrashes
+	}
 	if r.Times.State == "infra-fail" && (e.Crashes == nil || *e.Crashes == 0) {
 		e.Crashes = &one
 	}
@@ -321,7 +328,7 @@ func Load(store, id string) (Record, error) {
 		return r, fmt.Errorf("run %s disagrees with its stored identity", id)
 	}
 	r.Link = Link{id, id + "/measurements.json", id + "/manifest.json", data["manifest_sha256"].(string)}
-	r.Engine, err = engineIdentity(dir)
+	err = r.readEngineEvidence(dir)
 	if err != nil {
 		return r, fmt.Errorf("run %s: %w", id, err)
 	}
@@ -337,17 +344,16 @@ func readFields(data map[string]any, r *Record) error {
 	return json.Unmarshal(b, r)
 }
 
-func engineIdentity(dir string) (Engine, error) {
+func (r *Record) readEngineEvidence(dir string) error {
 	const prep = "artifacts/serving/unit-at-prepare.json"
 	const end = "artifacts/serving/unit-at-end.json"
 	const collectors = "artifacts/telemetry/collectors.json"
 
-	var e Engine
 	var manifest struct {
 		Files []struct{ Path string }
 	}
 	if err := readJSON(filepath.Join(dir, "manifest.json"), &manifest); err != nil {
-		return e, fmt.Errorf("read engine evidence manifest: %w", err)
+		return fmt.Errorf("read engine evidence manifest: %w", err)
 	}
 	listed := func(path string) bool {
 		return slices.ContainsFunc(manifest.Files, func(f struct{ Path string }) bool { return f.Path == path })
@@ -359,7 +365,7 @@ func engineIdentity(dir string) (Engine, error) {
 	}{{prep, &before}, {end, &after}} {
 		if listed(f.path) {
 			if err := readJSON(filepath.Join(dir, f.path), f.dst); err != nil {
-				return e, fmt.Errorf("read %s: %w", f.path, err)
+				return fmt.Errorf("read %s: %w", f.path, err)
 			}
 		}
 	}
@@ -373,7 +379,7 @@ func engineIdentity(dir string) (Engine, error) {
 	var c struct{ Started, Stopped sample }
 	if listed(collectors) {
 		if err := readJSON(filepath.Join(dir, collectors), &c); err != nil {
-			return e, fmt.Errorf("read %s: %w", collectors, err)
+			return fmt.Errorf("read %s: %w", collectors, err)
 		}
 	}
 	point := func(values map[string]string) EnginePoint {
@@ -388,14 +394,34 @@ func engineIdentity(dir string) (Engine, error) {
 	}
 	samples := []EnginePoint{point(before), point(c.Started.Snapshot.Info.Systemd),
 		point(c.Stopped.Snapshot.Info.Systemd), point(after)}
-	e.Before = samples[1].WithFallback(samples[0])
-	e.After = samples[2].WithFallback(samples[3])
+	r.Engine.Before = samples[1].WithFallback(samples[0])
+	r.Engine.After = samples[2].WithFallback(samples[3])
 	var prior EnginePoint
 	for _, sample := range samples {
-		e.Changed = e.Changed || sample.Differs(prior)
+		r.Engine.Changed = r.Engine.Changed || sample.Differs(prior)
 		prior = sample.WithFallback(prior)
 	}
-	return e, nil
+	for _, f := range []struct {
+		path string
+		dst  **telemetry.Boundary
+	}{{telemetry.ArtifactPrepareBoundary, &r.PrepareSnapshot}, {telemetry.ArtifactEndBoundary, &r.EndSnapshot}} {
+		if listed(f.path) && readJSON(filepath.Join(dir, f.path), f.dst) != nil {
+			*f.dst = nil
+		}
+	}
+	if r.PrepareSnapshot != nil && r.EndSnapshot != nil {
+		if restarts := r.PrepareSnapshot.Restarts(*r.EndSnapshot); restarts != nil && *restarts > 0 {
+			r.Engine.Changed = true
+		}
+	}
+	if listed(telemetry.ArtifactCrashEvidence) {
+		var evidence struct{ Observed int64 }
+		if err := readJSON(filepath.Join(dir, telemetry.ArtifactCrashEvidence), &evidence); err != nil {
+			return fmt.Errorf("read crash evidence: %w", err)
+		}
+		r.ObservedCrashes = evidence.Observed
+	}
+	return nil
 }
 
 func readJSON(path string, dst any) error {

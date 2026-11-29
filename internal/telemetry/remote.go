@@ -146,7 +146,7 @@ while True:
 // pyProbe answers "ping" with the container clock, "info" with the engine unit's systemd state, "scrape" with one
 // metrics sample, and exits on "quit" or stdin EOF.
 const pyProbe = pyParse + `
-import json, socket, subprocess, sys, time, http.client
+import hashlib, json, os, socket, subprocess, sys, time, http.client
 UNIT, HOST, PORT = sys.argv[1], sys.argv[2], int(sys.argv[3])
 PROPS = "NRestarts,ExecMainPID,MainPID,InvocationID,ActiveState,SubState,Result,ExecMainStartTimestamp," \
         "ActiveEnterTimestamp,ActiveEnterTimestampMonotonic,ExecMainCode,ExecMainStatus,LoadState"
@@ -168,10 +168,40 @@ def scrape():
         r = c.getresponse()
         body = r.read()
         c.close()
+        if r.status != 200:
+            raise RuntimeError("HTTP %d" % r.status)
         vals = parse(body.decode("utf-8", "replace"))[0]
-        return {"t": time.time(), "v": {k: num(v) for k, v in vals.items()}}
+        return {"t": time.time(), "v": {k: num(v) for k, v in vals.items() if abs(v) < float("inf")}}
     except Exception as e:
         return {"t": time.time(), "err": repr(e)[:200]}
+def log_counters(path, oom, fatal):
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            if st.st_size > 64 * 1024 * 1024:
+                raise ValueError("engine log exceeds snapshot read limit")
+            data = f.read(st.st_size)
+            current = os.stat(path)
+            if (st.st_dev, st.st_ino) != (current.st_dev, current.st_ino) or len(data) != st.st_size or current.st_size < len(data):
+                raise ValueError("engine log changed during snapshot")
+        lines = data.decode("utf-8", "replace").splitlines()
+        return {"file": "%d:%d" % (st.st_dev, st.st_ino), "bytes": len(data),
+                "head_sha256": hashlib.sha256(data[:4096]).hexdigest() if len(data) >= 4096 else "",
+                "oom_lines": sum(bool(re.search(oom, line)) for line in lines),
+                "fatal_lines": sum(bool(re.search(fatal, line)) for line in lines)}
+    except (OSError, ValueError) as e:
+        return {"error": str(e)[:200]}
+def boundary():
+    before = info()
+    metrics = scrape()
+    if "v" in metrics:
+        keys = {"vllm:num_preemptions_total", "vllm:num_requests_running", "vllm:num_requests_waiting",
+                "vllm:request_success_total", "http_requests_total", "process_start_time_seconds"}
+        metrics["v"] = {k: v for k, v in metrics["v"].items() if k.split("{", 1)[0] in keys}
+    log = log_counters(*sys.argv[4:7])
+    after = info()
+    return {"unit": before["systemd"], "unit_error": before.get("systemd_err") or after.get("systemd_err", ""),
+            "metrics": metrics, "log": log, "unit_after": after["systemd"]}
 for line in sys.stdin:
     cmd = line.strip()
     if cmd == "ping":
@@ -180,6 +210,8 @@ for line in sys.stdin:
         out = json.dumps(info())
     elif cmd == "scrape":
         out = json.dumps(scrape())
+    elif cmd == "boundary":
+        out = json.dumps(boundary())
     else:
         break
     sys.stdout.write(out + "\n")
@@ -234,7 +266,8 @@ func (c Config) engineLogArgv() []string {
 }
 
 func (c Config) probeArgv() []string {
-	return c.remote(c.RemotePython, "-u", "-c", pyProbe, c.EngineUnit, c.EngineHost, strconv.Itoa(c.EnginePort))
+	return c.remote(c.RemotePython, "-u", "-c", pyProbe, c.EngineUnit, c.EngineHost, strconv.Itoa(c.EnginePort),
+		c.EngineLog, reOOM.String(), reFatal.String())
 }
 
 // ---- probe

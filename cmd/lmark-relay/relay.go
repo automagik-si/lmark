@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -107,7 +109,9 @@ func newRelay(cfg config, warn io.Writer) (*Relay, error) {
 		r.pumpArgv = incusArgv(cfg.incusTarget, cfg.incusProject, cfg.targetPort)
 	}
 	r.target = cfg.upstreamTCP
-	if r.target == "" {
+	if cfg.nullAgent {
+		r.target = "local null-agent health response"
+	} else if r.target == "" {
 		r.target = fmt.Sprintf("incus:%s:%d", cfg.incusTarget, cfg.targetPort)
 	}
 	r.log, err = openEventLog(cfg.logPath, cfg.observe, warn)
@@ -358,6 +362,11 @@ func (c *conn) kill() {
 func (c *conn) serve() {
 	defer c.r.wg.Done()
 	_ = c.client.SetNoDelay(true)
+	if c.r.cfg.nullAgent {
+		c.serveNull()
+		c.r.finish(c, nil)
+		return
+	}
 	up, err := c.r.openUpstream()
 	if err != nil {
 		c.markEnd("pump-failed")
@@ -389,6 +398,22 @@ func (c *conn) serve() {
 	rc := up.Finish()
 	<-upDone
 	c.r.finish(c, rc)
+}
+
+func (c *conn) serveNull() {
+	defer c.client.Close()
+	_ = c.client.SetDeadline(time.Now().Add(dialTimeout))
+	req, err := http.ReadRequest(bufio.NewReader(io.LimitReader(c.client, 8192)))
+	if err != nil {
+		return
+	}
+	status, body := "404 Not Found", ""
+	if req.Method == http.MethodGet && req.URL.Path == "/v1/models" {
+		status, body = "200 OK", `{"data":[{"id":"null"}]}`
+	}
+	_, _ = fmt.Fprintf(c.client, "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s",
+		status, len(body), body)
+	c.markEnd("null-health")
 }
 
 // pumpUp copies client -> upstream, chunk by chunk, then half-closes the upstream.

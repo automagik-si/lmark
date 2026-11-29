@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,6 +25,7 @@ import (
 	"automagik.si/lmark/internal/jail"
 	"automagik.si/lmark/internal/serving"
 	"automagik.si/lmark/internal/session"
+	"automagik.si/lmark/internal/telemetry"
 	"automagik.si/lmark/internal/validate"
 )
 
@@ -287,8 +289,12 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		port := 0
 		if st.Relay != nil {
 			port = st.Relay.Port // the jailed models.yml points at this port
+			st.Relay.Stop()
+			if err := writeJSON(filepath.Join(dir, priorRelayPath), st.Relay); err != nil {
+				return err
+			}
 		}
-		rr, err := StartRelay(dir, port)
+		rr, err := StartRelay(dir, port, sys.IsNull())
 		if err != nil {
 			return fmt.Errorf("run relay: %w", err)
 		}
@@ -306,14 +312,14 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	if guards == nil {
 		guards = st.Guards
 	}
+	undo := abortOnSignal(dir, st.Relay, "run-aborted", "lmark run interrupted while waiting for the guards (before t0)")
+	waits, err := WaitGuards(guards, r.Log)
+	undo()
+	st.GuardWaits = append(st.GuardWaits, waits...)
+	if err != nil {
+		return err
+	}
 	if !sys.IsNull() {
-		undo := abortOnSignal(dir, st.Relay, "run-aborted", "lmark run interrupted while waiting for the guards (before t0)")
-		waits, err := WaitGuards(guards, r.Log)
-		undo()
-		st.GuardWaits = append(st.GuardWaits, waits...)
-		if err != nil {
-			return err
-		}
 		f, err := CheckExclusive(name)
 		if err != nil {
 			return err
@@ -364,7 +370,17 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 		st.TestActions = append(st.TestActions, "test-sigstop requested")
 	}
 	st.TDeliveryRunner = TS{time.Now()}
-	a, err := hc.RunBG(name, "lmark="+runID, j.Root, j.Argv(inner))
+	sandboxStatus, err := filepath.Abs(filepath.Join(dir, sandboxStatusPath))
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(sandboxStatus), 0o755); err != nil {
+		return err
+	}
+	// The shell becomes bwrap, preserving the PTY and the top-level wait status.
+	// bwrap owns the status fd and closes it before executing the agent.
+	argv := append([]string{"/bin/sh", "-c", `exec "$@" 3>"$0"`, sandboxStatus, "bwrap", "--json-status-fd", "3"}, j.Argv(inner)[1:]...)
+	a, err := hc.RunBG(name, "lmark="+runID, j.Root, argv)
 	if err != nil {
 		st.Phase = "run-failed"
 		st.Errors = append(st.Errors, "launch: "+err.Error())
@@ -610,16 +626,26 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 	screen := hc.Read(t)
 	_ = os.MkdirAll(filepath.Join(dir, "artifacts/logs"), 0o755)
 	_ = os.WriteFile(filepath.Join(dir, "artifacts/logs/agent.screen.txt"), []byte(screen), 0o644)
+	latest, err := hc.Get(t)
+	if err == nil {
+		g = latest
+	}
+	exit := agentExitEvidence{Before: terminalSummary(g)}
 	final := g
 	if g.Live() {
+		exit.ChildLive = childRunning(sandboxStatus)
+		exit.StopRequested = TS{time.Now()}
 		final = hc.KillAndWait(t)
 		if final.Live() {
+			exit.Forced = true
 			n := killJail(st.JailRoot)
 			st.TestActions = append(st.TestActions, fmt.Sprintf("SIGKILL %d jail process(es) after hc kill", n))
 			final, _ = hc.Get(t)
 		}
 	}
 	_ = writeJSON(filepath.Join(dir, "artifacts/runner/terminal.json"), terminalSummary(final))
+	exit.After = terminalSummary(final)
+	exitWriteErr := writeJSON(filepath.Join(dir, agentExitPath), exit)
 	_, _ = hc.Rm(t)
 
 	files := session.Find(sessHost)
@@ -660,18 +686,39 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 			st.Errors = append(st.Errors, "telemetry infra evidence: "+err.Error())
 		}
 		evidence = append(evidence, ev...)
-		evidence = append(evidence, r.runnerInfraEvidence(dir, st)...)
+		for _, line := range ev {
+			if strings.HasPrefix(line, "engine health check failed:") {
+				exitWriteErr = errors.Join(exitWriteErr, writeJSON(filepath.Join(dir, engineHealthPath), true))
+				break
+			}
+		}
 	}
-	st.EngineAtEnd = engineSnapshot()
 	if !sys.IsNull() {
+		st.EngineAtEnd = engineSnapshot()
 		if m, err := serving.Models(30 * time.Second); err == nil {
 			_ = writeJSON(filepath.Join(dir, "artifacts/serving/models.json"), m)
 		} else {
 			st.Errors = append(st.Errors, "GET /v1/models through the run relay at the end: "+err.Error())
+			if runnerInfra == "" {
+				evidence = append(evidence, "GET /v1/models through the run relay failed at the end: "+err.Error())
+			}
 		}
 	}
 	st.Relay.Stop()
 	r.Log.Printf("run relay stopped (%s)", st.Relay.StopHow)
+	end, err := saveEngineBoundary(dir, "end", sys.IsNull())
+	if err != nil {
+		return err
+	}
+	if exitWriteErr != nil {
+		return exitWriteErr
+	}
+	if err := writeJSON(filepath.Join(dir, relayExitPath), st.Relay); err != nil {
+		return err
+	}
+	if !sys.IsNull() && runnerInfra == "" {
+		evidence = append(evidence, boundaryInfraEvidence(dir, end)...)
+	}
 	out := endstate.Classify(observed, evidence, runnerInfra, exitCode, 0)
 	if observed == endstate.Done && pending > 0 {
 		out.Reason = "background jobs were seen during the run and ended before it"
@@ -717,30 +764,16 @@ func (r *Runner) Run(runID string, o RunOptions) error {
 
 func round3(f float64) float64 { return float64(int64(f*1000+0.5)) / 1000 }
 
-// runnerInfraEvidence is the runner's own infra evidence at the end: an engine restart since delivery (systemd
-// InvocationID or NRestarts changed) and a failed engine health check (GET /v1/models through the relay).
-func (r *Runner) runnerInfraEvidence(dir string, st *State) []string {
+func boundaryInfraEvidence(dir string, end telemetry.Boundary) []string {
 	var ev []string
-	if _, err := serving.Models(20 * time.Second); err != nil {
-		ev = append(ev, "GET /v1/models through the run relay failed at the end: "+err.Error())
-	}
-	f, _, err := serving.RemoteFacts(2 * time.Minute)
-	if err != nil {
-		st.Errors = append(st.Errors, "engine unit state at the end: "+err.Error())
-		return ev
-	}
-	end := serving.UnitState(f)
-	_ = writeJSON(filepath.Join(dir, "artifacts/serving/unit-at-end.json"), end)
-	var start map[string]string
-	if readJSON(filepath.Join(dir, "artifacts/serving/unit-at-prepare.json"), &start) == nil {
-		if start["InvocationID"] != "" && start["InvocationID"] != end["InvocationID"] {
-			ev = append(ev, "engine restarted during the run (systemd InvocationID changed)")
-		} else if start["NRestarts"] != end["NRestarts"] {
-			ev = append(ev, "engine restarted during the run (NRestarts "+start["NRestarts"]+" -> "+end["NRestarts"]+")")
+	var start telemetry.Boundary
+	if readJSON(filepath.Join(dir, telemetry.ArtifactPrepareBoundary), &start) == nil {
+		if restarts := start.Restarts(end); restarts != nil && *restarts > 0 {
+			ev = append(ev, fmt.Sprintf("engine restarted during the run (systemd observed %d)", *restarts))
 		}
-		if end["ActiveState"] != "active" {
-			ev = append(ev, "engine unit is "+end["ActiveState"]+" at the end")
-		}
+	}
+	if active := end.UnitAfter["ActiveState"]; active != "" && active != "active" {
+		ev = append(ev, "engine unit is "+active+" at the end")
 	}
 	return ev
 }
