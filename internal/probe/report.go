@@ -55,6 +55,20 @@ type Report struct {
 type Options struct {
 	Repo, Hidden, Commit string
 	Replay               string
+	Port                 int
+	controlFailures      []string
+}
+
+func (o Options) gateOptions(r *Run, out string) gate.Options {
+	g := r.GateOptions(o.Repo, o.Hidden, out)
+	if o.Port != 0 {
+		g.Port = o.Port
+		g.PortRange = [2]int{18500, 18599}
+		if o.controlFailures != nil {
+			g.PortRange = [2]int{18421, 18421}
+		}
+	}
+	return g
 }
 
 func reportIndex(id string) string { return filepath.Join("run-probes", id, "latest.json") }
@@ -199,6 +213,10 @@ func (s *Store) pass(ctx context.Context, r *Run, o Options, calibration bool) (
 	}
 
 	pins, referenceErr := s.reference(ctx, o.Repo, o.Hidden, r.Record.Versions.TaskVersion)
+	var inputs *navigationInputs
+	if referenceErr == nil {
+		inputs, referenceErr = s.navigationInputs(o, &pins)
+	}
 	bundle, err := s.bundle(o.Repo, pins, o.Commit)
 	if err != nil {
 		return Report{}, "", err
@@ -227,7 +245,7 @@ func (s *Store) pass(ctx context.Context, r *Run, o Options, calibration bool) (
 		p.Gate = prior.Gate
 	} else if p.Gate.Status == verdict.Unverified && r.ArchiveAvailable {
 		out := filepath.Join(stage, "app-gate")
-		v, err := gate.Verify(ctx, r.GateOptions(o.Repo, o.Hidden, out))
+		v, err := gate.Verify(ctx, o.gateOptions(r, out))
 		if err != nil {
 			return p, "", err
 		}
@@ -255,16 +273,42 @@ func (s *Store) pass(ctx context.Context, r *Run, o Options, calibration bool) (
 	}
 	var requested []gate.MeasurementCase
 	observed := map[string]*gate.Observation{}
-	if p.Gate.Status == verdict.Pass && r.ArchiveAvailable && p.Pins.Runtime != nil {
+	for _, d := range Definitions() {
+		if calibration {
+			continue
+		}
+		if replay != nil {
+			if receipt := prior.Calibration[d.ID]; receipt != "" && s.checkReceipt(p, d.ID, receipt) {
+				p.Calibration[d.ID] = receipt
+			}
+		} else if receipt := s.receipt(p, d.ID); receipt != "" {
+			p.Calibration[d.ID] = receipt
+		}
+	}
+	brokenGate := calibration && len(o.controlFailures) > 0 && p.Gate.Status == verdict.Fail && slices.Equal(p.Gate.Failures, o.controlFailures)
+	if (p.Gate.Status == verdict.Pass || brokenGate) && r.ArchiveAvailable && p.Pins.Runtime != nil {
 		for _, c := range p.Plan {
-			if c.View != nil {
+			if c.ProbeID == "viewer.transfer" && c.View != nil {
 				requested = append(requested, gate.MeasurementCase{Name: c.Name, Set: c.Set, Viewport: *c.View})
 			} else if c.ProbeID == "viewer.tests" {
 				requested = append(requested, gate.MeasurementCase{Name: c.Name, Set: c.Set})
+			} else if inputs != nil && c.View != nil && (calibration && o.controlFailures != nil || p.Calibration[c.ProbeID] != "") {
+				_, key, _ := strings.Cut(c.Key, "/")
+				_, key, _ = strings.Cut(key, "/")
+				navigation := inputs.Keys[c.Set][key]
+				data := inputs.Sets[c.Set]
+				var other *fixtureData
+				if c.Set == "hidden" {
+					other = inputs.Sets["public"]
+				}
+				requested = append(requested, gate.MeasurementCase{Name: c.Name, Set: c.Set, Viewport: *c.View, Offline: c.ProbeID == "viewer.offline",
+					Inspect: func(ctx context.Context, b *gate.Browser) gate.BrowserResult {
+						return observeNavigation(ctx, b, c.ProbeID, navigation, data, other, inputs.Axe, c.Name)
+					}})
 			}
 		}
 		out := filepath.Join(stage, "measurement")
-		observed, err = gate.Measure(ctx, r.GateOptions(o.Repo, o.Hidden, out), requested)
+		observed, err = gate.Measure(ctx, o.gateOptions(r, out), requested)
 		if err != nil {
 			return p, "", err
 		}
@@ -273,18 +317,7 @@ func (s *Store) pass(ctx context.Context, r *Run, o Options, calibration bool) (
 			return p, "", err
 		}
 	}
-	for _, d := range Definitions() {
-		if !calibration && implemented(d.ID) {
-			if replay != nil {
-				if receipt := prior.Calibration[d.ID]; receipt != "" && s.checkReceipt(p, d.ID, receipt) {
-					p.Calibration[d.ID] = receipt
-				}
-			} else if receipt := s.receipt(p, d.ID); receipt != "" {
-				p.Calibration[d.ID] = receipt
-			}
-		}
-	}
-	p.Rows = rows(p, observed, referenceErr, calibration)
+	p.Rows = rows(p, observed, referenceErr, calibration, brokenGate)
 	digest, err := s.Put("probe-reports", p)
 	if err != nil || calibration {
 		return p, digest, err
@@ -296,7 +329,7 @@ func samePointer(a, b *string) bool { return a == nil && b == nil || a != nil &&
 
 func implemented(id string) bool { return id == "viewer.transfer" || id == "viewer.tests" }
 
-func rows(p Report, observed map[string]*gate.Observation, referenceErr error, calibration bool) []Row {
+func rows(p Report, observed map[string]*gate.Observation, referenceErr error, calibration, brokenGate bool) []Row {
 	definitions := map[string]Definition{}
 	for _, definition := range Definitions() {
 		definitions[definition.ID] = definition
@@ -318,17 +351,22 @@ func rows(p Report, observed map[string]*gate.Observation, referenceErr error, c
 				row.Evidence[path] = digest
 			}
 		}
+		if o != nil && o.Browser != nil {
+			if digest := row.Evidence[o.EvidencePrefix+".browser-evidence.json"]; digest != "" {
+				row.Expected = map[string]string{"assertion_evidence_digest": digest}
+			}
+		}
 		switch {
-		case p.Gate.Status == verdict.Fail:
+		case p.Gate.Status == verdict.Fail && !brokenGate:
 			row.Outcome, row.Reason = "skipped", "prerequisite app gate failed"
 		case !p.ArchiveAvailable:
 			row.Reason = "not_rescorable: sealed workspace archive unavailable"
-		case p.Gate.Status != verdict.Pass:
+		case p.Gate.Status != verdict.Pass && !brokenGate:
 			row.Reason = "prerequisite app gate not verified"
-		case !implemented(c.ProbeID):
-			row.Reason = NavigationPending
 		case referenceErr != nil:
 			row.Reason = "pinned fixture reference not verified"
+		case !implemented(c.ProbeID) && !calibration && p.Calibration[c.ProbeID] == "":
+			row.Reason = NavigationPending
 		case o == nil:
 			row.Reason = "probe measurement unavailable"
 		case !calibration && p.Calibration[c.ProbeID] == "":

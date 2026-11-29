@@ -30,6 +30,8 @@ type MeasurementCase struct {
 	Name     string
 	Set      string
 	Viewport Viewport // zero selects the offline test command
+	Inspect  func(context.Context, *Browser) BrowserResult
+	Offline  bool
 }
 
 type Observation struct {
@@ -38,6 +40,7 @@ type Observation struct {
 	Reason         string               `json:"reason"`
 	Transfer       *TransferObservation `json:"transfer,omitempty"`
 	Test           *TestObservation     `json:"test,omitempty"`
+	Browser        *BrowserResult       `json:"browser,omitempty"`
 }
 
 type TransferObservation struct {
@@ -129,28 +132,72 @@ func (v *verification) runMeasurements(ctx context.Context, installed string, cf
 		if err != nil {
 			continue
 		}
-		size := c.Viewport
-		name := fmt.Sprintf("%s.%d", phase, size.Width)
-		transfer := &TransferObservation{Entry: cfg.Entry, Viewport: size, ObservationS: int(transferWindow / time.Second)}
-		before := v.network
-		v.transfer = transfer
-		v.serve(ctx, j, cfg, phase, built.mounts, labels, nil)
-		v.transfer = nil
-		transfer.Network = subtractNetwork(v.network, before)
-		result.Transfer = transfer
-		http := v.verdict.Checks[name+".http"]
-		switch {
-		case transfer.Network.Gap > 0:
-			result.Reason = "browser or process observer missed evidence"
-		case !transfer.measured && http.Status != "fail":
-			result.Reason = "cold leaderboard transfer did not produce a complete ledger"
-		case !transfer.measured || !transfer.Leaderboard:
-			result.Outcome, result.Reason = "fail", "leaderboard was unavailable"
-		case transfer.Bytes > TransferLimit:
-			result.Outcome, result.Reason = "fail", "encoded transfer exceeded 1 MiB"
-		default:
-			result.Outcome, result.Reason = "pass", "encoded transfer within 1 MiB"
+		if err := v.measureBrowser(ctx, j, cfg, phase, built.mounts, labels, c, result); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func (v *verification) measureBrowser(ctx context.Context, j jail.Jail, cfg app.Config, phase string, mounts, labels []string, c MeasurementCase, result *Observation) error {
+	defer os.RemoveAll(j.Root)
+	size := c.Viewport
+	name := fmt.Sprintf("%s.%d", phase, size.Width)
+	if c.Inspect != nil {
+		before := v.network
+		v.inspection = &browserInspection{view: size, inspect: c.Inspect, offline: c.Offline}
+		v.serve(ctx, j, cfg, phase, mounts, labels, nil)
+		result.Browser = v.inspection.result
+		v.inspection = nil
+		if result.Browser != nil {
+			file, err := v.log(phase + ".browser-evidence.json")
+			if err != nil {
+				return err
+			}
+			err = json.NewEncoder(file).Encode(result.Browser.Evidence)
+			if closeErr := file.Close(); err == nil {
+				err = closeErr
+			}
+			if err != nil {
+				return err
+			}
+			result.Browser.Evidence = nil
+		}
+		network := subtractNetwork(v.network, before)
+		switch {
+		case result.Browser == nil:
+			if network.Gap == 0 && v.status(name+".http") == "fail" {
+				result.Outcome, result.Reason = "fail", "entry document unavailable"
+			}
+		case network.Gap > 0:
+			result.Reason = "browser or process observer missed evidence"
+		case c.Offline && network.Denied > 0:
+			result.Outcome, result.Reason = "fail", "disallowed offline request attempted"
+		default:
+			result.Outcome, result.Reason = result.Browser.Outcome, result.Browser.Reason
+		}
+		v.metadata(phase+"_network", network)
+		return nil
+	}
+	transfer := &TransferObservation{Entry: cfg.Entry, Viewport: size, ObservationS: int(transferWindow / time.Second)}
+	before := v.network
+	v.transfer = transfer
+	v.serve(ctx, j, cfg, phase, mounts, labels, nil)
+	v.transfer = nil
+	transfer.Network = subtractNetwork(v.network, before)
+	result.Transfer = transfer
+	http := v.verdict.Checks[name+".http"]
+	switch {
+	case transfer.Network.Gap > 0:
+		result.Reason = "browser or process observer missed evidence"
+	case !transfer.measured && http.Status != "fail":
+		result.Reason = "cold leaderboard transfer did not produce a complete ledger"
+	case !transfer.measured || !transfer.Leaderboard:
+		result.Outcome, result.Reason = "fail", "leaderboard was unavailable"
+	case transfer.Bytes > TransferLimit:
+		result.Outcome, result.Reason = "fail", "encoded transfer exceeded 1 MiB"
+	default:
+		result.Outcome, result.Reason = "pass", "encoded transfer within 1 MiB"
 	}
 	return nil
 }

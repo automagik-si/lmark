@@ -23,11 +23,23 @@ func probeScoreCommand(command string, args []string) error {
 	hidden := fs.String("hidden-fixtures", gate.HiddenPath(), "private task fixtures directory")
 	calibrate := command == "probe" && len(args) != 0 && args[0] == "calibrate"
 	var ids probe.Controls
+	controlRuns := map[string]string{}
+	var controlIndex string
+	port := fs.Int("verification-port", 0, "use a verifier loopback port in 18500–18598 for a dynamic app entry")
 	var revision string
 	var anchorSystem string
 	switch {
 	case calibrate:
 		args = args[1:]
+		fs.StringVar(&controlIndex, "control-index", "", "private index for the complete navigation calibration matrix")
+		fs.Func("control-run", "indexed control name and its sealed run ID in NAME=ID form", func(value string) error {
+			name, id, ok := strings.Cut(value, "=")
+			if !ok || name == "" || id == "" || controlRuns[name] != "" {
+				return fmt.Errorf("expected a distinct control NAME=ID")
+			}
+			controlRuns[name] = id
+			return nil
+		})
 		fs.StringVar(&ids.Working, "viewer-control-1", "", "sealed task-maintainer viewer-control/1 run ID")
 		fs.StringVar(&ids.Empty, "empty", "", "sealed empty submission run ID")
 		fs.StringVar(&ids.BrokenTransfer, "broken-transfer", "", "sealed gate-passing oversized transfer control run ID")
@@ -39,7 +51,13 @@ func probeScoreCommand(command string, args []string) error {
 		fs.StringVar(&anchorSystem, "anchor-system", "", "register the lead-declared Inkling-2-Mini system key for anchor/0")
 	}
 	pos := parse(fs, args)
-	if calibrate && (len(pos) != 0 || ids.Working == "" || ids.Empty == "" || ids.BrokenTransfer == "" || ids.BrokenTests == "") {
+	if *port != 0 && (*port < 18500 || *port > 18598) {
+		return fmt.Errorf("verification port must be in 18500–18598")
+	}
+	if calibrate && controlIndex != "" && (len(pos) != 0 || ids.Empty == "" || len(controlRuns) == 0 || *port == 0) {
+		return fmt.Errorf("usage: lmark probe calibrate --control-index FILE --control-run NAME=ID [...] --empty ID --verification-port PORT")
+	}
+	if calibrate && controlIndex == "" && (len(pos) != 0 || ids.Working == "" || ids.Empty == "" || ids.BrokenTransfer == "" || ids.BrokenTests == "") {
 		return fmt.Errorf("usage: lmark probe calibrate --viewer-control-1 ID --empty ID --broken-transfer ID --broken-tests ID")
 	}
 	if !calibrate && len(pos) != 1 {
@@ -65,7 +83,25 @@ func probeScoreCommand(command string, args []string) error {
 	defer s.Close()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	opts := probe.Options{Repo: repo, Hidden: *hidden, Commit: commit}
+	opts := probe.Options{Repo: repo, Hidden: *hidden, Commit: commit, Port: *port}
+	if calibrate && controlIndex != "" {
+		result, err := s.CalibrateNavigation(ctx, runs, opts, ids.Empty, controlIndex, controlRuns, func(name, digest string, _ map[string]map[string]int) {
+			fmt.Printf("control %s %s\n", name, digest)
+		})
+		if err != nil {
+			return err
+		}
+		all := true
+		for _, d := range probe.Definitions() {
+			receipt := result[d.ID]
+			fmt.Printf("%s calibrated=%t %s\n", d.ID, receipt.Passed, receipt.Digest)
+			all = all && receipt.Passed
+		}
+		if !all {
+			return fmt.Errorf("calibration incomplete")
+		}
+		return nil
+	}
 	if calibrate {
 		result, err := s.Calibrate(ctx, runs, opts, ids)
 		if err != nil {
