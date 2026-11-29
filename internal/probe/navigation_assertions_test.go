@@ -1,6 +1,9 @@
 package probe
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDisplayedRounding(t *testing.T) {
 	for _, tc := range []struct {
@@ -88,5 +91,24 @@ func TestFocusIndicatorAppliesToKeyboardStops(t *testing.T) {
 	if !requiresFocusIndicator(element{Role: "slider", TabIndex: 0}, false) ||
 		!requiresFocusIndicator(element{Role: "button", TabIndex: -1}, true) {
 		t.Fatal("keyboard destinations and the required control must show focus")
+	}
+}
+
+func TestTaskRunListCountsRepeatedLinksOnce(t *testing.T) {
+	const id1, id2 = "task/system/1", "task/system/2"
+	const origin = "http://127.0.0.1:18541/runs/"
+	ids := []string{id1, id2}
+	d := &fixtureData{Runs: map[string]fixtureRun{id1: {ID: id1}, id2: {ID: id2}}}
+	p := page{Elements: []element{
+		{Role: "link", Name: id1, Parent: "main", Href: origin + id1},
+		{Role: "link", Name: "Reference run", Parent: "main", Href: origin + id1},
+		{Role: "link", Name: "Run 2", Parent: "navigation", Href: origin + id2},
+	}}
+	if got := listedTaskRuns(p, d, ids); !slices.Equal(got, []string{id1}) {
+		t.Fatalf("repeated reference link hid a missing run: %v", got)
+	}
+	p.Elements = append(p.Elements, element{Role: "link", Name: "Run 2", Parent: "main", Href: origin + id2})
+	if got := listedTaskRuns(p, d, ids); !slices.Equal(got, ids) {
+		t.Fatalf("task run links: %v", got)
 	}
 }

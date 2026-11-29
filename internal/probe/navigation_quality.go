@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,12 +38,8 @@ func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCas
 				ids = append(ids, id)
 			}
 		}
-		var listed []string
-		for _, e := range p.Elements {
-			if e.Role == "link" && containsRun(ids, e.Name) {
-				listed = append(listed, e.Name)
-			}
-		}
+		slices.Sort(ids)
+		listed := listedTaskRuns(p, d, ids)
 		a.check("task run list", ids, strings.Join(listed, ", "), sameMembers(ids, listed))
 	}
 	for _, m := range p.Media {
@@ -57,13 +54,18 @@ func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCas
 	return nil
 }
 
-func containsRun(ids []string, id string) bool {
-	for _, candidate := range ids {
-		if named(candidate, id) {
-			return true
+func listedTaskRuns(p page, d *fixtureData, ids []string) []string {
+	var listed []string
+	for _, id := range ids {
+		destinations := map[string]bool{}
+		for _, e := range runLinks(p, d.Runs[id]) {
+			if e.Parent == "main" && e.Href != "" && !destinations[e.Href] {
+				destinations[e.Href] = true
+				listed = append(listed, id)
+			}
 		}
 	}
-	return false
+	return listed
 }
 
 func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase, a *assertions) error {
@@ -93,7 +95,7 @@ func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase
 			case "charts":
 				primary = contains(e.Name, "lmark")
 			case "tasks":
-				primary = containsRunFromTask(d, c.Task, e.Name)
+				primary = containsRunFromTask(d, c.Task, e)
 			}
 		}
 		if primary {
@@ -117,9 +119,13 @@ func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase
 	return nil
 }
 
-func containsRunFromTask(d *fixtureData, task, id string) bool {
-	r, ok := d.Runs[id]
-	return ok && r.Task == task
+func containsRunFromTask(d *fixtureData, task string, e element) bool {
+	for id, r := range d.Runs {
+		if r.Task == task && (named(e.Name, id) || linkNamesRun(e.Href, id)) {
+			return true
+		}
+	}
+	return false
 }
 
 const axeVersion = "4.10.3"
