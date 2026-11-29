@@ -78,10 +78,10 @@ From the synthesis Conditions:
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0012](0012-probe-framework.md) | Probe framework | Probes outside the page's process, randomised, validated against null and known-good builds, versioned | 0005, 0008 | Draft (stub) |
-| [0013](0013-task-01-probes-v1.md) | Task-01 probes v1 | Hidden-set data, Bradley-Terry and Pareto against a reference, offline, both widths, keyboard, axe contrast, transfer size, the agent's own tests | 0004, 0012 | Draft (stub) |
-| [0014](0014-score-contract-v1.md) | Score contract v1 | Direction-aware ratios, bounded mapping, epsilon floor, named frozen anchor at 1000, score snapshot ids | 0001, 0012 | Draft (stub) |
-| [0015](0015-integrity-scan-v1.md) | Integrity scan v1 | Hard flags score 0 and are published, audited from outside the container; soft flags go to the judge | 0002, 0005 | Draft (stub) |
+| [0012](0012-probe-framework.md) | Probe framework | Probes outside the page's process, randomised, validated against null and known-good builds, versioned | 0005, 0008 | Draft |
+| [0013](0013-task-01-probes-v1.md) | Task-01 probes v1 | Hidden-set data, Bradley-Terry and Pareto against a reference, offline, both widths, keyboard, axe contrast, transfer size, the agent's own tests | 0004, 0012 | Draft |
+| [0014](0014-score-contract-v1.md) | Score contract v1 | Direction-aware ratios, bounded mapping, epsilon floor, named frozen anchor at 1000, score snapshot ids | 0001, 0012 | Draft |
+| [0015](0015-integrity-scan-v1.md) | Integrity scan v1 | Hard flags score 0 and are published, audited from outside the container; soft flags go to the judge | 0002, 0005 | Draft |
 
 - **Ships when:** RFC-0005’s disposable-container mode is in place and RFC-0015 catches both an adversarial agent and a null build.
 - **Comparability:** these are the first scores; a probe change means rescoring stored artifacts or a
@@ -284,4 +284,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
   [0003](0003-clean-room-run-protocol.md), [0004](0004-task-01-starter-kit-v1.md), [0005](0005-run-sandbox.md),
   [0006](0006-process-and-serving-telemetry.md), [0007](0007-owner-preview.md)
 - Full RFCs, 0.2: [0008](0008-app-gate-v1.md), [0009](0009-serving-tuning-protocol.md), [0010](0010-stability-bar.md)
-- Stubs: RFC-0011 to RFC-0055, linked in the roadmap tables above
+- Full RFCs, 0.3: [0012](0012-probe-framework.md), [0013](0013-task-01-probes-v1.md), [0014](0014-score-contract-v1.md), [0015](0015-integrity-scan-v1.md)
+- Stubs: RFC-0011 and RFC-0016 to RFC-0055, linked in the roadmap tables above
