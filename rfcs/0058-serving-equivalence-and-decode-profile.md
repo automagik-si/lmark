@@ -414,3 +414,14 @@ Single stream, 64 matched decode intervals per length: **18.19 ms/token at 8,192
 partial: unresolved dependency intervals and no per-collective transport counters. The profiled copy ran at
 `--gpu-memory-utilization 0.97` (KV bytes unchanged), a recorded diagnostic deviation; the agent-serving engine was
 restored and verified. Provisional: A failed under gate/3. Report `docs/reports/2026-11-29-w52-decode-profile-report.md`.
+
+### Pre-D gates 1 and 2 (W50, W50b, 2026-11-29): both clear
+
+- Gate 1: csv first differs at output token 189, cents at 155; all three capped outputs are exact thinking loops
+  (csv NVFP4 period 27 from 2,873; cents Q8 period 16 from 1,505; cents NVFP4 period 7 from 452); no malformed
+  token, template, EOS, parser or harness defect.
+- Gate 2: patch 5 `conv_mix` on SM89 matched the pure-PyTorch reference in 23/23 synthetic cases and 42/42 captured
+  activation launches (320-token prefill; 512 + 510 chunked prefill; 18 single-token decodes across the 1,024-token
+  boundary), every element inside the tolerances pre-registered at `f0a9fff`; cache pages byte-identical. Engine
+  restored and verified. Reports `docs/reports/2026-11-29-w50-pre-d-audit-optest-report.md`, `...-w50b-optest-report.md`.
+- Gate 3 (fixture-v2) is collecting (W53). D stays stopped until it passes.
