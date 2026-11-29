@@ -389,6 +389,8 @@ func Build() M {
 		"cross_checks": arr(obj(M{"field": str(), "values": pmap(n("number"), "^.+$", true, ""),
 			"difference": n("number"), "note": n("string")}, false, ""), true, ""),
 	}, false, "Process and serving telemetry (RFC-0006 sections 2-7). Every field nullable; a null has a missing entry.")
+	telemetry["properties"].(M)["crashes"] = n("integer", "minimum", 0, "description",
+		"Unexpected exits and fatal health events for RFC-0010, when explicitly measured.")
 
 	missing := arr(obj(M{"field": str(), "reason": str()}, false, ""), false,
 		"null-rule entries: dotted path of a null (list items as [n]) and why it was not measured")
@@ -414,7 +416,7 @@ func Build() M {
 		"terminal":         str(),
 		"error":            str(),
 	}, true, "Owner preview result (RFC-0007).")
-	gate := obj(M{
+	previewGate := obj(M{
 		"version": M{"const": "preview-check/1"},
 		"passed":  boolean,
 		"checks": obj(M{
@@ -422,6 +424,20 @@ func Build() M {
 			"serve.started": boolean, "serve.entry_status": boolean,
 		}, false, ""),
 	}, true, "First-light preview verdict (RFC-0007).")
+	appCheck := obj(M{
+		"status":   enum([]string{"pass", "fail", "skipped", "unverified"}, false),
+		"observed": M{},
+		"limit":    M{},
+		"reason":   str(),
+		"evidence": str(),
+	}, false, "")
+	appCheck["required"] = []string{"status"}
+	appGate := obj(M{
+		"version": M{"const": "app-gate/1"},
+		"passed":  n("boolean"),
+		"checks":  pmap(appCheck, "^.+$", false, ""),
+	}, false, "Application gate verdict (RFC-0008).")
+	gate := M{"oneOf": []any{previewGate, appGate}}
 
 	root := obj(M{
 		"versions":        versions,
