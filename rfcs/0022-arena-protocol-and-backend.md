@@ -1,6 +1,6 @@
 # RFC-0022: Arena protocol and backend
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.6 "Arena alpha"
 - **Prerequisites:** RFC-0021, and at least 2 systems with gated runs
 - **Decisions:** [1 (0.x scope), 2 (official runs), 3 (brand), 5 (eligible pool) and 8 (aliases)](README.md#decisions-2026-11-28).
@@ -86,3 +86,14 @@ The council's identity-service evidence was a “test address only” note. Can 
 
 - [Owner decisions](../DESIGN.md#decided-by-the-owner-2026-11-28) · [Council synthesis and five lenses](../docs/council/2026-11-28-v0-council.md) · [Prior art §§1c–d, 3, 5 and 6](../docs/research/2026-11-28-prior-art.md)
 - [Fixture arena and task probes](0013-task-01-probes-v1.md) · [Privacy scrub](0018-publication-privacy-scrub.md) · [Voter blinding](0019-blinding.md) · [Bootstrap site](0021-bootstrap-site-and-untrusted-output-serving.md) · [Rating and sufficiency](0023-arena-rating.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Outward steps.** Domain, DNS, any deployed or externally reachable site or backend, identity providers, the
+  privacy notice going live, and recruiting or validating voters each wait for the owner's typed word. Until then
+  everything runs on loopback with synthetic or owner-only votes, private and unofficial.
+- **Media is the critical path.** The voter view uses cleared recordings, and RFC-0018 media clearance does not exist
+  yet (no OCR on the host). Until it does, ballots stay pending; local rehearsals may use synthetic recordings only.
+  The alpha quality rule (one wrong control purges the session) is a pilot value, revised only by an RFC change.

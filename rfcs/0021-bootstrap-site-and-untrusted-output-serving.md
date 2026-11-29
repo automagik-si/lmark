@@ -1,6 +1,6 @@
 # RFC-0021: Bootstrap site and untrusted-output serving
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.6 "Arena alpha"
 - **Prerequisites:** RFC-0018
 - **Decisions:** [2 (official runs), 3 (brand) and 8 (public aliases)](README.md#decisions-2026-11-28). The owner fixed the public site in [DESIGN.md](../DESIGN.md#decided-by-the-owner-2026-11-28).
@@ -59,3 +59,11 @@ Which independent output domain will the owner authorize? Which container record
 - [Council, 0.6 synthesis and architecture, security, product and dissent lenses](../docs/council/2026-11-28-v0-council.md) · [Arca coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md)
 - [Starter schema](0004-task-01-starter-kit-v1.md) · [Sandbox](0005-run-sandbox.md) · [Private owner preview](0007-owner-preview.md) · [Signed record](0016-tamper-evident-record.md)
 - [Capture](0017-capture-v1.md) · [Release clearance](0018-publication-privacy-scrub.md) · [Blind voter view](0019-blinding.md) · [Viewer adoption](0034-public-site-adoption.md) · [Measured pass and explorer](0047-demo-explorer-and-first-working-build.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Outward steps.** Domain, DNS, any deployed or externally reachable site or backend, identity providers, the
+  privacy notice going live, and recruiting or validating voters each wait for the owner's typed word. Until then
+  everything runs on loopback with synthetic or owner-only votes, private and unofficial.

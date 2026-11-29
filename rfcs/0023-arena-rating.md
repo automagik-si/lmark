@@ -1,6 +1,6 @@
 # RFC-0023: Arena rating
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/0.6 "Arena alpha"
 - **Prerequisites:** RFC-0022
 - **Decision:** [5 · Standalone rating and composite eligibility](README.md#decisions-2026-11-28)
@@ -81,3 +81,10 @@ Can the first real panel cover the registered graph and meet both the count and 
 - [Decision 5 and the 0.6 roadmap](README.md#decisions-2026-11-28) · [Council synthesis, product, delivery, architecture, security and dissent](../docs/council/2026-11-28-v0-council.md) · [Prior art §§1c–d and 3](../docs/research/2026-11-28-prior-art.md)
 - [Snapshot IDs](0001-versioning-and-comparability.md) · [Rating convention](0004-task-01-starter-kit-v1.md) · [Task-1 probe convention](0013-task-01-probes-v1.md) · [Score contract](0014-score-contract-v1.md) · [Fixture methodology](../tasks/01-viewer/starter/fixtures/methodology.md)
 - [Voting protocol](0022-arena-protocol-and-backend.md) · [Composite](0031-composite-v1.md) · [Style control](0032-style-control.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
+
+- **Score.** The arena is a separate ranking; `score/0.3` stays until RFC-0031. The sufficiency floors (200
+  comparisons, 20 voters per system, half-width 100) are pilot values, revised only by an RFC change.
