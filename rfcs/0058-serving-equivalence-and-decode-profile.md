@@ -274,3 +274,32 @@ reported only, also hit the cap. With (a) passed and (b) at 3/4, A fails. gate/3
 these rows, so this verdict is final for `inkling-equivalence/1`. D stays stopped; B and C stay provisional. The
 engine was restored and verified (argv, launch digests, unit environment, config `f3c768c1...`, six patch records,
 262144). Report `docs/reports/2026-11-29-w48-gate3-coding-report.md`.
+
+## After gate/3: the road to D (decided 2026-11-29)
+
+Decided by the orchestrator seat seat-8f5c69 with Gemini 4 Neon as approver, under the owner's delegation; followed verbatim from
+`~/lmark-notes/decisions/2026-11-29-rfc0058-after-gate3-d.md`. Option (1), approved with changes.
+The lead's W47 ruling (`bfd07a5`) is ratified and W48's gate/3 FAIL (coding 3/4) is final.
+
+- (B) and (C) continue as **provisional**, one GPU workload at a time under the W38 guardrails.
+- **D stays stopped, with no provisional D arms**, until three pre-D gates clear, built while B and C use the GPU:
+  1. **Transcript audit (zero GPU).** csv and cents in the saved `q8-coding.json` and `nvfp4-coding.json`: the first
+     token where they differ, the loop period and start, and whether it is a thinking loop or corruption. Corruption
+     or a harness bug makes (2) the main track. Optional, NVFP4 only: its top-1/top-2 margin and the rank it gives
+     Q8's token around the first difference, and a prefill-vs-decode logit check; `q8-coding.json` holds no
+     logprobs, so Q8 is swapped in only if NVFP4 strongly rejects Q8's token despite passing the op test.
+  2. **Patch 5 op test.** `conv_mix.cu` against a pure-PyTorch reference, on captured activations and synthetic edge
+     cases, covering prefill, chunked prefill and multi-step single-token decode state updates past the 1,024-token
+     sliding-window boundary. gate/3 (a) scored only `max_tokens=1` requests, so the decode path was never tested,
+     and every NVFP4 task that passed ended by 1,685 tokens. A genuine kernel mismatch makes (2) the main track.
+  3. **Fixture-v2, pre-registered and committed before NVFP4 runs.** At least 8 coding tasks, keeping the four
+     qualified tasks of `inkling-equivalence/1` including csv; 3 to 5 seeds each, at least 30 trials per arm; pinned
+     recommended sampling, high effort (0.9), 8,192 cap; an exact loop-or-cap detector; a Q8 qualification bar (pass
+     rate floor, loop ceiling, per-task solvability); relative and absolute NVFP4 bars for pass rate and loop rate. A
+     fixture-v2 FAIL keeps D stopped and makes (2) the main track.
+- Once 1-3 clear, each D knob's re-gate is defined before timing: gate/3 (a) plus fixture-v2 against the frozen Q8
+  baseline, plus the deterministic greedy token-ID match against non-speculative NVFP4 for D1 (DSpark).
+- Every D result carries the label **"NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; D cleared
+  via Patch 5 op-test + fixture-v2"** and is never presented as Inkling-2-Mini reference quality. Anything outward
+  needs the owner's typed word.
+- For the owner: this stack is his daily 262,144-token serving engine; a loop guard in serving is his decision.
