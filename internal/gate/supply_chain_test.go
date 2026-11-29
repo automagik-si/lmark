@@ -57,6 +57,10 @@ func fixtureTransport(t *testing.T, body []byte, created time.Time) *http.Transp
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintf(w, `{"name":"demo","time":{"created":%q,"1.0.0":%q}}`, created.Format(time.RFC3339), created.Format(time.RFC3339))
 		case demoTarball:
+			if body == nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Write(body)
 		case "/redirect":
@@ -299,4 +303,68 @@ func TestSupplyChainLockedInstall(t *testing.T) {
 		t.Fatalf("fixture network coverage: %+v", v.network)
 	}
 	t.Log("npm ci fetched the locked tarball, ran its fixture hook inside Bubblewrap, and both offline copies used the post-install tree")
+}
+
+func TestVerifierInstallAttribution(t *testing.T) {
+	bin := os.Getenv("LMARK_TEST_W41_BIN")
+	if bin == "" {
+		t.Skip("set LMARK_TEST_W41_BIN to exercise bubblewrap with the built lmark binary")
+	}
+	valid := fixtureTarball(t)
+	sum := sha512.Sum512([]byte("different tarball bytes"))
+	badSRI := "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
+	sum = sha512.Sum512(valid)
+	sri := "sha512-" + base64.StdEncoding.EncodeToString(sum[:])
+	manifest := `{"dependencies":{"demo":"1.0.0"}}`
+	lock := func(integrity string) string {
+		return fmt.Sprintf(`{"lockfileVersion":3,"packages":{"":%s,"node_modules/demo":{"version":"1.0.0","resolved":"https://%s%s","integrity":%q}}}`,
+			manifest, registryHost, demoTarball, integrity)
+	}
+	for _, tc := range []struct {
+		name, manifest, lock, install, wantInstall, wantLock string
+		body                                                 []byte
+	}{
+		{"empty", `{}`, "", "true", "pass", "pass", valid},
+		{"changed", `{}`, `{"lockfileVersion":3,"packages":{"":{}}}`, "printf ' ' >> package-lock.json", "pass", "fail", valid},
+		{"bad-integrity", manifest, lock(badSRI), "npm ci --ignore-scripts --fetch-retries=0", "fail", "", valid},
+		{"outage", manifest, lock(sri), "npm ci --ignore-scripts --fetch-retries=0", "unverified", "unverified", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			output := filepath.Join(root, "evidence")
+			if err := os.Mkdir(output, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			start := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
+			toolchain := jail.DefaultToolchain()
+			toolchain.Lmark, toolchain.Omp, toolchain.Playwright = bin, "", nil
+			v := verification{Options: Options{RunID: fixtureRun, Output: output, RunStart: start}, root: root, tc: toolchain,
+				evidence: map[string]any{}, verdict: Verdict{Checks: map[string]Check{}},
+				registryTransport: fixtureTransport(t, tc.body, start.Add(-24*time.Hour))}
+			j, err := v.newJail("install", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, data := range map[string]string{"package.json": tc.manifest, "package-lock.json": tc.lock} {
+				if data != "" {
+					if err := os.WriteFile(filepath.Join(j.Work(), name), []byte(data), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			passed := v.install(ctx, j, app.Config{Install: tc.install})
+			if passed != (tc.wantLock == "pass") || v.status("install") != tc.wantInstall || v.status("lock") != tc.wantLock {
+				log, _ := os.ReadFile(filepath.Join(output, "install.log"))
+				t.Fatalf("install attribution: %+v\n%s", v.verdict.Checks, log)
+			}
+			if tc.name == "empty" {
+				observer := readFixtureJSON[RegistryCoverage](t, filepath.Join(output, RegistrySummary))
+				if !observer.Complete || observer.Rows != 0 {
+					t.Fatalf("empty install reported registry traffic: %+v", observer)
+				}
+			}
+		})
+	}
 }
