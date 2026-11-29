@@ -1,6 +1,6 @@
 # W15 publication privacy scrub
 
-Implemented RFC-0018 staging, scanning, private receipts and local release checks on `feat/scrub-go`. All five recorded null runs cleared the text-only scan and handoff. The release check refused all five because they were jailed. The signed-record adapter passed synthetic verification controls. The live signed-record rehearsal follows the W14 merge.
+Implemented RFC-0018 staging, scanning, private receipts and local release checks on `feat/scrub-go`. All five recorded null runs cleared the text-only scan and handoff. The release check refused all five because they were jailed. After the W14 merge, a newly signed jailed null run cleared offline verification, scrubbing and handoff. A different valid revision and a tampered seal each blocked at the expected step.
 
 Worker launch settings observed on the assigned pane were GPT-6.2 Sol, high reasoning effort and fast service tier.
 
@@ -39,10 +39,22 @@ Worker launch settings observed on the assigned pane were GPT-6.2 Sol, high reas
 | Five existing null runs, private verifier | All five returned scan 0, handoff 0 and local release check 1. Private receipts were retained. |
 | Repository gates | Pinned Go 1.26.9, gofmt and Git diff checks, `CGO_ENABLED=0 go build -o bin/ ./cmd/...`, `go vet ./...` and `go test -count=1 ./...` with the real OMP controls enabled all passed. |
 
+## Live signed-record rehearsal after W14
+
+Fast-forwarded `feat/scrub-go` to main at `d4a54cb`. Built the merged tree and created one fresh jailed null run with `--record --guard none --allow-env-drift --skip-app-gate` in an isolated private store. Its relay listened on port 18754. The signed chain contained ten entries and one local health GET. The frozen measurements had an empty `served_by` list and both official flags were false.
+
+| Control | Observed result |
+| --- | --- |
+| Offline verification and original text-only stage | `lmark verify` returned 0 twice with the same revision and seal digests, an empty reasons list and the jailed label. `lmark scrub` returned 0 and bound both digests to the inventory of `result.json` and `withheld-media.txt`. Handoff returned 0 and the release check returned 1. |
+| Different valid revision of the same run | Added a formatting newline to a private copy of the frozen measurements. The parsed measurements, manifest and chain remained equal. W14's publisher signed the copy with the same rehearsal key. The alternate verified and scrubbed at exit 0. The original receipt returned 2 against that revision, then returned 0 when the original frozen directory was restored. |
+| Tampered seal | Changed the entry count on a separate canonical seal copy while retaining its original detached signature. `lmark verify` returned 1 with `bad_signature`. Scrub returned 2, saved a private failure receipt and staged zero artifacts. The original seal digest was unchanged. |
+
+The merged-tree static build, vet, full Go test suite with real OMP controls, and formatting and diff checks passed. The original and alternate revisions and private control receipts were retained locally.
+
 ## Media and remaining release evidence
 
 Tesseract was absent. The verifier archives blocked still and clip receipts and uses the existing text-only path. Provision a user-owned Tesseract executable, any required user-local shared libraries and the exact trained language data under the verifier root. Pin and verify their digests and record the executable version and language set. Provision the pinned ffmpeg decoder alongside that evidence. The media verifier then needs to compare native-size decoded frames and timestamps with the capture index, require a silent video with the expected streams, hash and deduplicate identical pixel frames, scan OCR text under the same dictionary, and bind each distinct frame's locally produced review decision to its digest. Unreadable or unresolved regions block clearance. Installation requiring a system package, root or host configuration waits for the owner.
 
-RFC-0018's disposition for unsupported formats was applied to active imported JavaScript, complex HTML and CSS dependencies, unsupported archive variants and unhandled media metadata. These return 2 until the scanner has coverage. Brand subset consistency across a real cohort, an owner's exact privacy-page line exception and frame clearance need owner-provided evidence. Run artifacts receive no privacy-page exception. The positive official case is synthetic and does not replace a container-official run with real source and brand attestations. The W14 verifier contract is integrated and the live offline seal rehearsal remains a post-merge check. No release upload or publication was initiated.
+RFC-0018's disposition for unsupported formats was applied to active imported JavaScript, complex HTML and CSS dependencies, unsupported archive variants and unhandled media metadata. These return 2 until the scanner has coverage. Brand subset consistency across a real cohort, an owner's exact privacy-page line exception and frame clearance need owner-provided evidence. Run artifacts receive no privacy-page exception. The positive official case is synthetic. A container-official run with real source and brand attestations remains a release requirement. All rehearsal actions were local and private.
 
 `golang.org/x/net/html` is pinned for HTML tokenization and entity-aware attribute extraction. `github.com/klauspost/compress/zstd` is pinned for bounded Zstandard decoding. The HTML dependency updates the existing indirect `golang.org/x/text` pin.
