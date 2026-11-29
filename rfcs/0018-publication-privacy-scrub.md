@@ -76,3 +76,11 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands).
   needs an RFC change, never a silent shortcut.
 - **OCR dependency.** Tesseract and its language data are added as pinned user-level files under the verifier root.
   If that needs a system package or root, it is a host change and waits for the owner.
+- **Media clearance built (W44, 2026-11-29).** Pinned user-level Tesseract 5.5.2 (English data) and FFmpeg/FFprobe
+  7.1.1 under the verifier root, every file checked against a manifest before and after each decode; `lmark scrub`
+  decodes PNG and silent single-stream H.264 MP4 at native size, OCRs each distinct frame, reconciles the capture's
+  `media-index/1` and keeps private receipts; every distinct frame needs an approved `media-review/1` decision. All
+  synthetic controls block, including a pixel-only still and a single-frame clip. Measured coverage answers the open
+  question in part: OCR read 15/24 PNG and 11/24 H.264 test labels and missed 6-7 px text and near-white text, so the
+  per-frame reviewer stays mandatory. Real media stays withheld until a reviewer is appointed, the capture emits its
+  media index (RFC-0017) and the container and owner release gates pass.
