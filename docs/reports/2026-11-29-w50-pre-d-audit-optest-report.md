@@ -1,8 +1,10 @@
 # W50 pre-D transcript audit and patch 5 operation test
 
-**Gate 1 clears the transcript and harness audit. Gate 2 awaits the guarded SM89 window.** NVFP4 CSV still failed the earlier coding gate. RFC-0058 keeps D stopped pending the pre-D gates, including fixture-v2.
+**Gate 1 clears. Gate 2 remains unmeasured on model activations.** All 23 synthetic SM89 cases passed. The temporary capture engine stopped at renderer initialization before model load. The original agent-serving engine was restored and verified at 262,144 tokens. A new lead-authorized window is required to measure captured activations. D remains stopped.
 
 The W50 brief is pinned at `02a2181`, with the RFC-0058 road to D specified at `38628b9`. Worker runtime from the Herdr launch record is Codex `gpt-6.2-sol`, high reasoning effort, fast tier.
+
+The reference, test plan and tolerances below were committed at `f0a9fff` before the lead opened the GPU window.
 
 ## Gate 1 · Saved csv and cents transcripts
 
@@ -63,3 +65,29 @@ The synthetic trajectory uses three prefill chunks of 320, 319 and 383 tokens an
 - The CPU oracle checks passed for the rolling cache, hand-calculated case and rejection of a deliberately perturbed mix. A CPU-only capture simulation tested page compaction, prior-tap checks and all 42 replay records. GPU comparisons remain pending.
 - All 17 existing Python gate tests passed. With Go 1.26.9, `GOTOOLCHAIN=local` and `nice -n 15`, `gofmt -l .` printed no paths and `go vet ./...` and `go test -count=1 ./...` each exited 0.
 - No GPU work or service change was made during the audit and pre-registration.
+
+## Guarded window and restoration
+
+The lead authorized the window after W52 restored the engine, with W53 waiting. At entry both owner terminals showed `done`, the live lmark run-terminal scan was empty, both request queues were empty and all GPU compute PIDs belonged to `serve-agent`. The compute list was empty after stopping it, between the two test stages, and before restoration.
+
+| UTC on 2026-11-29 | Event |
+| --- | --- |
+| 20:37:36 | Guarded window opened on serving invocation `0ce9d0f8f7b144618db1e977c35a0e99`. |
+| 20:37:37–20:37:42 | Ran 23 synthetic SM89 cases against the pre-registered CPU reference. |
+| 20:37:42–20:37:53 | Capture launch stopped at renderer initialization, before weights or workers loaded. Zero capture forwards ran. |
+| 20:38:33 | Restoration verified and window closed. |
+
+All 23 synthetic cases met the registered bounds, including the 18 consecutive decode launches crossing position 1,024 and physical page reuse at 1,032. Convolution outputs were exact and all compared cache pages matched byte for byte. Largest BF16 mixed-output error was `9.765625e-4` in `rolling/320-638`, with a maximum use of `25.75%` of the per-element budget in that case. Largest FP32 mixed-output error was `2.3841858e-7` in the two-request padding case. There was no observed patch 5 mismatch in the synthetic cases.
+
+The capture harness set `skip_tokenizer_init=True` for token-ID prompts. The installed `InklingRenderer` calls `get_tokenizer()` in its constructor and refused to start without the tokenizer. The harness now uses the local tokenizer. With CUDA hidden and worker startup stubbed, the installed vLLM constructor reached the worker boundary with the correction and reproduced the original failure with the old flag. The real input processor also accepted both exact 320- and 1,022-token prompts, preserving every ID and the decode budgets of 1 and 19 generated tokens. The capture interruption leaves the gate unmeasured under its pre-registered rule.
+
+Restoration returned invocation `e3882a24b8194d6ba6844aef9ad9523c`. Two guard snapshots and a separate post-window check verified loopback health, model identity, exact argv, unit environment, launch-file digests, all six ordered original and patched digests, effective config SHA-256 `f3c768c15eae4624f294f377dcd75c9ceb9413a9d7b6c41249f4f8c7f347aade`, and `max_model_len=262144`. The engine reported 277,692 KV tokens, 1.06× concurrency at 262,144 tokens, and zero running and waiting requests.
+
+Private window artifacts are in `/models/results/w50-pre-d.EFVcLA` in gpu-workbench.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `entry.json` | `f240d18ae415b2a55087f22179a1a11ab2ed409824a2d0a4a7e9e741d393e212` |
+| `synthetic.json` | `2c8ada7bb240dac506b0e7575879bb6ecfb4f97c99fe658f0330d153e4af3f96` |
+| `operator.log` | `3c37cce34cc4d3fb978050ba152a4b7badcfc0dc6a2931037402646e5367220e` |
+| `post-window.json` | `78ffb582374799d236e08195d9bffe109200a7f4f6de9e8abe4ded1a40ba9faa` |

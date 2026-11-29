@@ -12,6 +12,23 @@ LONG_PREFILL = 1022
 LAST_DECODE = 1039
 
 
+def engine_options():
+    return dict(model="/models/nvfp4", tensor_parallel_size=2, enable_expert_parallel=True,
+                language_model_only=True, max_model_len=1152, max_num_seqs=1,
+                max_num_batched_tokens=CHUNK, enable_chunked_prefill=True,
+                enable_prefix_caching=False, async_scheduling=False, enforce_eager=True,
+                gpu_memory_utilization=0.98, kv_cache_memory_bytes=4_000_000_000)
+
+
+def requests(manifest):
+    for label, length, max_tokens, key in (
+        ("prefill", SHORT_PREFILL, 1, "early-8192"),
+        ("crossing", LONG_PREFILL, LAST_DECODE - LONG_PREFILL + 2, "trace-8192"),
+    ):
+        ids = manifest["prompts"][key]["ids"]
+        yield label, ids[:length - 2] + ids[-2:], max_tokens
+
+
 def compact(a):
     """Copy only pages written or read by this invocation and remap page IDs."""
     host = {k: v.to("cpu", copy=True) for k, v in vars(a).items()
@@ -98,22 +115,14 @@ def remove_capture(_worker):
 def collect(directory, manifest):
     from vllm import LLM, SamplingParams
 
-    llm = LLM(model="/models/nvfp4", tensor_parallel_size=2, enable_expert_parallel=True,
-              language_model_only=True, max_model_len=1152, max_num_seqs=1,
-              max_num_batched_tokens=CHUNK, enable_chunked_prefill=True,
-              enable_prefix_caching=False, async_scheduling=False, enforce_eager=True,
-              skip_tokenizer_init=True, gpu_memory_utilization=0.98, kv_cache_memory_bytes=4_000_000_000)
+    # Inkling's renderer needs the local tokenizer even for token-ID prompts.
+    llm = LLM(**engine_options())
     engine = llm.llm_engine
     try:
-        for label, length, max_tokens, key in (
-            ("prefill", SHORT_PREFILL, 1, "early-8192"),
-            ("crossing", LONG_PREFILL, LAST_DECODE - LONG_PREFILL + 2, "trace-8192"),
-        ):
+        for label, prompt, max_tokens in requests(manifest):
             stop_if_requested(directory)
             if llm.collective_rpc(install_capture, args=(str(directory), label)).count(True) != 1:
                 raise ValueError("rank 0 did not install capture")
-            ids = manifest["prompts"][key]["ids"]
-            prompt = ids[:length - 2] + ids[-2:]
             sampling = SamplingParams(temperature=0, max_tokens=max_tokens, ignore_eos=True, detokenize=False)
             try:
                 engine.add_request(label, {"prompt_token_ids": prompt}, sampling)
