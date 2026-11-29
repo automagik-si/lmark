@@ -132,3 +132,13 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands); the
   serving stack. A failing (A) stops speed work until the patch at fault is found.
 - **Engine windows.** Engine work starts only while the owner's terminals are idle, keeps one GPU workload at a time,
   changes nothing outside the GPU container and restores the agent-serving engine afterwards.
+- **First gate run (W38, 2026-11-29, `inkling-equivalence/1`): (A) did not pass.** Reference: UD-Q8_K_XL GGUF on
+  llama.cpp b12774 (FP16 KV), independent of the SM89 patches. Top-1 agreement passed in every group (short 256/256,
+  8k 127/128, 150k 127/128). Mean absolute logprob error failed in every group (0.212, 0.281, 0.285 nats against
+  0.20); the largest single gap was on a far-tail reference token (-19.5 vs -30.9 nats). The coding fixture did not
+  qualify: the reference hit the 2,048-token cap on three of five tasks at high effort (Q8 2/5, NVFP4 3/5).
+  Patch isolation: every bootable single reversion (patches 3, 4 and 6) reproduced the candidate's 512 argmaxes,
+  2,560 logprobs and coding tokens exactly; patches 1, 2 and 5 are needed to boot on SM89, so they give no accuracy
+  evidence. No patch explains the difference; quantisation and engine differences remain the open causes. Speed
+  work (D) stays stopped. The agent-serving engine was restored and verified (same argv, patches and config digest,
+  `max_model_len` 262144). Report `docs/reports/2026-11-29-w38-equivalence-gate-report.md`.
