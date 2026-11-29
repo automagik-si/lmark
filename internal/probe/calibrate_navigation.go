@@ -95,7 +95,10 @@ func (s *Store) readNavigationControls(index string) ([]navigationControl, error
 	if err != nil {
 		return nil, err
 	}
-	if json.Unmarshal(raw, &manifest) != nil || "sha256:"+manifest.Axe != axeDigest {
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, fmt.Errorf("parse control index: %w", err)
+	}
+	if "sha256:"+manifest.Axe != axeDigest {
 		return nil, errors.New("control index does not bind the pinned axe asset")
 	}
 	seen := map[string]bool{}
