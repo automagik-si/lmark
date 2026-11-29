@@ -183,7 +183,7 @@ declared non-comparable.
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0039](0039-task-02-game.md) | Task-02 game spec and gate | Original WebGPU engine and procedural assets. Seeded camera route, frame and GPU timings, screenshots, agent step interface and rendered-scene gate | 0012, 0017, 0024 | Draft (stub) |
+| [0039](0039-task-02-game.md) | Task-02 game spec and gate | Original WebGPU engine and procedural assets. Seeded camera route, frame and GPU timings, screenshots, agent step interface and rendered-scene gate | 0012, 0017, 0024 | Draft |
 | [0040](0040-m5-pro-gpu-energy.md) | GPU energy on the M5 Pro without root | Ships only with demonstrated repeatability or the owner's word on a root sampler | 0024 | Draft (stub) |
 | [0041](0041-load-ramps-and-stability-loops.md) | Load ramps and stability loops | Performance headroom for the game | 0039 | Draft (stub) |
 | [0042](0042-multi-task-aggregation.md) | Multi-task aggregation | One score over two tasks | 0031 | Draft (stub) |
@@ -301,4 +301,5 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.9: [0027](0027-repeats-and-uncertainty.md), [0028](0028-roster-and-budget.md), [0029](0029-supply-chain.md), [0030](0030-process-efficiency-ranking.md), [0031](0031-composite-v1.md), [0032](0032-style-control.md)
 - Full RFCs, 1.0: [0033](0033-publication-rules.md), [0034](0034-public-site-adoption.md), [0046](0046-viewer-pages-and-result-links.md) (also covers the 0.1 viewer contract)
 - Full RFCs, 1.x: [0035](0035-hidden-siblings-and-contamination.md), [0036](0036-concurrency-board.md), [0037](0037-harness-rows.md), [0038](0038-third-judging-lab.md), [0049](0049-owner-local-held-out-task-pool.md)
+- Full RFCs, 2.0: [0039](0039-task-02-game.md), [0047](0047-demo-explorer-and-first-working-build.md#20-game-milestone--draft) (game milestone)
 - The roadmap tables above list the other RFCs and their current status.
