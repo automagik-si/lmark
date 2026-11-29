@@ -54,7 +54,7 @@ type page struct {
 	Tables             []observedTable
 	Fields             map[string][]string
 	Media              []media
-	Blocks             []string
+	Blocks, Flags      []string
 	Items              []cell
 }
 type step struct {
@@ -348,8 +348,12 @@ func (n *navigator) region(ctx context.Context, names ...string) (page, error) {
 }
 
 func (n *navigator) bounds(ctx context.Context, e element) (bounds, error) {
+	return n.hitPoint(ctx, e, "[.5,.25,.75]")
+}
+
+func (n *navigator) hitPoint(ctx context.Context, e element, horizontal string) (bounds, error) {
 	var box bounds
 	value, _ := json.Marshal(e)
-	err := n.browser.Evaluate(ctx, fmt.Sprintf(interactionPoint, value), &box)
+	err := n.browser.Evaluate(ctx, fmt.Sprintf(interactionPoint, value, horizontal), &box)
 	return box, err
 }

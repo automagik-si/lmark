@@ -104,11 +104,25 @@ func (n *navigator) compare(ctx context.Context, d *fixtureData, task string, re
 	if err != nil {
 		return p, err
 	}
-	if err := n.focus(ctx, wipe); err != nil {
-		return p, err
-	}
-	if err := n.key(ctx, "ArrowRight"); err != nil {
-		return p, err
+	if n.keyboard {
+		if err := n.focus(ctx, wipe); err != nil {
+			return p, err
+		}
+		if err := n.key(ctx, "ArrowRight"); err != nil {
+			return p, err
+		}
+	} else {
+		box, err := n.hitPoint(ctx, wipe, "[.75,.25,.5]")
+		if err != nil {
+			return p, err
+		}
+		n.observations = append(n.observations, box, wipe)
+		if !box.Clear {
+			return p, missing("wipe control is covered")
+		}
+		if err := n.browser.Click(ctx, box.X, box.Y); err != nil {
+			return p, err
+		}
 	}
 	p, err = n.wait(ctx, "observe wipe position change", func(p page) bool {
 		for _, e := range candidates(p, "slider", wipe.Name) {

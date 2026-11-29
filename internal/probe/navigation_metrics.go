@@ -99,21 +99,29 @@ func (n *navigator) data(ctx context.Context, d, other *fixtureData, c navigatio
 		}
 		a.optional("layer "+key, value, field(p, name), "points")
 	}
-	provisional := slices.ContainsFunc(p.Blocks, func(s string) bool { return named(s, "Provisional", "Provisional score") }) || contains(p.Text, " Provisional ")
-	a.check("provisional flag", want.Provisional, p.Text, provisional == want.Provisional)
+	flags := append(slices.Clone(p.Blocks), p.Flags...)
+	provisional := slices.ContainsFunc(flags, func(s string) bool { return named(s, "Provisional", "Provisional score") })
+	a.check("provisional flag", want.Provisional, strconv.FormatBool(provisional), provisional == want.Provisional)
 	for _, reason := range want.Reasons {
 		a.check("provisional reason", reason, p.Text, contains(p.Text, strings.ReplaceAll(reason, "_", " ")) || contains(p.Text, reason))
 	}
-	a.number("build time", r.Times.Wall, field(p, "Build time (s)", "Build time", "Wall time"), "seconds")
-	a.optional("first working time", r.Times.First, field(p, "First working (s)", "First working"), "seconds")
-	a.number("cost", r.Usage.Cost, field(p, "Cost", "Cost (USD)"), "usd")
-	a.number("turns", float64(r.Usage.Turns), field(p, "Turns", "Model turns"), "exact")
-	a.number("compactions", float64(r.Usage.Compactions), field(p, "Compactions"), "exact")
-	a.number("fallback turns", float64(r.Usage.Fallback), field(p, "Fallback turns"), "exact")
-	a.optional("energy", r.Usage.Energy, field(p, "Energy (kWh)", "Energy"), "")
+	process, err := n.region(ctx, "Build process", "Process figures", "Agent usage")
+	if err != nil {
+		return err
+	}
+	if len(process.Fields) == 0 {
+		process = p
+	}
+	a.number("build time", r.Times.Wall, field(process, "Build time (s)", "Build time", "Wall time"), "seconds")
+	a.optional("first working time", r.Times.First, field(process, "First working (s)", "First working"), "seconds")
+	a.number("cost", r.Usage.Cost, field(process, "Cost", "Cost (USD)"), "usd")
+	a.number("turns", float64(r.Usage.Turns), field(process, "Turns", "Model turns"), "exact")
+	a.number("compactions", float64(r.Usage.Compactions), field(process, "Compactions"), "exact")
+	a.number("fallback turns", float64(r.Usage.Fallback), field(process, "Fallback turns"), "exact")
+	a.optional("energy", r.Usage.Energy, field(process, "Energy (kWh)", "Energy"), "")
 	for key, count := range r.Usage.Tokens {
 		label := strings.ReplaceAll(key, "_", " ") + " tokens"
-		a.number("tokens "+key, float64(count), field(p, label), "tokens")
+		a.number("tokens "+key, float64(count), field(process, label), "tokens")
 	}
 	if r.Artifacts.Video != nil {
 		a.check("run video", r.Artifacts.Video.Path, strings.Join(videoSources(p), " "), slices.ContainsFunc(videoSources(p), func(src string) bool {

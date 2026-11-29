@@ -38,14 +38,14 @@ const fieldValues = root => {
 	}
 	return fields;
 };
-const area = e => {
+const area = (e,horizontal=[.5,.25,.75]) => {
 	const rect = e.getBoundingClientRect();
 	const failed = {x:rect.x,y:rect.y,width:rect.width,height:rect.height,clear:false};
 	for (const r of e.getClientRects()) {
 		const left = Math.max(r.left,0), top = Math.max(r.top,0);
 		const right = Math.min(r.right,innerWidth-1), bottom = Math.min(r.bottom,innerHeight-1);
 		if (right<=left || bottom<=top) continue;
-		for (const fy of [.5,.25,.75]) for (const fx of [.5,.25,.75]) {
+		for (const fy of [.5,.25,.75]) for (const fx of horizontal) {
 			const x=left+(right-left)*fx, y=top+(bottom-top)*fy;
 			const hit=document.elementFromPoint(x,y);
 			if (hit && (e===hit || e.contains(hit))) return {x,y,width:rect.width,height:rect.height,clear:true};
@@ -61,6 +61,7 @@ return {
 	url:location.href, ready:document.readyState,text:main ? text(main).slice(0,120000) : "",
 	width:innerWidth,scrollWidth:document.documentElement.scrollWidth,fields:fieldValues(main),
 	blocks:Array.from(main?.querySelectorAll("p,output,[role=status]") ?? []).filter(visible).map(text),
+	flags:Array.from(main?.querySelectorAll("span,mark,strong,[role=status]") ?? []).filter(visible).map(text).filter(s=>s.length<=80),
 	items:Array.from(main?.querySelectorAll("tr,li,article,[role=row],[role=listitem]") ?? []).filter(visible).map(e=>({
 		text:text(e),links:Array.from(e.querySelectorAll("a[href]")).filter(visible).map(href),fields:fieldValues(e),
 	})),
@@ -95,7 +96,7 @@ const empty={clear:false};
 const e = elements()[target.Index];
 if (!e || role(e)!==target.Role || name(e)!==target.Name || href(e)!==target.Href) return empty;
 e.scrollIntoView({block:"center",inline:"nearest"});
-return area(e);
+return area(e,%s);
 })()`
 
 const semanticRegion = `(() => {` + semanticHelpers + `
