@@ -83,7 +83,7 @@ func (s *Store) bundle(repo string, pins Pins, commit string) (string, error) {
 		"internal/gate/cdp.go", "internal/gate/worker.go", "internal/gate/sandbox.go", "internal/gate/gate.go",
 		"internal/gate/lock.go", "internal/gate/registry.go", "internal/gate/inspect.go",
 		"internal/probe/semantic.go", "internal/probe/navigation_assertions.go", "internal/probe/navigation_metrics.go",
-		"internal/probe/navigation_quality.go", "internal/gate/test_assertions.go")
+		"internal/probe/navigation_quality.go", "internal/probe/contrast.go", "internal/gate/test_assertions.go")
 	if err != nil {
 		return "", err
 	}
