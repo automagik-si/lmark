@@ -53,6 +53,7 @@ type fixtureRun struct {
 	System struct {
 		ID      string `json:"id"`
 		Name    string `json:"display_name"`
+		Model   string `json:"model_display"`
 		Harness string `json:"harness"`
 	} `json:"system"`
 	Gate struct {

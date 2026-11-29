@@ -49,3 +49,33 @@ func TestRunDestinationRequiresDisplayedIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestHumanReadableRunLinksAndOptions(t *testing.T) {
+	r := fixtureRun{ID: "task/system/17"}
+	r.System.Model = "Model"
+	const href = "http://127.0.0.1:18541/records/task/system/17.html"
+	list := page{Elements: []element{
+		{Role: "link", Name: "Run 17", Href: href},
+		{Role: "link", Name: "Run 17", Href: "http://127.0.0.1:18541/records/another/system/17.html"},
+		{Role: "link", Name: "Open output", Href: href + "/output"},
+	}}
+	if got := runLinks(list, r); len(got) != 1 || got[0].Href != href {
+		t.Fatalf("run links: %+v", got)
+	}
+	list.URL = href
+	if identifiesFixtureRun(list, r) {
+		t.Fatal("the URL alone does not identify the displayed run")
+	}
+	list.Elements = append(list.Elements, element{Role: "heading", Name: "Run 17 · Model"})
+	if !identifiesFixtureRun(list, r) {
+		t.Fatal("the rendered run heading and exact destination identify the run")
+	}
+	e := element{Options: []string{"Run 1", "Run 17 · Model"}, OptionValues: []string{"task/system/1", r.ID}}
+	if got, err := matchingOption(e, []string{r.ID}); got != 1 || err != nil {
+		t.Fatalf("option identity: %d, %v", got, err)
+	}
+	e.OptionValues[0] = r.ID
+	if _, err := matchingOption(e, []string{r.ID}); err == nil {
+		t.Fatal("duplicate option values are ambiguous")
+	}
+}

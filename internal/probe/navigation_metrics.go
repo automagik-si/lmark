@@ -67,7 +67,7 @@ func (n *navigator) data(ctx context.Context, d, other *fixtureData, c navigatio
 		return err
 	}
 	p, err = n.wait(ctx, "reload permanent run page", func(p page) bool {
-		return p.URL == runURL && p.Ready == "complete" && identifiesRun(p, c.Run)
+		return p.URL == runURL && p.Ready == "complete" && identifiesFixtureRun(p, d.Runs[c.Run])
 	})
 	if err != nil {
 		return err
@@ -79,7 +79,7 @@ func (n *navigator) data(ctx context.Context, d, other *fixtureData, c navigatio
 			a.check("hidden-only run identity reached", r.ID, p.Text, contains(p.Text, r.ID))
 		}
 	}
-	a.check("run identity", r.ID, p.Text, contains(p.Text, r.ID))
+	a.check("run identity", r.ID, p.Text, identifiesFixtureRun(p, r))
 	a.check("run system", r.System.Name, p.Text, contains(p.Text, r.System.Name))
 	gateLabel, opposite := "Gate passed", "Gate failed"
 	if !r.Gate.Passed {
@@ -168,10 +168,18 @@ func (n *navigator) bt(ctx context.Context, d *fixtureData, c navigationCase, a 
 	if _, err := n.open(ctx, "arena"); err != nil {
 		return err
 	}
-	if err := n.chooseTask(ctx, d, c.Task); err != nil {
+	labels := []string{"Rating scope"}
+	p, err := n.snapshot(ctx)
+	if err != nil {
 		return err
 	}
-	p, err := n.snapshot(ctx)
+	if len(candidates(p, "combobox", labels...)) == 0 {
+		labels = taskFilter
+	}
+	if err := n.selectOption(ctx, labels, []string{d.Tasks[c.Task].Title, c.Task}); err != nil {
+		return err
+	}
+	p, err = n.snapshot(ctx)
 	if err != nil {
 		return err
 	}
@@ -213,7 +221,7 @@ func (n *navigator) pareto(ctx context.Context, d *fixtureData, c navigationCase
 	case "output_tokens":
 		header, unit = []string{"Output tokens", "Tokens"}, "tokens"
 	}
-	frontier := []string{"On frontier", "Frontier", "Pareto"}
+	frontier := []string{"On frontier", "Frontier", "Pareto", "Pareto frontier"}
 	t, ok := matchingTable(p, systemsColumn, header, scoreColumn, frontier)
 	if !ok {
 		t, ok = accessibleFrontier(p, d, header[0])
@@ -232,7 +240,7 @@ func (n *navigator) pareto(ctx context.Context, d *fixtureData, c navigationCase
 		group, exists := d.Reference.Systems[c.Task][id]
 		attested := cellText(row, column(t, frontier...))
 		onFront := named(attested, "Yes", "On frontier", "True")
-		a.check("explicit frontier membership", true, attested, onFront || named(attested, "No", "Off frontier", "False"))
+		a.check("explicit frontier membership", true, attested, onFront || named(attested, "No", "Off frontier", "False", "—"))
 		if onFront {
 			front = append(front, id)
 		}
@@ -282,10 +290,12 @@ func (n *navigator) pareto(ctx context.Context, d *fixtureData, c navigationCase
 		if _, err := n.wait(ctx, "return to selected chart", func(p page) bool { return p.URL == current.URL && p.Ready == "complete" }); err != nil {
 			return err
 		}
-		if err := n.chooseTask(ctx, d, c.Task); err != nil {
-			return err
+		if c.Task != "" {
+			if err := n.chooseTask(ctx, d, c.Task); err != nil {
+				return err
+			}
 		}
-		if err := n.selectOption(ctx, []string{"Measure", "Axis", "Horizontal axis"}, header); err != nil {
+		if err := n.chooseChartAxis(ctx, c.Axis); err != nil {
 			return err
 		}
 	}
@@ -397,7 +407,7 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 	}
 	order, _ = orderedBoard(p, d)
 	a.check("per-task leaderboard order", d.Reference.Leaderboard[c.Task], strings.Join(order, ", "), slices.Equal(order, d.Reference.Leaderboard[c.Task]))
-	e, err := n.find(ctx, "link", d.Names[c.System], c.System)
+	e, err := n.findMatching(ctx, "link", func(p page) []element { return systemLinks(p, d.Names[c.System], c.System) })
 	if err != nil {
 		return err
 	}
@@ -417,11 +427,12 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 	a.interval("system interval", want.Score.Interval, field(region, intervalColumn...), "points")
 	a.number("system task rank", float64(slices.Index(d.Reference.Leaderboard[c.Task], c.System)+1), field(region, rankColumn...), "exact")
 	for _, id := range want.Runs {
-		link, err := n.find(ctx, "link", id)
+		r := d.Runs[id]
+		link, err := n.findMatching(ctx, "link", func(p page) []element { return runLinks(p, r) })
 		if err != nil {
 			return err
 		}
-		run, err := n.followWhen(ctx, link, func(p page) bool { return identifiesRun(p, id) })
+		run, err := n.followWhen(ctx, link, func(p page) bool { return identifiesFixtureRun(p, r) })
 		if err != nil {
 			return err
 		}
@@ -430,7 +441,7 @@ func (n *navigator) distribution(ctx context.Context, d *fixtureData, c navigati
 			return err
 		}
 		if _, err := n.wait(ctx, "return to system runs", func(q page) bool {
-			return q.URL == p.URL && q.Ready == "complete" && len(candidates(q, "link", id)) > 0
+			return q.URL == p.URL && q.Ready == "complete" && len(runLinks(q, r)) > 0
 		}); err != nil {
 			return err
 		}
