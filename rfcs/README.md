@@ -207,10 +207,10 @@ declared non-comparable.
 
 | RFC | Title | Scope | Prerequisites | Status |
 |---|---|---|---|---|
-| [0043](0043-cross-version-progress-index.md) | Cross-version progress index | Calibrate an equal-task IRT scale with five fresh anchor builds per system and task at each MAJOR. | 0001, 0014, 0027, 0028, 0042 | Draft |
-| [0044](0044-task-retirement.md) | Task retirement for saturation | Review score separation, arena preference and ceiling share. Remove a retired task at the next MAJOR and preserve its published history. | 0023, 0027, 0033, 0035, 0042 | Draft |
-| [0045](0045-submission-trust-tiers.md) | Submission trust tiers | After owner-authorized intake, verify signed submissions by independent reproduction. Keep community entries off ranked boards. | 0015, 0016, 0018, 0027, 0033 | Draft |
-| [0051](0051-expert-time-ladder-and-horizon.md) | Expert-time ladder and 80% horizon | Fit success against measured expert time. Show coverage and mark unsupported crossings unmeasured. | 0027, 0049, graded ladder and expert times | Draft |
+| [0043](0043-cross-version-progress-index.md) | Cross-version progress index | Calibrate an equal-task IRT scale with five fresh anchor builds per system and task at each MAJOR. | 0001, 0014, 0027, 0028, 0042 | Accepted |
+| [0044](0044-task-retirement.md) | Task retirement for saturation | Review score separation, arena preference and ceiling share. Remove a retired task at the next MAJOR and preserve its published history. | 0023, 0027, 0033, 0035, 0042 | Accepted |
+| [0045](0045-submission-trust-tiers.md) | Submission trust tiers | After owner-authorized intake, verify signed submissions by independent reproduction. Keep community entries off ranked boards. | 0015, 0016, 0018, 0027, 0033 | Accepted |
+| [0051](0051-expert-time-ladder-and-horizon.md) | Expert-time ladder and 80% horizon | Fit success against measured expert time. Show coverage and mark unsupported crossings unmeasured. | 0027, 0049, graded ladder and expert times | Accepted |
 
 - **Comparability.** RFC-0014's frozen anchor is the only cross-version link until RFC-0043 ships. A retired task stays in the current MAJOR's composite. The expert-time horizon is reported separately.
 - **Evidence and owner gates.** Official numbers require disposable containers. Jailed results stay private. Opening submissions and recruiting experts each wait for the owner's typed word.

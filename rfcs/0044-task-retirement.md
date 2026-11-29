@@ -1,6 +1,6 @@
 # RFC-0044: Task retirement for saturation
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/3.0
 - **Prerequisites:** RFC-0023, RFC-0027, RFC-0033, RFC-0035, RFC-0042
 - **Decisions:** Arca decisions 2, 5 and 8. The lead selected a test using score intervals, arena preferences and ceiling share. [Decision register](README.md#decisions-2026-11-28)
@@ -55,3 +55,10 @@ How often do the pilot bands flag functional ceilings while measured performance
 
 - [Council synthesis and delivery RFC-035](../docs/council/2026-11-28-v0-council.md) · [Prior-art retirement evidence](../docs/research/2026-11-28-prior-art.md)
 - [Versioning](0001-versioning-and-comparability.md) · [Arena fit and covariance](0023-arena-rating.md) · [Exact build intervals](0027-repeats-and-uncertainty.md) · [Publication and correction](0033-publication-rules.md) · [Hidden siblings](0035-hidden-siblings-and-contamination.md) · [Task weights](0042-multi-task-aggregation.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Official evidence waits for RFC-0005
+containers; jailed results stay private. Every threshold and scale value here is an uncalibrated pilot value.
+
+- **Precedence with RFC-0001 (lead ruling).** Retirement never by itself rescores, removes or reorders a run. While the version that last includes the task is current, RFC-0001's regrade rules (scorer PATCH, MINOR rescoring) and RFC-0033's corrected snapshots apply to it like any other task. Once that version is superseded, the task's scores freeze with that version's final scorer; a later defect gets a dated erratum appended to the closed series, and a corrected value, if any, is published beside the frozen one, never over it. Privacy withdrawals keep their existing dated notice.

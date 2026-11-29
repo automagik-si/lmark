@@ -1,6 +1,6 @@
 # RFC-0045: Submission trust tiers
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/3.0
 - **Prerequisites:** RFC-0015, RFC-0016, RFC-0018, RFC-0027, RFC-0033
 - **Decisions:** Outside intake waits for the owner's typed word. Decisions 2, 3, 6 and 8 govern container provenance, cleared material, spend and hardware-role aliases. [Decision register](README.md#decisions-2026-11-28)
@@ -60,3 +60,10 @@ Will the owner open intake, for which public tasks, and authorize a release? Whi
 
 - [Council synthesis, security RFC-012 and delivery RFC-036](../docs/council/2026-11-28-v0-council.md) · [ARC-AGI-3 boards](../docs/research/2026-11-28-prior-art.md)
 - [Integrity](0015-integrity-scan-v1.md) · [Signed trajectory](0016-tamper-evident-record.md) · [Privacy scrub](0018-publication-privacy-scrub.md) · [Five slots](0027-repeats-and-uncertainty.md) · [Roster and budget](0028-roster-and-budget.md) · [Publication rules](0033-publication-rules.md) · [Owner-local pool](0049-owner-local-held-out-task-pool.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Official evidence waits for RFC-0005
+containers; jailed results stay private. Every threshold and scale value here is an uncalibrated pilot value.
+
+- **Intake stays closed.** Opening submission intake, soliciting submissions and releasing either board each need the owner's typed word.

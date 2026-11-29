@@ -1,6 +1,6 @@
 # RFC-0051: Expert-time ladder and 80% horizon
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/3.0 capability series
 - **Prerequisites:** RFC-0027, RFC-0049 plus graded families spanning the ladder and recorded expert baselines.
 - **Owner decisions:** Expert recruitment is an outward step and waits for the owner's typed word. Machine use and export require the separate RFC-0049 authorizations. [Arca scope](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope)
@@ -69,3 +69,10 @@ Which people, time commitment, task access and machines will the owner authorize
 
 - [Decision brief and coverage review](../docs/decisions/2026-11-28-astra-brainstorm.md#proposed-rfc-scope) · [METR horizons and saturation](../docs/research/2026-11-28-prior-art.md)
 - [Exact five-slot uncertainty](0027-repeats-and-uncertainty.md) · [Owner-local custody](0049-owner-local-held-out-task-pool.md) · [Novel rules](0050-novel-rules-and-generated-variants.md) · [Completion claims](0052-self-verification-and-completion-claims.md) · [Adaptation](0053-adaptation-to-task-and-tool-changes.md) · [Learning across attempts](0054-learning-across-attempts.md) · [Graded task families](0055-fix-operate-and-research-task-families.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Official evidence waits for RFC-0005
+containers; jailed results stay private. Every threshold and scale value here is an uncalibrated pilot value.
+
+- **Owner's word.** Recruiting experts (roles, any compensation, access) waits for the owner's typed word; expert evidence stays in RFC-0049 custody and only reviewed aggregates leave it, with separate approval.

@@ -1,6 +1,6 @@
 # RFC-0043: Cross-version progress index
 
-- **Status:** Draft
+- **Status:** Accepted (2026-11-29)
 - **Version:** lmark/3.0
 - **Prerequisites:** RFC-0001, RFC-0014, RFC-0027, RFC-0028, RFC-0042
 - **Decisions:** Arca decisions 1, 2, 6 and 8. The lead selected the AA form and a fresh anchor cohort at each MAJOR under the owner's delegation. [Decision register](README.md#decisions-2026-11-28)
@@ -63,3 +63,10 @@ Which second pin can the lead reproduce on both banks with the owner's approved 
 
 - [Council synthesis, dissent RFC-0004, architecture RFC-0031, delivery RFC-034 and product's 2.x/3.x list](../docs/council/2026-11-28-v0-council.md) · [AA Progress Index](../docs/research/2026-11-28-prior-art.md)
 - [Versioning](0001-versioning-and-comparability.md) · [Frozen anchor](0014-score-contract-v1.md) · [Five slots and intervals](0027-repeats-and-uncertainty.md) · [Roster and pins](0028-roster-and-budget.md) · [Multi-task aggregation](0042-multi-task-aggregation.md)
+
+## Clarifications at acceptance (2026-11-29)
+
+Accepted by the lmark Lead under the owner's delegation (owner veto stands). Official evidence waits for RFC-0005
+containers; jailed results stay private. Every threshold and scale value here is an uncalibrated pilot value.
+
+- **Anchors.** The upper anchor is still open: a hosted system qualifies only while its immutable id, returned identity and access can be verified at each MAJOR. Until two anchors exist and calibrate on adjacent banks, RFC-0014's frozen anchor stays the only cross-version link.
