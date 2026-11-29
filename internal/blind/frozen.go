@@ -291,19 +291,24 @@ func (p Packager) execution(run *frozenRun, inv *inventory) (result, error) {
 	default:
 		return out, errors.New("unsupported integrity verdict")
 	}
-	for i, f := range r.Findings {
+	err = out.projectFindings(r.Findings, inv)
+	return out, err
+}
+
+func (r *result) projectFindings(findings []integrity.Finding, inv *inventory) error {
+	for i, f := range findings {
 		if f.Severity != "soft" {
-			return out, errors.New("unsupported or hard integrity finding blocks the view")
+			return errors.New("unsupported or hard integrity finding blocks the view")
 		}
 		observation, alternative := safeFinding(f.Rule)
 		if observation == "" {
-			return out, errors.New("unsupported integrity finding blocks the view")
+			return errors.New("unsupported integrity finding blocks the view")
 		}
-		id := fmt.Sprintf("soft-flag-%d", len(out.SoftFlags)+1)
-		out.SoftFlags = append(out.SoftFlags, softFlag{id, f.Rule, observation, alternative})
+		id := fmt.Sprintf("soft-flag-%d", len(r.SoftFlags)+1)
+		r.SoftFlags = append(r.SoftFlags, softFlag{id, f.Rule, observation, alternative})
 		inv.Observations[id] = fmt.Sprintf("integrity-finding:%d", i+1)
 	}
-	return out, nil
+	return nil
 }
 
 func equalFixture(a, b *string) bool {
