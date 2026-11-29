@@ -1,4 +1,4 @@
-"""Run W46 preflight and capture steps inside gpu-workbench."""
+"""Run W49 preflight and capture steps inside gpu-workbench."""
 import argparse
 import ctypes
 import importlib.metadata
@@ -18,7 +18,8 @@ import runtime
 MANIFEST = Path("/models/results/w38-preflight.lhzNDQ/inkling-equivalence-1/manifest.json")
 MANIFEST_SHA = "7f87b072411efbd053f5bd234ef67f689ab7c954ce740429135c6348763ae311"
 PROMPTS = (8192, 150000)
-UNIT = "w46-decode-profile"
+UNIT = "w49-decode-profile"
+GPU_UTIL = "0.97"
 NSYS = "/usr/local/bin/nsys"
 LAUNCH_OPTIONS = ("--trace=cuda,nvtx,osrt,nccl", "--cuda-graph-trace=node", "--nccl-trace=api,gpu",
                   "--cuda-event-trace=true", "--wait=all")
@@ -65,7 +66,8 @@ def preflight(output):
           "prompt_id_sha256": {count: manifest["prompts"][f"trace-{count}"]["ids_sha256"] for count in PROMPTS},
           "model_weight_sha256": manifest["builds"]["parent_checkpoint"]["shared_parent_weight_lfs_sha256"],
           "nsys": runtime.shell(NSYS, "--version"), "launch_options": LAUNCH_OPTIONS,
-          "start_options": START_OPTIONS, "warmup": "one identical 65-token request per context",
+          "start_options": START_OPTIONS, "diagnostic_gpu_memory_utilization": GPU_UTIL,
+          "warmup": "one identical 65-token request per context",
           "cache": "prefix cache on, unique salt per window and context, fixed across warmup and three passes",
           "source_sha256": {file.name: runtime.sha(file) for file in Path(__file__).parent.glob("*.py")},
           "topology": runtime.shell("nvidia-smi", "topo", "-m"),
@@ -109,7 +111,7 @@ def queues():
 
 
 def session(output):
-    return f"w46-{output.suffix[1:]}"
+    return f"w49-{output.suffix[1:]}"
 
 
 def start(output):
@@ -117,7 +119,7 @@ def start(output):
         raise ValueError("owner guard interrupted before launch")
     baseline = frozen()["builds"]["candidate"]
     log = output / "engine.log"
-    env = runtime.ENGINE_ENV | {"PYTHONPATH": str(output / "site"), "PYTHONDONTWRITEBYTECODE": "1",
+    env = runtime.ENGINE_ENV | {"GPU_UTIL": GPU_UTIL, "PYTHONPATH": str(output / "site"), "PYTHONDONTWRITEBYTECODE": "1",
                                 "W46_OUTPUT": str(output)}
     command = ["systemd-run", "--quiet", f"--unit={UNIT}",
                *(f"--setenv={k}={v}" for k, v in env.items()),
@@ -130,11 +132,13 @@ def start(output):
     queues()
     group = runtime.shell("systemctl", "show", UNIT, "--property=ControlGroup", "--value")
     pids = (Path("/sys/fs/cgroup") / group.lstrip("/") / "cgroup.procs").read_text().split()
-    argv = baseline["process_argv"]
+    argv = baseline["process_argv"].copy()
+    utilization = argv.index("--gpu-memory-utilization") + 1
+    argv[utilization] = GPU_UTIL
     observed = [pid for pid in pids if Path(f"/proc/{pid}/cmdline").exists()
                 and Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").rstrip("\0").split("\0") == argv]
     if len(observed) != 1:
-        raise ValueError("original serving process argv not found in diagnostic cgroup")
+        raise ValueError("expected 0.97 diagnostic process argv not found in diagnostic cgroup")
     settings = [line.split("with config: ", 1)[1].strip() for line in log.read_text().splitlines()
                 if "Initializing a V1 LLM engine" in line and "with config: " in line]
     (config,) = settings
@@ -211,8 +215,8 @@ def main():
     parser.add_argument("--phase", choices=("prime", "before", "trace", "after"))
     args = parser.parse_args()
     output = args.output
-    if output.parent != Path("/models/results") or not output.name.startswith("w46-decode.") or output.stat().st_mode & 0o777 != 0o700:
-        raise ValueError("expected a private W46 workbench directory")
+    if output.parent != Path("/models/results") or not output.name.startswith("w49-decode.") or output.stat().st_mode & 0o777 != 0o700:
+        raise ValueError("expected a private W49 workbench directory")
     if args.action == "snapshot":
         print(json.dumps(snapshot()))
     elif args.action == "restore":

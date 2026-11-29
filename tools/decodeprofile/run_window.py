@@ -1,4 +1,4 @@
-"""Operate a single W46 window from an hc-run terminal on the build host."""
+"""Operate the single W49 retry window from an hc-run terminal on the build host."""
 import argparse
 from pathlib import Path, PurePosixPath
 import signal
@@ -9,7 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "equivalence"))
 from window import INCUS, PYTHON, OwnerEvents, checked_snapshot, herdr_boundary, say
 from window2 import no_compute_processes, verify
 
-GO_AHEAD = "W46 brief at 854c07d via lead seat-15b239"
+from collect import UNIT
+
+GO_AHEAD = "W49 brief at 3bad25e via lead seat-15b239"
 EQUIVALENCE = "/models/results/w38-preflight.lhzNDQ/equivalence"
 
 
@@ -67,9 +69,9 @@ def operate(output):
                         run("stop")
                 finally:
                     if diagnostic_attempted:
-                        subprocess.run((*INCUS, "systemctl", "stop", "w46-decode-profile"), timeout=105)
+                        subprocess.run((*INCUS, "systemctl", "stop", UNIT), timeout=105)
                         diagnostic = subprocess.run(
-                            (*INCUS, "systemctl", "is-active", "--quiet", "w46-decode-profile"), timeout=15)
+                            (*INCUS, "systemctl", "is-active", "--quiet", UNIT), timeout=15)
                         if diagnostic.returncode == 0:
                             raise ValueError("diagnostic unit remains active after stop")
                     try:
@@ -99,8 +101,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=PurePosixPath)
     args = parser.parse_args()
-    if args.output.parent != PurePosixPath("/models/results") or not args.output.name.startswith("w46-decode."):
-        parser.error("expected a private W46 workbench directory")
+    if args.output.parent != PurePosixPath("/models/results") or not args.output.name.startswith("w49-decode."):
+        parser.error("expected a private W49 workbench directory")
     operate(args.output)
 
 

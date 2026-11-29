@@ -13,13 +13,14 @@ graph settings. Host collective ranges describe the calls made while building gr
 CUDA graph nodes and their launches for device durations. Layer boundaries inside a replayed graph require
 correlation with the pinned model's layer visits and graph nodes.
 
-Before a separately authorized window, create a fresh mode-0700 `/models/results/w46-decode.*` directory,
+For the W49 retry, create a fresh mode-0700 `/models/results/w49-decode.*` directory,
 copy this directory into it, and run the preflight in the workbench with the installed vLLM Python.
 Give that process the W38 tools directory on `PYTHONPATH`
 (`/models/results/w38-preflight.lhzNDQ/equivalence`). Use
 `collect.py <private-directory> preflight`. Start the host wrapper with
 `hc run -- nice -n 15 env PYTHONDONTWRITEBYTECODE=1 python3 tools/decodeprofile/run_window.py <private-directory>`
-after updating the wrapper's operator go-ahead to the authorization for that window.
+with the W49 authorization pinned in the wrapper. The diagnostic unit uses the serving launch script
+with `GPU_UTIL=0.97` and holds KV allocation at 5,600,000,000 bytes. The restore uses the original 0.98.
 
 The wrapper checks both owner terminals and scans for live lmark run terminals at step boundaries. It
 subscribes to owner status changes before the entry checks. It checks for empty queues and restores the
