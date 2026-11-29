@@ -73,3 +73,15 @@ Can the pinned browser adapters observe every required control from a separate d
   markup). A probe stays disabled while its navigation fails on any of them. Reason: one control would fit the
   navigator to one design, so a working viewer built another way would score "missing UI" failures. The extra
   viewers are kept with the other verifier material.
+- **Independent positives (lead ruling, 2026-11-29, after W12).** A known-good viewer counts toward the navigation
+  calibration only if it shares no page templates, markup generators or statistics code with the other positives
+  (byte-identical or derived files disqualify it) and was built without reading their sources. W10's `viewer-alt-a`
+  and `viewer-alt-b` share `pages.mjs` and `stats.mjs` with `viewer-control/1`, so they stay as extra positives (they
+  must still pass) but do not satisfy this rule. Two more positives are built clean-room by separate workers on
+  different models.
+- **Expected failures of broken controls (lead ruling, 2026-11-29).** Each broken control declares its expected failing
+  set: its target probe plus the collateral probes its mutation necessarily breaks, derived from the mutation and
+  written beside the sealed archive before the matrix runs. It must fail its target, may fail only its declared
+  collateral, and must pass everything else. `starter-only` declares the hidden-fixture cases of `viewer.bt`,
+  `viewer.pareto` and `viewer.distribution` as collateral; its public-set cases and the fixture-independent probes must
+  pass.

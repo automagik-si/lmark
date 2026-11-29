@@ -74,3 +74,14 @@ Does the 1 MiB budget admit a complete, branded control on both pinned sets? Do 
 - **Navigation.** "Missing UI on a functioning driver fails the case" applies only to a navigation plan that passed
   RFC-0012's calibration on all its known-good viewers. Before that, a case the navigator cannot reach is
   `unverified`, not `fail`.
+- **Arena sides (lead ruling, 2026-11-29, after W12).** The prompt says sides are random, and the prompt is what the
+  contestant was given, so the verifier never sets or forces side order and never reaches page state outside the
+  semantic contract. The pair is the one this RFC names; the side each run lands on is observed (by media digest) and
+  recorded. The pass permutation chooses the verifier's actions instead: which side to play first and which outcome to
+  cast (A, B, tie, both bad). The case requires no identity before the vote, the minimum viewing time enforced, the
+  vote stored, and the identities revealed after the vote matching the observed sides. A viewer that shows a different
+  pair fails the case.
+- **`viewer.tests` positive path (lead ruling, 2026-11-29).** The four assertion areas are proven externally from the
+  test runner's own output (executed test names and assertion counts) matched to the test sources the command runs,
+  with a pinned, documented rule per area. The rule is calibrated like any probe: the positives pass and
+  `no-op-tests` fails. Self-reported success without that evidence stays as the text says.
