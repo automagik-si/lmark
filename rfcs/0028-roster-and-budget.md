@@ -17,7 +17,7 @@ Register six system keys and exactly five ranked build slots per key. Fix effort
 
 ### Register the cohort
 
-The following roster and omp effort settings are **pending the owner's confirmation** under DESIGN open question 5. Nothing ranked runs until he confirms all six rows, including the exact provider releases or checkpoint and their effort mappings.
+The following roster and omp effort settings answer DESIGN open question 5; they were decided on 2026-11-29 under the owner's delegation (see Clarifications at acceptance). Exact provider releases or checkpoint and their effort mappings are pinned at registration.
 
 | Proposed system | Access proposed | Fixed omp thinking |
 |---|---|---|
@@ -68,7 +68,7 @@ Delivery wrote, “Before the first paid run: validate cost telemetry on one sys
 
 ## Open questions
 
-Which exact releases, access routes and effort mappings will the owner confirm? What ranked allowance can the pilot bills support, and how many builds stop on tokens before dollars? Record the answers with the registration.
+Which exact releases, access routes and effort mappings pin the decided roster, and when will the owner provide paid access? What ranked allowance can the pilot bills support, and how many builds stop on tokens before dollars? Record the answers with the registration.
 
 ## References
 
@@ -79,11 +79,17 @@ Which exact releases, access routes and effort mappings will the owner confirm? 
 
 ## Clarifications at acceptance (2026-11-29)
 
-Accepted by the lmark Lead under the owner's delegation (owner veto stands). The mechanism is accepted; the
-values marked pending below are the owner's words and stay proposals until he confirms them.
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
 
-- **Pending the owner.** The six releases, provider access and effort per model (proposal: high for the five paid
-  models, medium for Inkling as in the first-light profile); provider keys, quota and spend for paid pilots; the
-  ranked per-build and campaign allowances after the pilot bills. No ranked build runs and nothing is spent until he
-  confirms.
+- **Roster and effort, decided 2026-11-29** by the orchestrator seat under the owner's delegation ("whatever you decide is
+  approved, as long as everything we planned is RFC'd"; "conduct all its roadmap ... i already have decided
+  everything"), owner veto standing. The roster is the one the owner named: Opus, Fable, Sol, Astra, DeepSeek and
+  Inkling-2-Mini. Effort is high for the five paid models (what he picked by hand for Sol and Gemini in his manual
+  trio) and medium for Inkling-2-Mini (the first-light profile). Exact releases and effort mappings are pinned and
+  verified at registration as specified above.
+- **Other harnesses.** The owner's manual trio also ran the Codex and Antigravity harnesses. They are candidate
+  systems for when the harness list opens beyond omp (RFC-0037), not roster entries now.
+- **Still the owner's.** Provider keys, quota and spending: no paid run until he provides keys and says so. The
+  ranked per-build and campaign allowances are set after the pilot bills, with his approval. Runs on Claude
+  subscription models also wait for the weekly quota reset.
 - **Capped is a budget outcome**, not a seventh end state; `measurements/1` keeps its six end states.

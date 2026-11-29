@@ -75,9 +75,9 @@ Which provider tariff revisions and usage breakdowns can be verified for the con
 
 ## Clarifications at acceptance (2026-11-29)
 
-Accepted by the lmark Lead under the owner's delegation (owner veto stands). The mechanism is accepted; the
-values marked pending below are the owner's words and stay proposals until he confirms them.
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
 
-- **Pending the owner.** The reference price of US$0.15/kWh is a stated reference, not his tariff; he may replace it
-  with his own before the first cohort. Card energy only, labelled as such.
+- **Energy price, decided 2026-11-29** by the orchestrator seat under the owner's delegation, owner veto standing: the
+  published reference price is US$0.15/kWh, so local and remote boards stay comparable. The owner's own tariff may
+  become a display option later, never the published reference. Card energy only, labelled as such.
 - **Engine reads.** GPU power sampling stays read-only inside the GPU container under the existing host rules.

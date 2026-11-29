@@ -231,10 +231,10 @@ The orchestrator seat made all eight decisions under the ownerâ€™s delegation: â
 
 | Item | Where |
 |---|---|
-| Systems and reasoning effort per model (DESIGN.md open question 5) | RFC-0003 template, RFC-0028 |
+| Systems and reasoning effort per model (DESIGN.md open question 5): decided 2026-11-29 by the orchestrator seat under the owner's delegation (owner's roster; high for paid models, medium for Inkling-2-Mini). Provider keys, quota and spend stay his | RFC-0003 template, RFC-0028 |
 | Whether a scripted runner driving hc counts as the "custom agent harness" he ruled out (unconfirmed; architecture says it does not) | RFC-0003 |
 | The wording of the LGPD privacy page | RFC-0022 |
-| The composite weights | RFC-0031 |
+| The composite weights: decided 2026-11-29 by the orchestrator seat under the owner's delegation (DESIGN.md's weights) | RFC-0031 |
 | Who reviews and signs off the winning viewer (product: the owner) | RFC-0034 |
 | A root-level power sampler on his Mac, if no rootless reader is repeatable | RFC-0040 |
 | Lifting omp-only | RFC-0037 |

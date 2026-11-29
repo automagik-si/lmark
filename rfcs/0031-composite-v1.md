@@ -7,7 +7,7 @@
 
 ## Summary
 
-Give each eligible task-1 build six layer scores relative to the frozen Inkling anchor. Combine them with a weighted harmonic mean. The six weights are **pending the owner's confirmation**. No composite is published until he confirms them and the dated arena cut qualifies. Continue to show the available layers. The existing score is `score/0.3` until this RFC ships.
+Give each eligible task-1 build six layer scores relative to the frozen Inkling anchor. Combine them with a weighted harmonic mean. The six weights were decided on 2026-11-29 under the owner's delegation (see Clarifications at acceptance). No composite is published until the dated arena cut qualifies. Continue to show the available layers. The existing score is `score/0.3` until this RFC ships.
 
 ## Motivation
 
@@ -76,7 +76,7 @@ Introducing the composite changes the formula (MAJOR change class within the num
 
 ## Open questions
 
-Will the owner confirm the six proposed weights? Will the frozen anchor have positive reference measurements for every required ratio, and can the registered cut identify the run-level contrasts? Publish coverage and pending reasons with eligible evidence.
+Will the frozen anchor have positive reference measurements for every required ratio, and can the registered cut identify the run-level contrasts? Publish coverage and pending reasons with eligible evidence.
 
 ## References
 
@@ -87,11 +87,11 @@ Will the owner confirm the six proposed weights? Will the frozen anchor have pos
 
 ## Clarifications at acceptance (2026-11-29)
 
-Accepted by the lmark Lead under the owner's delegation (owner veto stands). The mechanism is accepted; the
-values marked pending below are the owner's words and stay proposals until he confirms them.
+Accepted by the lmark Lead under the owner's delegation (owner veto stands).
 
-- **Pending the owner.** The six weights (judge 25, human perception 20, probes 20, output efficiency 15, output
-  performance 10, self-use 10) are DESIGN.md's proposal. No composite is computed for publication until he
-  confirms them; private rehearsals may use them, labelled proposed.
+- **Weights, decided 2026-11-29** by the orchestrator seat under the owner's delegation ("whatever you decide is approved,
+  as long as everything we planned is RFC'd"), owner veto standing: DESIGN.md's weights for 0.9, judge 25, human
+  perception 20, probes 20, output efficiency 15, output performance 10, self-use 10. Any change is a versioned RFC
+  change.
 - **Pilot values.** The sufficiency limits come from RFC-0023 and the app components from RFC-0025; both are pilot
   values revisited through an RFC change.
