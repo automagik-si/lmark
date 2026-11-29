@@ -77,3 +77,41 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands).
 
 - **Scope.** Accepted for the 0.4 task-1 part. The 2.0 game modes stay Draft inside this RFC until RFC-0039 is
   written in full.
+
+## 2.0 game milestone — Draft
+
+- **Version:** lmark/2.0 "Game task"
+- **Prerequisites:** The Accepted 0.4 milestone above and RFC-0039. Use RFC-0024 for reference capture.
+
+### Summary and motivation
+
+A viewer can watch the exact Dusk Regatta pass behind a measurement, see a short presentation, or take the helm. The three views answer different questions. A race steered by a visitor cannot reproduce the fixed camera route. RFC-0017 supplies the capture formats and clock evidence. RFC-0039 supplies the game, route and rendered-scene gate.
+
+### Specification
+
+| Run-page link | Source and behavior |
+|---|---|
+| **Measured pass** | Attach the read-only observer before the timed reset of the public RFC-0039 benchmark route. Record the 96-second pass through its eight levels. Bind the run and seal, static output digest, seed, route digest, pass ID, gate, browser/adapter, host role, capture policy and any score snapshot to the same frame and GPU-stage ledger. Index the eight route-aligned PNGs with requested offset, actual tick/time, level and frame ID. Opening a still shows the source PNG and seeks to its time in the same pass. Show unavailable stage timings and capture gaps. |
+| **Unscored game demo** | Use the same archived game and a public seed. Script a separate presentation of the boat at dusk, buoy rounding and storm at the harbour. Give it its own route or input ledger, pass ID and playback clock. Label edits and open the demo independently of the measured-pass link. |
+| **Playable explorer** | Open the archived static game at its ordinary entry with a public course. Show keyboard and pointer controls and allow a fresh race. Verify the served digest and isolate the untrusted output under RFC-0021. The visitor's actions have no route to the verifier or the player's private step session. |
+| **Build history** | Use the Accepted 0.4 snapshot clock, signed chain, missing-slot rules and bound calculation above. Restore each intact game snapshot in a fresh sandbox. Apply RFC-0039's whole game gate to that snapshot. Index public game stills, the time-lapse and session replay by the original run and elapsed build offsets. “First working” means first observed rendered-scene gate pass. A self-play win has its own later receipt. |
+
+Use RFC-0017's time-stamped source frames, silent H.264 MP4, PNG stills, encoder pin and post-pass encoding. If an exact source frame would be lost in the 24 fps conversion, retain the source PNG and link its actual timestamp to the nearest playback frame. Label the preview accordingly. An absent recording of the measured pass has a missing reason. A later recording is a replay with a new ID. A failed gate can still have build history. Disable an unavailable explorer and explain why. A private seed, route or play transcript may have a private receipt. Only a cleared public-route pass can supply public measured media, and only for its own measurements.
+
+Follow RFC-0024 for an authorized reference batch with constant observer policy. Label build-host captures at their source. Use the original build clock for history even when a static pass is later measured on the reference GPU. Only the verified static bundle and trusted recorder enter the approved reference window. Both builder and player stay off the owner's Mac. Keep all jailed results and derivatives private. External links also require eligible container provenance, RFC-0018 clearance and the existing release authorization.
+
+### What ships the 2.0 milestone
+
+- From one gated, container-built game, open the three views. Match the explorer digest to the archived static game. Show a visitor steering it. Compare the demo and measured-pass IDs. For each of the eight measured stills, recover the source frame, route tick and ledger row from the sealed inputs. Verify one stage marked unavailable and one missing-frame case without inventing a value or image.
+- Supply an owner-authorized reference capture under RFC-0024. Record the observer overhead and its policy in the batch receipt. Demonstrate a separate replay cannot fill a missing measured-pass link and a private route never appears in a release inventory.
+- Have a second verifier recover the first-working interval from snapshot digests, original build times and game gate receipts. Include a missed slot, a failure after a pass and a game that never passes. Preserve the individual attempts and label the coverage.
+
+### Comparability, dissent and open questions
+
+Demo, explorer and first-working bounds are unscored. Compare capture or intervals with their route, clock, gate, cadence and coverage visible. Changing the camera or observer changes the measurement series under RFC-0039 and RFC-0024. The 2.0 multi-task composite is not comparable with 1.x. Per-task scores stay comparable under their frozen contracts.
+
+Architecture's “time to first working version computed offline from shadow snapshots” applies to the game gate. The original dissent on capture timing is recorded above and in RFC-0017. The open measurement question is how much the simultaneous observer costs on the reference GPU. Record that cost on calibration controls before comparing captures.
+
+### References for 2.0
+
+[Game and pass contract](0039-task-02-game.md) · [Capture formats](0017-capture-v1.md) · [Reference measurements](0024-m5-pro-protocol.md) · [Untrusted output](0021-bootstrap-site-and-untrusted-output-serving.md) · [Publication scrub](0018-publication-privacy-scrub.md)
