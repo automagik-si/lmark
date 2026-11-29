@@ -70,6 +70,7 @@ From the synthesis Conditions:
 | [0008](0008-app-gate-v1.md) | App gate v1 | Install through the logging proxy to a lockfile, build offline, serve; 200, non-blank at 1440 and 390, no console errors, hidden-set data, no outbound requests; only gated runs enter the time ranking. Ships in 0.2. | 0004, 0005 | Accepted |
 | [0009](0009-serving-tuning-protocol.md) | Serving tuning protocol | One knob at a time; output-identical knobs keep the row, output-changing knobs make a new one; keep a change only if the median of N>=3 gated runs (target 5) beats the run-to-run spread | 0006, 0008 | Accepted |
 | [0010](0010-stability-bar.md) | Stability bar | N>=3 consecutive gated runs with 0 crashes, OOMs, preemptions, relay drops and engine restarts; CV and worst-to-best ratio; one two-hour soak near 256k | 0006 | Accepted |
+| [0058](0058-serving-equivalence-and-decode-profile.md) | Serving-stack equivalence and decode profile | Equivalence gate of the NVFP4 stack against a Q8 or BF16 reference before any speed work; where each decoded token's time goes at 8k and 150k context; the knob order for 0.2 | 0006, 0009, 0010 | Draft |
 | [0011](0011-trace-replay.md) | Trace replay (optional) | Excluded from the first speed loop. Later diagnostic use requires correlation with held-out real runs | 0006 | Draft (stub) |
 
 - **Comparability:** times compare only within the same task version, system row, serving block and omp version.

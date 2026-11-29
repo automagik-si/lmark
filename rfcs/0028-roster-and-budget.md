@@ -93,3 +93,11 @@ Accepted by the lmark Lead under the owner's delegation (owner veto stands).
   ranked per-build and campaign allowances are set after the pilot bills, with his approval. Runs on Claude
   subscription models also wait for the weekly quota reset.
 - **Capped is a budget outcome**, not a seventh end state; `measurements/1` keeps its six end states.
+
+## Clarification (2026-11-29): Inkling effort is high
+
+Decided by the orchestrator seat seat-8f5c69 under the owner's delegation (owner veto stands), correcting the 0.9 answer: medium
+was a mistake. Inkling's chat template defaults to 0.9 (high) when no effort is sent, and omp's medium sends 0.7. New
+Inkling-2-Mini runs use **high**, under a new system id (`omp-19.2.1_inkling-2-mini_nvfp4_think-high`), with a new
+baseline of N >= 3. Run `01-viewer/omp-19.2.1_inkling-2-mini_nvfp4_think-medium/1` stays as it is. The roster
+table's "medium" for Inkling-2-Mini reads "high" from this date.
