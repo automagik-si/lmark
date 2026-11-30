@@ -438,7 +438,8 @@ Report `docs/reports/2026-11-29-w53-fixture-v2-run-report.md`.
 ## D plan (draft, 2026-11-30)
 
 **Draft by W54 for the lmark Lead. Zero GPU, zero engine requests: nothing below is a measurement on a D arm.** It
-binds nothing until the lead accepts it. "Verified" means read on 2026-11-30 from the live unit, the installed vLLM
+binds nothing until the lead accepts it. **Accepted by the lead on 2026-11-30 with the rulings in "Lead rulings
+on the D plan" at the end of this section.** "Verified" means read on 2026-11-30 from the live unit, the installed vLLM
 source (`0.34.1rc1.dev230+g54b5e7fa6`) or the engine log; "inferred" means derived from those and not yet observed on
 a launch. Report `docs/reports/2026-11-30-w54-d-plan-report.md`.
 
@@ -693,3 +694,32 @@ check is undefined and goes to the lead before any DSpark request is sent (about
 9. **Soak for a rejected arm.** D says to schedule RFC-0010 for each measured arm. Recommendation: run the baseline
    series first, compute the verdict when the candidate block ends, and run the two-hour soak only on a keep,
    recording the others as "stability not run: rejected". This needs a dated clarification.
+
+### Lead rulings on the D plan (2026-11-30)
+
+The lead accepts the plan: capacity, not expected gain, orders D. Rulings on the open questions:
+
+1. **Probe window first: yes**, right after series B ends and before any pair is declared, under the W38 guardrails
+   (seat-235ed3 and seat-0e3257 idle at entry, no live `lm-*`, zero requests, engine restored and verified at the end). It runs
+   the seven probes of item 1 plus one diagnostic: **`SPEC=1` at `MAX_LEN=8448`**, boot and draft acceptance only
+   (the five W48 coding prompts, greedy, cap 1,024, acceptance read from the engine's speculative-decoding metrics).
+   It answers whether DSpark boots on SM89 at all and whether its acceptance is worth a capacity change. It is not a
+   D arm, times nothing and is labelled diagnostic.
+2. **Conv-tail: not under this plan.** The tooling worker reads the `INKLING_CONV_TAIL` patch's state (zero GPU:
+   complete or not, what it changes, which tests cover it) and reports it. Whether to probe or open it is the
+   owner's decision, taken after the probe window, with the DSpark boot and acceptance readings in hand.
+3. **Series B is the pilot**, not a D baseline arm. Each pair gets one fresh baseline series declared with it.
+4. **Prefill chunk 1280**: if B's MAD exceeds 1% of its median, the arm is recorded "feasible, not timed" (its
+   expected gain cannot be resolved); otherwise a three-attempt screening pair under RFC-0009 section 1.
+5. **All-reduce: refresh** the PCIe IPC failure in the probe window, then record the row unavailable.
+6. **DSpark greedy precondition adopted.** If the frozen launch does not reproduce W48's five greedy completions,
+   no DSpark request is sent and the lead takes the question to the owner.
+7. **Label: the slug** `rfc0058_d=a-failed-gate3_cleared-optest-fixture-v2` in `--label`, the full sentence in the
+   plan, the series log and every report; the tooling worker checks that `lmark go --label` accepts the slug.
+8. **DSpark system row:** the pinned worktree at `e3f4499` plus one commit that adds only the `systems/*.json` file;
+   both commits and the runner binary's SHA-256 go in the plan.
+9. **Soak only on a keep** (dated clarification of D's "for each measured arm"): a rejected or inconclusive arm is
+   recorded "stability not run: rejected".
+
+Next: one zero-GPU worker builds T1 to T5 and the probe tool, with tests, and asks the lead for the GPU go once
+series B has ended.
