@@ -161,3 +161,23 @@ at a shared prefix that is not a prompt end gets no hit by design, and on a ~1.0
 junction-pin (unscored setup, expected 0), shared-prefix-cached, generate, extension-cached, extension-cold. Criteria
 unchanged on the three scored cached requests. CPU replay: frozen and fixed 150,016 / 149,952 / 149,952 cached,
 unfixed 0 / 0 / 0.
+
+## Fixed route C result (W59, 2026-11-30): the full gate passes; series prepared
+
+Windows 17:02:48-17:08:19 (stopped on the tool's own log-proof rule; logging fixed) and 17:08:50-17:42:11 UTC.
+Report `docs/reports/2026-11-30-w59-conv-tail-fix-report.md`; evidence `/models/results/d-dspark-fit-c-fix-seqs4.AfLvBu`.
+
+- **The fix**: `ConvTailBoundaryManager` keeps patch 6's tail-only allocation and also backs the conv block ending on
+  each 64-token boundary; retention and hits are then the plain sliding-window rules. Overlay
+  `lmark_conv_tail_fix.py` SHA-256 `2129100c...d33b`, loaded only by the DSpark unit (`PYTHONPATH` plugin); the frozen
+  engine is byte-identical (frozen-proof before and after). The runner does not hash it, so every run carries the
+  label `conv_tail_fix=<SHA-256>`.
+- **Fit**: `KV_BYTES` 5,250,000,000 (+102 pages per request for the fix), KV line 262,438 tokens at 1.00x, the
+  262,080-token request admitted, headroom 291 / 272 MiB per card. Acceptance and decode speed equal W58's (1.56x).
+- **gate/3 (a)**: pass, all groups. **Prefix-cache check**: pass, every scored request exactly the pre-registered
+  count (150,016 / 149,952 / 149,952), cached wall time 0.16-0.30 s against 87 s cold, cached vs cold mean KL 1.2e-10.
+- **fixture-v2 with DSpark**: pass, 39 of 40 (Q8 40 of 40), 0 loops, 0 caps; all four pre-registered bars hold. The
+  failure is `dependencies` seed 983034036 (complete answer, failing test).
+- **Limit**: the pool holds 1.00x of a full request, so only one long context stays cached at a time.
+- **Series**: pinned worktree `series-02-d59` (runner `e3f4499` + `7dfa8f37` adding only the system file), binary
+  `cd2b369b...`, script `~/.local/share/lmark/lead/series-d59.sh` (`e968b362...`), dry run passed (worker and lead).
