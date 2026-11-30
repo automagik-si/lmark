@@ -173,6 +173,37 @@ class Stages(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 window_d.main()
 
+    def test_the_series_script_reaches_the_workbench_only_through_these_commands(self):
+        directory = PurePosixPath("/models/results/d-series-d59.AbC123")
+        route = "dspark-fit-c-fix-seqs4"
+        tools = f"{directory}/equivalence/series_engine.py"
+        cases = {("enter",): (tools, "enter", str(directory)),
+                 ("start", route): (tools, "start", str(directory), "--arm", route),
+                 ("verify", route, "before-1"): (tools, "verify", str(directory), "--arm", route, "--tag", "before-1"),
+                 ("restore",): (tools, "restore", str(directory))}
+        for arguments, expected in cases.items():
+            command = window_d.series_command(directory, *arguments)
+            self.assertEqual((command[:len(window_d.WRAPPER)], command[len(window_d.WRAPPER):]),
+                             (window_d.WRAPPER, expected))
+        refused = (("start",), ("verify", route), ("enter", route), ("stop",), ("start", "prefill-chunk-1280"),
+                   ("restore", route, "x"))
+        for arguments in refused:
+            with self.subTest(arguments=arguments), self.assertRaises((ValueError, TypeError)):
+                window_d.series_command(directory, *arguments)
+        with self.assertRaises(ValueError):
+            window_d.series_command(PurePosixPath("/models/results/d-fitc.AbC123"), "enter")
+
+    def test_series_labels_carry_the_route_max_seqs_and_the_fix_digest_in_runner_form(self):
+        labels = window_d.series_labels("dspark-fit-c-fix-seqs4")
+        digest = window_d.arm_file("dspark-fit-c-fix-seqs4")["overlay"]["sha256"]
+        self.assertEqual(labels, {"rfc0058_d": window_d.LABEL, "rfc0059": window_d.DSPARK_LABEL,
+                                  "rfc0059_route": "C", "max_seqs": "4", "conv_tail_fix": digest})
+        # The pinned runner's schema: label keys are lowercase (so MAX_SEQS travels as max_seqs).
+        for key in labels:
+            self.assertRegex(key, r"^[a-z0-9_.-]+$")
+        self.assertEqual(window_d.series_labels("dspark-fit-b"), {
+            "rfc0058_d": window_d.LABEL, "rfc0059": window_d.DSPARK_LABEL, "rfc0059_route": "B"})
+
     def test_label_is_the_mandatory_d_sentence(self):
         self.assertEqual(window_d.LABEL, "NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
                                          "D cleared via Patch 5 op-test + fixture-v2")

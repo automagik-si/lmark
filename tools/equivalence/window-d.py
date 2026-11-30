@@ -8,6 +8,10 @@
   window-d.py fitc <dir> --go-ahead <ref>          the RFC-0059 route C probes (A and B together)
   window-d.py <arm> <dir> --go-ahead <ref>         one arm, or one RFC-0059 route: launch, capacity proof, re-gate
                                                    (a route with the conv-tail fix first takes its fit readings)
+  window-d.py series-entry <dir>                   the W38 entry checks for series-d59.sh: owner terminals, no lmark run
+  window-d.py series-engine <dir> <action> <route> [tag]
+                                                   series_engine.py on the workbench: enter, start, verify <tag>, restore
+  window-d.py series-labels <route>                the run labels of a DSpark series, one `--label k=v` per line
 
 Every window starts from the verified frozen launch, stops it, and ends by restoring and
 verifying it (argv, six patch digests, config digest, 262144). Nothing here times a run.
@@ -121,6 +125,32 @@ def arm_stages(directory, arm):
     if "greedy-token-match" in arm["regate"]:
         stages.append(("greedy-speculative", tool(directory, "dspark_greedy.py", "speculative", directory)))
     return stages
+
+
+SERIES_ACTIONS = ("enter", "start", "verify", "restore")
+
+
+def series_command(directory, action, route=None, tag=None):
+    """One series_engine.py action in the staged series directory."""
+    check_directory(SERIES, directory)
+    if action not in SERIES_ACTIONS or (action in ("start", "verify")) != bool(route) or (action == "verify") != bool(tag):
+        raise ValueError("series-engine <dir> enter | start <route> | verify <route> <tag> | restore")
+    arm = arm_file(route) if route else None
+    if arm is not None and "route" not in arm:
+        raise ValueError(f"{route} is not an RFC-0059 route launch")
+    return tool(directory, "series_engine.py", action, directory, *(("--arm", route) if route else ()),
+                *(("--tag", tag) if tag else ()))
+
+
+def series_labels(route):
+    """What every run of a DSpark series carries, as the pinned runner takes it: lowercase keys, key=value."""
+    arm = arm_file(route)
+    labels = {"rfc0058_d": LABEL, "rfc0059": DSPARK_LABEL, "rfc0059_route": arm["route"]}
+    if arm["route"] == "C":
+        labels["max_seqs"] = arm["env"]["MAX_SEQS"]
+    if arm.get("overlay"):
+        labels["conv_tail_fix"] = arm["overlay"]["sha256"]
+    return labels
 
 
 def check_directory(mode, directory):
@@ -313,6 +343,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("mode", help="stage, probe, diag, fit, or an arm name from arms/")
     parser.add_argument("directory", help="the staged private directory, or the mode to stage")
+    parser.add_argument("rest", nargs="*", help="for series-engine: the action, the route launch and a tag")
     parser.add_argument("--go-ahead", help="reference to the lead's explicit GPU approval")
     parser.add_argument("--dry-run", action="store_true", help="print the stages and run nothing")
     args = parser.parse_args()
@@ -321,6 +352,20 @@ def main():
         return 0
     if args.mode == SERIES:
         parser.error("the series is started by series-d59.sh, not as a window")
+    if args.mode == "series-labels":
+        for key, value in series_labels(args.directory).items():
+            print(f"{key}={value}")
+        return 0
+    if args.mode == "series-entry":
+        check_directory(SERIES, PurePosixPath(args.directory))
+        herdr_boundary()
+        return 0
+    if args.mode == "series-engine":
+        command = series_command(PurePosixPath(args.directory), *args.rest)
+        if args.dry_run:
+            print(" ".join(command))
+            return 0
+        return subprocess.run(command).returncode
     if not args.go_ahead and not args.dry_run:
         parser.error("a window needs --go-ahead with the lead's approval")
     try:

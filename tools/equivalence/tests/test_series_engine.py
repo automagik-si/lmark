@@ -88,7 +88,7 @@ class SeriesEngine(unittest.TestCase):
               patch.object(arm_runtime, "arm_stack", return_value=state)):
             return series_engine.verify(self.directory, self.arm, tag)
 
-    def test_every_run_boundary_checks_invocation_argv_and_an_idle_queue(self):
+    def test_every_run_boundary_checks_invocation_and_argv_and_records_the_queue(self):
         self.start()
         record = self.verify(route(self.arm))
         self.assertEqual((record["ok"], record["changed"], record["invocation"]), (True, [], "route-1"))
@@ -99,8 +99,9 @@ class SeriesEngine(unittest.TestCase):
         other = route(arm_runtime.load_arm("dspark-fit-c-seqs2"))
         with self.assertRaisesRegex(ValueError, "process_argv"):
             self.verify(other | {"invocation": "route-1"}, "before-2")
-        with self.assertRaisesRegex(ValueError, "busy at a run boundary"):
-            self.verify(route(self.arm, queue={"running": 0.0, "waiting": 1.0}), "after-2")
+        # The owner's terminals share the launch during the series: a busy queue is recorded, not a failure.
+        busy = self.verify(route(self.arm, queue={"running": 0.0, "waiting": 1.0}), "after-2")
+        self.assertEqual((busy["ok"], busy["queue_idle"], record["queue_idle"]), (True, False, True))
         # A tag is used once: a verification never overwrites another.
         with self.assertRaises(FileExistsError):
             self.verify(route(self.arm))
