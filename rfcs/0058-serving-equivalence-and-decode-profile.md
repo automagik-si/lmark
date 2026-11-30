@@ -756,3 +756,18 @@ DSpark at `MAX_LEN=8448` with `KV_BYTES=2000000000`, against the non-speculative
 W48 greedy coding prompts each, for acceptance, single-stream decode speed and greedy token-ID match. It decides
 whether a capacity change to reach DSpark at 262,144 (conv-tail plus further memory changes, more than one field and
 outside D's table) is worth a new RFC; that RFC and the conv-tail decision are the owner's.
+
+### DSpark short-context diagnostic (W56, 2026-11-30, window 11:14:24-11:19:16 UTC): faster, not lossless
+
+Not a D arm; no agent run timed. `MAX_LEN=8448 KV_BYTES=2000000000`, the only argv difference `--speculative-config`
+(DSpark, 7 drafts); five W48 coding prompts, greedy, cap 1,024, cold. **Decode 1.49x the non-speculative launch**
+(median of five, 1.25 to 1.72; 87.1 against 58.7 tokens/s overall); acceptance 33.2% of draft tokens, 2.33 accepted
+per draft; one draft-and-verify step 38.1 ms against 17.0 ms for a plain step. **The greedy token-ID check fails**:
+all five prompts diverge, first at output positions 97, 128, 176, 220 and 313, while the non-speculative launch at
+8,448 reproduced W48's rows exactly. DSpark adds about 1,036 MiB per card; at the frozen `KV_BYTES` it would need
+about 16,425 MiB against a 16,380 MiB card (arithmetic). Engine restored and verified (invocation `9bfc60d3...`).
+Report `docs/reports/2026-11-30-w56-dspark-diagnostic-report.md`.
+
+**Lead reading.** Under D, DSpark can only ever be a new system row (its greedy output is not the target's), and at
+262,144 it needs a memory change of more than one field. Whether to open that as its own RFC is the owner's
+decision (asked 2026-11-30). Until then, 0.2's task-1 number is series B: median 2 h 52 min, provisional.
