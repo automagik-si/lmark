@@ -153,3 +153,11 @@ The owner chose to fix the conv-tail prefix-cache rule and re-gate instead of cl
 4. **Series** as section 3, with the launch run as `serve-agent` (clarification above) and the fix's digest in
    every run's record. The owner's rule (2026-11-30): no loss of quality or speed; a row that loses either against
    series B is not adopted.
+
+**Prefix-cache instrument revision (W59, lead-approved before its GPU window).** W59 replayed W58's seven-request plan
+on the engine's own KV manager code (CPU) and found it cannot pass on any launch, frozen included: the first request
+at a shared prefix that is not a prompt end gets no hit by design, and on a ~1.00x pool the cold request sent between
+`generate` and `extension-cached` evicts the cache. Revised order: shared-prefix-cold, seed, repeat-cached,
+junction-pin (unscored setup, expected 0), shared-prefix-cached, generate, extension-cached, extension-cold. Criteria
+unchanged on the three scored cached requests. CPU replay: frozen and fixed 150,016 / 149,952 / 149,952 cached,
+unfixed 0 / 0 / 0.
