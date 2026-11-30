@@ -111,6 +111,33 @@ python3 -B tools/equivalence/window-d.py prefill-chunk-1280 "$R" --go-ahead <lea
 `tools/equivalence`. `--dry-run` prints the stages and runs nothing. A probe that is refused at startup is a
 reading and exits 0; its refusal text is in `<probe>.json` and the whole launch log in `<probe>.serve.log`.
 
+## Run an RFC-0059 window (DSpark at 262,144)
+
+RFC-0059 makes DSpark fit at 262,144 by one of two routes and judges it on quality, as a new system row. A route
+launch is an arm file with `"rfc": "0059"`. It may change only the variables its route names, and it runs as its
+own unit `lmark-dspark` (log `/models/logs/lmark-dspark.log`), never as `serve-agent`.
+
+| File | Role |
+| --- | --- |
+| `arms/dspark-fit-a-seqs{4,2,1}.json` | Route A: `SPEC=1`, a lower `MAX_SEQS`, `KV_BYTES=6000000000`. |
+| `arms/dspark-fit-b.json` | Route B: `SPEC=1`, `INKLING_CONV_TAIL=1`, `KV_BYTES=5140000000`. |
+| `arms/dspark-fit-window.json` | The probe window: route A from the largest `MAX_SEQS` down, stopping at the first that fits, then route B, then the frozen launch restored. |
+| `capacity.py` | `predict(..., dspark, conv_tail)` and `predict_memory` hold the arithmetic behind those values. With DSpark a KV page is 9/8 MiB. |
+| `probe.py --plan dspark-fit-window` | A `route` probe reads the KV line, argv and environment, the 262,080-token admission, the five W56 short prompts and peak card memory, and records `fits`. The frozen step writes `choice.json`: A if it fits, else B. |
+| `prefix_cache.py` | Route B only: three cached requests on the frozen 150,000-token prompt, each scored against its cold twin with gate/3's six-bin KL. |
+
+```bash
+# Probe both routes. No agent run is timed.
+R=$(python3 -B tools/equivalence/window-d.py stage fit)
+python3 -B tools/equivalence/window-d.py fit "$R" --go-ahead <lead message>
+
+# Quality gate of the chosen route, in a second window: capacity proof, gate/3 (a), the prefix-cache check
+# (route B), then fixture-v2 with DSpark on. There is no greedy check: W56 already recorded that it fails.
+R=$(python3 -B tools/equivalence/window-d.py stage dspark-fit-b)
+python3 -B tools/equivalence/window-d.py dspark-fit-b "$R" --go-ahead <lead message>
+```
+
 Run the tests from this directory with `python3 -B -m unittest tests.test_gate2 tests.test_gate3
-tests.test_arm_runtime tests.test_capacity tests.test_dspark_greedy tests.test_probe tests.test_window_d`, and from
-`fixture-v2` with `PYTHONPATH=.. python3 -B -m unittest test_collection test_confidence test_detector test_arm`.
+tests.test_arm_runtime tests.test_capacity tests.test_dspark_greedy tests.test_probe tests.test_window_d
+tests.test_prefix_cache`, and from `fixture-v2` with `PYTHONPATH=.. python3 -B -m unittest test_collection
+test_confidence test_detector test_arm`.

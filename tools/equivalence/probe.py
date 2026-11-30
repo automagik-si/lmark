@@ -9,6 +9,11 @@ is the lead's diagnostic (ruling 1): boot and draft acceptance only, not a D arm
 `--plan dspark-diag-window` is the W56 short-context diagnostic: the same five prompts on a
 non-speculative and a DSpark launch at 8,448, with the engine's decode time per request and
 a token-by-token comparison. Its frozen step restores and verifies; it sends no request.
+
+`--plan dspark-fit-window` is the RFC-0059 probe window: DSpark at 262,144 on route A
+(lower MAX_SEQS, more KV) and route B (conv-tail, less KV). A `route` probe takes the
+readings of RFC-0059 section 1 and says whether the launch fits; the frozen step then
+applies the choice rule (A if it fits, else B) and writes `choice.json`.
 """
 import argparse
 import hashlib
@@ -28,12 +33,19 @@ import runtime
 HERE = Path(__file__).resolve().parent
 PLAN = HERE / "arms" / "probe-window.json"
 # Each plan runs only in a directory staged for its window.
-PLANS = {"probe-window": "d-probe.", "dspark-diag-window": "d-diag."}
+PLANS = {"probe-window": "d-probe.", "dspark-diag-window": "d-diag.", "dspark-fit-window": "d-fit."}
 UNIT = "d-probe"
-KINDS = ("boot", "diagnostic", "frozen")
+KINDS = ("boot", "diagnostic", "route", "frozen")
 LABELS = {"boot": "capacity probe, no timing; not a D result",
           "diagnostic": "diagnostic (lead ruling 1), no timing; not a D arm",
+          "route": "RFC-0059 route probe (DSpark new system row; greedy check failed, W56), no agent run timed",
           "frozen": "frozen launch, full-length admission request, no timing"}
+# W56's two launches at 8,448: the numbers a route probe's five short prompts are read against.
+W56 = Path("/models/results/d-diag.yuEjxA")
+W56_SHA = {"dspark-8448": "ae9292ab8e1286ea3bc492b6e0ee9a25b05d61dd2f24f84e5f7bc82576203038",
+           "nospec-8448": "ef0882e85548fd1edfbac9bb391b3da31200381232e7f80bcf703b1704af1174"}
+CHOICE_RULE = ("RFC-0059 section 1: route A if it fits (the largest MAX_SEQS probed that fits), else route B; "
+               "if neither fits, the RFC closes with that result")
 SPEC_COUNTERS = ("vllm:spec_decode_num_drafts", "vllm:spec_decode_num_draft_tokens",
                  "vllm:spec_decode_num_accepted_tokens", "vllm:spec_decode_num_verified_tokens")
 POSITION = re.compile(r'^vllm:spec_decode_num_(accepted|verified)_tokens_per_pos(?:_total)?\{([^}]*)\} ([\d.eE+-]+)$',
@@ -56,16 +68,21 @@ def load_plan(path=PLAN, arms=arm_runtime.ARMS):
     for probe in plan["probes"]:
         if probe["kind"] not in KINDS or ("arm" in probe) == ("env" in probe):
             raise ValueError(f"{probe.get('name')}: a probe names one kind and either an arm or an env delta")
-        env = arm_runtime.load_arm(probe["arm"], arms)["env"] if "arm" in probe else probe["env"]
-        probes.append(probe | {"env": env})
+        arm = arm_runtime.load_arm(probe["arm"], arms) if "arm" in probe else {"env": probe["env"]}
+        if (probe["kind"] == "route") != ("route" in arm):
+            raise ValueError(f"{probe.get('name')}: a route probe names an RFC-0059 route launch, and only it does")
+        probes.append(probe | {"env": arm["env"]} | ({"route": arm["route"]} if "route" in arm else {}))
     names = [probe["name"] for probe in probes]
     if (len(set(names)) != len(names) or probes[-1]["kind"] != "frozen" or probes[-1]["env"]
             or [probe["kind"] for probe in probes].count("frozen") != 1):
         raise ValueError("probe names must be unique and the window must end on the frozen launch")
     for probe in probes:
+        earlier = names[:names.index(probe["name"])]
         other = probe.get("compare_with")
-        if other is not None and other not in names[:names.index(probe["name"])]:
+        if other is not None and other not in earlier:
             raise ValueError(f"{probe['name']}: compare_with names a probe that does not run before it")
+        if any(name not in earlier for name in probe.get("unless_fit", ())):
+            raise ValueError(f"{probe['name']}: unless_fit names a probe that does not run before it")
     return probes
 
 
@@ -73,6 +90,12 @@ def prediction(probe):
     """The D plan's prediction for a probe, with the page arithmetic where the plan gives a formula."""
     predicted = dict(probe["prediction"])
     formula = predicted.pop("formula", None)
+    if probe["kind"] == "route":
+        # A route's arithmetic follows from its own launch values, so the plan cannot drift from them.
+        env = arm_runtime.merged(probe["env"])
+        formula = {"kv_bytes": int(env["KV_BYTES"]), "dspark": env.get("SPEC") == "1",
+                   "conv_tail": env.get("INKLING_CONV_TAIL") == "1"}
+        predicted["memory"] = capacity.predict_memory(formula["kv_bytes"], int(env["MAX_SEQS"]))
     if formula:
         # A value the plan states outright wins over the arithmetic (for example an unknown boot).
         predicted = capacity.predict(int(arm_runtime.merged(probe["env"])["MAX_LEN"]), **formula) | predicted
@@ -165,6 +188,100 @@ def compare_runs(target, emitted):
             else None}
 
 
+def w56_record(name):
+    """One of W56's two saved launches, checked against its digest."""
+    import gate
+    import gate2
+    gate2.pinned(W56 / f"{name}.json", W56_SHA[name])
+    return gate.read(W56 / f"{name}.json")
+
+
+def memory_reading(predicted, peak):
+    """Card 0's peak against the predicted range (MiB)."""
+    low, high = predicted["peak_mib"]
+    used = peak.get("0")
+    if used is None:
+        return {"predicted_peak_mib": [low, high], "peak_mib": None, "memory_prediction": "no reading"}
+    return {"predicted_peak_mib": [low, high], "peak_mib": used,
+            "memory_prediction": "below" if used < low else "above" if used > high else "within",
+            "difference_mib": used - low if used < low else used - high if used > high else 0}
+
+
+def route_readings(output, record, gate, log):
+    """RFC-0059 section 1 on a booted route launch: KV line, argv and environment, admission, five prompts."""
+    probe, env, kv = record["probe"], record["unit_environment"], record["kv_capacity_parsed"]
+    settings = record["launch"]["settings"]
+    checks = record["checks"] = {
+        "kv_line": bool(kv) and kv["max_model_len"] == arm_runtime.MAX_LEN
+        and kv["tokens"] >= arm_runtime.MAX_LEN and kv["concurrency"] >= 1.0,
+        "max_model_len": record["model"]["max_model_len"] == arm_runtime.MAX_LEN,
+        "argv": record["argv_matches_expected"] is True,
+        "drafter_and_bf16_kv": "method='dspark'" in settings and "dtype=torch.bfloat16" in settings
+        and "kv_cache_dtype=auto" in settings}
+    passthrough = {key: value for key, value in probe["env"].items() if key not in arm_runtime.SCRIPT_KEYS}
+    try:
+        _, _, unit_env, environment = arm_runtime.unit_state(UNIT)
+    except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+        unit_env, environment = None, {}
+        record["unit_state_error"] = f"{type(exc).__name__}: {exc}"[:600]
+    record["observed_unit_environment"] = unit_env
+    record["process_environment"] = {key: environment.get(key) for key in passthrough}
+    checks["unit_environment"] = unit_env is not None and sorted(unit_env) == sorted(
+        f"{key}={value}" for key, value in env.items())
+    checks["process_environment"] = record["process_environment"] == passthrough
+    name = f"{probe['name']}-capacity"
+    try:
+        record["admission_exit"] = capacity.run(output, name=name, log=log)
+    except Exception as exc:  # an engine that dies on the request is the reading
+        record["admission_error"] = f"{type(exc).__name__}: {exc}"[:2000]
+    saved = output / f"{name}.json"
+    admission = gate.read(saved) if saved.exists() else {}
+    record["admission"] = {key: admission.get(key) for key in
+                           ("utc_start", "utc_end", "admitted", "finish_reason", "prompt_tokens", "preemptions",
+                            "oom_lines", "memory", "checks", "passed", "error")}
+    checks["admission"] = admission.get("passed") is True
+    if subprocess.run(("systemctl", "is-active", "--quiet", UNIT)).returncode == 0:
+        diagnose(output, record, gate, arm_runtime.frozen_manifest())
+        record["w56"] = {side: compare_runs(w56_record(side), record) for side in W56_SHA}
+    rows = record.get("requests", {})
+    checks["short_prompts"] = (tuple(rows) == dspark_greedy.SLOTS and all("tokens" in row for row in rows.values())
+                               and "diagnostic_error" not in record
+                               and bool((record.get("acceptance") or {}).get("draft_tokens")))
+
+
+def choose(output, probes, gate):
+    """Apply the RFC-0059 choice rule to the saved route records. Route A probes run largest MAX_SEQS first."""
+    rows = []
+    for probe in probes:
+        if probe["kind"] != "route":
+            continue
+        path = output / f"{probe['name']}.json"
+        record = gate.read(path) if path.exists() else {}
+        rows.append({"probe": probe["name"], "arm": probe["arm"], "route": probe["route"],
+                     "status": record.get("status"), "fits": record.get("fits"),
+                     "checks": record.get("checks"), "headroom_mib": record.get("headroom_mib")})
+    complete = all(row["status"] in ("complete", "skipped") for row in rows)
+    chosen = next((row for route in ("A", "B") for row in rows if row["route"] == route and row["fits"] is True),
+                  None) if complete else None
+    return {"rule": CHOICE_RULE, "complete": complete, "probes": rows,
+            "route": chosen["route"] if chosen else None, "arm": chosen["arm"] if chosen else None}
+
+
+def skip_probe(output, probe, gate):
+    """A route A launch is not tried once a larger MAX_SEQS has fitted."""
+    fitted = [name for name in probe.get("unless_fit", ())
+              if (output / f"{name}.json").exists() and gate.read(output / f"{name}.json").get("fits") is True]
+    if not fitted:
+        return None
+    record = {"probe": probe, "label": LABELS[probe["kind"]], "status": "skipped", "fits": None,
+              "skipped_because": f"{fitted[0]} fits", "utc_start": gate.stamp(), "utc_end": gate.stamp()}
+    path = output / f"{probe['name']}.json"
+    with path.open("x"):
+        pass
+    gate.write(path, record)
+    return record
+
+
 def observed_argv(unit):
     try:
         return arm_runtime.unit_state(unit)[1]
@@ -253,10 +370,22 @@ def launch_probe(output, probe, gate):
                     if probe.get("compare_with"):
                         record["comparison"] = compare_runs(
                             gate.read(output / f"{probe['compare_with']}.json"), record)
+                elif probe["kind"] == "route":
+                    gate.write(path, record)
+                    route_readings(output, record, gate, log)
             else:
                 record["refusal"] = arm_runtime.refusal(text)
             record["memory"] = memory.close()
         record["reading"] = reading(record["prediction"], booted, kv)
+        if probe["kind"] == "route":
+            # Headroom is against memory.total, over the whole launch, requests included.
+            total, peak = arm_runtime.card_total(), record["memory"]["peak_mib_per_card"]
+            record["headroom_mib"] = {card: total[card] - used for card, used in peak.items()}
+            checks = record.setdefault("checks", {})
+            checks["booted"] = booted
+            checks["headroom"] = bool(peak) and min(record["headroom_mib"].values()) >= capacity.HEADROOM_MIB
+            record["reading"] |= memory_reading(record["prediction"]["memory"], peak)
+            record["fits"] = all(checks.values())
         record["status"] = "complete"
     except Exception as exc:
         record["error"] = f"{type(exc).__name__}: {exc}"[:2000]
@@ -313,8 +442,9 @@ def frozen_probe(output, probe, gate):
 
 
 def summary(record):
-    keys = ("label", "outcome", "booted", "startup_kv_line", "refusal", "memory", "startup_memory", "reading",
-            "acceptance", "comparison", "diagnostic_error", "admission", "utc_start", "utc_end", "error")
+    keys = ("label", "status", "skipped_because", "outcome", "booted", "startup_kv_line", "refusal", "memory",
+            "startup_memory", "reading", "checks", "headroom_mib", "fits", "acceptance", "comparison",
+            "diagnostic_error", "admission", "admission_error", "choice", "utc_start", "utc_end", "error")
     return {"probe": record["probe"]["name"]} | {key: record[key] for key in keys if key in record}
 
 
@@ -339,7 +469,14 @@ def main():
     if (output / "operator-stop").exists():
         raise ValueError("operator stopped the window at a request boundary")
     import gate
-    record = (frozen_probe if probe["kind"] == "frozen" else launch_probe)(output, probe, gate)
+    record = skip_probe(output, probe, gate) or (
+        frozen_probe if probe["kind"] == "frozen" else launch_probe)(output, probe, gate)
+    if probe["kind"] == "frozen" and any(item["kind"] == "route" for item in probes):
+        # The engine is restored and verified; now the choice follows mechanically from the saved records.
+        record["choice"] = choose(output, probes, gate)
+        with (output / "choice.json").open("x"):
+            pass
+        gate.write(output / "choice.json", record["choice"])
     print(json.dumps(summary(record), indent=2))
     return 0
 

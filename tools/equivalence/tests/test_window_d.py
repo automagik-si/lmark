@@ -41,6 +41,42 @@ class Stages(unittest.TestCase):
         with self.assertRaises(ValueError):
             window_d.check_directory("diag", PurePosixPath("/models/results/d-probe.AbC123"))
 
+    def test_fit_window_probes_route_a_then_b_then_restores(self):
+        directory = PurePosixPath("/models/results/d-fit.AbC123")
+        plan = window_d.PLANS["fit"]
+        names = window_d.probe_names(plan)
+        self.assertEqual(names, ["a-seqs4", "a-seqs2", "a-seqs1", "b", "frozen"])
+        for name, tail in scripts(window_d.probe_stages(directory, names, plan)):
+            self.assertEqual(tail, (f"{directory}/equivalence/probe.py", "--plan", "dspark-fit-window", name,
+                                    str(directory)))
+        self.assertEqual(window_d.check_directory("fit", directory), directory)
+        self.assertIn("DSpark new system row; greedy check failed (W56)", window_d.label("fit"))
+        self.assertEqual(window_d.label("probe"), window_d.LABEL)
+
+    def test_route_regate_runs_on_its_own_unit_without_the_greedy_check(self):
+        for name, route in (("dspark-fit-a-seqs2", "A"), ("dspark-fit-b", "B")):
+            with self.subTest(route=route):
+                directory = PurePosixPath(f"/models/results/d-{name}.AbC123")
+                arm = window_d.arm_file(name)
+                stages = scripts(window_d.arm_stages(directory, arm))
+                expected = ["arm-snapshot", "capacity", "gate3-seed", "gate3-candidate", "gate3-score",
+                            "fixture-v2-seed", "fixture-v2-ready", "fixture-v2-nvfp4", "fixture-v2-score"]
+                if route == "B":
+                    # The cheap check runs before the 40 slots.
+                    expected.insert(5, "prefix-cache")
+                self.assertEqual([stage for stage, _ in stages], expected)
+                by_name = dict(stages)
+                tools = f"{directory}/equivalence"
+                self.assertEqual(by_name["arm-snapshot"], (f"{tools}/arm_runtime.py", "snapshot", "--arm", name))
+                self.assertEqual(by_name["capacity"],
+                                 (f"{tools}/capacity.py", str(directory), "--log", "/models/logs/lmark-dspark.log"))
+                if route == "B":
+                    self.assertEqual(by_name["prefix-cache"], (f"{tools}/prefix_cache.py", str(directory)))
+                self.assertEqual(window_d.unit_of(arm), "lmark-dspark")
+                self.assertTrue(window_d.label(name, arm).endswith(
+                    f"DSpark new system row; greedy check failed (W56); rfc0059_route={route}"))
+                self.assertTrue(window_d.label(name, arm).startswith(window_d.LABEL))
+
     def test_arm_regate_follows_the_d_plan_order(self):
         directory = PurePosixPath("/models/results/d-prefill-chunk-1280.AbC123")
         stages = scripts(window_d.arm_stages(directory, window_d.arm_file("prefill-chunk-1280")))

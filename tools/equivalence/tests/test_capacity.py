@@ -36,6 +36,66 @@ class PageArithmetic(unittest.TestCase):
         self.assertEqual(capacity.largest_chunk(262144), 1344)
         self.assertEqual(capacity.in_flight(1024, True), 2048)
 
+    def test_drafter_pages_are_nine_eighths_and_reproduce_every_dspark_reading(self):
+        # W56 at 8,448 with 2e9, W55 at 8,448 with 5.6e9, and W55's refusal at 262,144 (5.58 GiB needed).
+        self.assertEqual(capacity.page_bytes(), 1048576)
+        self.assertEqual(capacity.page_bytes(True), 1179648)
+        for kv_bytes, tokens in ((2000000000, 12888), (5600000000, 36096)):
+            predicted = capacity.predict(8448, kv_bytes=kv_bytes, dspark=True)
+            self.assertEqual((predicted["pages_needed"], predicted["kv_tokens"]), (1111, tokens))
+        self.assertEqual(capacity.predict(8448, kv_bytes=2000000000)["kv_tokens"], 14958)
+        refused = capacity.predict(262144, dspark=True)
+        self.assertEqual((refused["pages_needed"], refused["pool_pages"], refused["boots"]), (5075, 4747, False))
+        self.assertEqual(f"{refused['bytes_needed'] / 2 ** 30:.2f}", "5.58")
+        for kv_bytes, pool in capacity.POOL_PAGES.items():
+            self.assertEqual(capacity.predict(262144, kv_bytes=kv_bytes)["pool_pages"], pool)
+
+    def test_conv_tail_keeps_four_pages_a_group_without_the_drafter_and_eight_with_it(self):
+        # 2026-11-28: 140,536 tokens at 8,448 and 5.6e9 with conv-tail on, 321 pages instead of 1,077.
+        tail = capacity.predict(8448, conv_tail=True)
+        self.assertEqual((tail["pages_needed"], tail["kv_tokens"]), (321, 140536))
+        self.assertEqual(capacity.tail_pages(8, 8, 0, 0), 4)
+        self.assertEqual(capacity.tail_pages(8, 8, 7, 7), 8)
+        self.assertEqual(capacity.pages(262144, 1024, True, False) - capacity.pages(262144, 1024, True, True),
+                         6 * (130 - 8))
+        # The drafter's own group is one 1,024-token window with 7 lookahead slots.
+        self.assertEqual(capacity.pages(262144, 1024, True) - capacity.pages(262144, 1024), 34)
+
+    def test_route_launch_values_fit_one_full_request(self):
+        route_a = capacity.predict(262144, kv_bytes=6000000000, dspark=True)
+        self.assertEqual((route_a["pages_needed"], route_a["pool_pages"], route_a["free_pages"],
+                          route_a["kv_tokens"]), (5075, 5086, 11, 262712))
+        route_b = capacity.predict(262144, kv_bytes=5140000000, dspark=True, conv_tail=True)
+        self.assertEqual((route_b["pages_needed"], route_b["pool_pages"], route_b["free_pages"],
+                          route_b["kv_tokens"]), (4343, 4357, 14, 262989))
+        for predicted in (route_a, route_b):
+            self.assertTrue(predicted["boots"])
+            self.assertEqual(f"{predicted['concurrency']:.2f}", "1.00")
+        # One page less than the need is refused on either route.
+        self.assertFalse(capacity.predict(262144, kv_bytes=5074 * 1179648, dspark=True)["boots"])
+        self.assertFalse(capacity.predict(262144, kv_bytes=4342 * 1179648, dspark=True, conv_tail=True)["boots"])
+
+    def test_graph_counts_follow_the_engine_log(self):
+        # W56 engine log at MAX_SEQS 16: 35 piecewise, 16 full and 16 drafter graphs.
+        self.assertEqual(capacity.dspark_graphs(16), {"piecewise": 35, "full": 16, "drafter": 16, "count": 67,
+                                                      "tokens": 5455})
+        self.assertEqual([capacity.dspark_graphs(n)["count"] for n in (4, 2, 1)], [19, 11, 7])
+        self.assertEqual([capacity.dspark_graphs(n)["piecewise"] for n in (4, 2, 1)], [11, 7, 5])
+
+    def test_memory_prediction_starts_from_w56_and_brackets_the_graph_memory(self):
+        frozen_budget = capacity.predict_memory(5600000000)
+        # W56's own arithmetic: about 16,425 MiB at the frozen KV budget, above the card.
+        self.assertEqual(frozen_budget["startup_mib"], [16423, 16423])
+        self.assertFalse(frozen_budget["may_fit"])
+        headroom = {n: capacity.predict_memory(6000000000, n)["headroom_mib"] for n in (16, 8, 4, 2, 1)}
+        self.assertEqual(headroom, {16: [-629, -629], 8: [-150, 113], 4: [90, 304], 2: [210, 353], 1: [270, 367]})
+        self.assertEqual([capacity.predict_memory(6000000000, n)["fits"] for n in (8, 4, 2, 1)],
+                         [False, False, True, True])
+        self.assertTrue(capacity.predict_memory(6000000000, 4)["may_fit"])
+        route_b = capacity.predict_memory(5140000000)
+        self.assertEqual((route_b["peak_mib"], route_b["headroom_mib"], route_b["fits"]),
+                         ([16189, 16189], [191, 191], True))
+
     def test_counter_sums_label_sets_and_reports_absence(self):
         text = ('# HELP vllm:num_preemptions_total x\nvllm:num_preemptions_total{engine="0"} 2.0\n'
                 'vllm:num_preemptions_total{engine="1"} 1.0\nvllm:num_preemptions_created{engine="0"} 1.7e+09\n')
@@ -92,6 +152,34 @@ class AdmissionRequest(unittest.TestCase):
         self.assertEqual(saved["prompt_tokens"], 262080)
         self.assertEqual(saved["memory"]["peak_mib_per_card"], {"0": 15700, "1": 15690})
         self.assertEqual(saved["oom_lines"], [])
+
+    def test_a_route_probe_names_its_record_and_reads_its_own_serve_log(self):
+        ids = list(range(capacity.PROMPT_TOKENS))
+        record = {"ids": ids, "count": len(ids), "ids_sha256": "i", "utf8_sha256": "u", "scenario": "early"}
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            log = output / "b.serve.log"
+            log.write_text("startup\n")
+            client = MagicMock()
+
+            def request(prompt, limit):
+                with log.open("a") as file:
+                    file.write("torch.AcceleratorError: CUDA error: out of memory\n")
+                return {"finish_reason": "length", "token_ids": [1] * limit, "prompt_token_ids": prompt}
+
+            client.complete.side_effect = request
+            memory = MagicMock()
+            memory.__enter__.return_value.close.return_value = {"peak_mib_per_card": {"0": 16100, "1": 16116}}
+            with (patch.object(capacity, "pinned_prompt", return_value=record),
+                  patch.object(gate, "VLLM", return_value=client),
+                  patch.object(runtime, "get", return_value='vllm:num_preemptions_total{engine="0"} 0.0\n'),
+                  patch.object(runtime, "LOG", output / "absent.log"),
+                  patch.object(arm_runtime, "CardMemory", return_value=memory),
+                  patch.object(arm_runtime, "queue", return_value={"running": 0.0, "waiting": 0.0})):
+                code = capacity.run(output, name="b-capacity", log=log)
+            saved = json.loads((output / "b-capacity.json").read_text())
+            self.assertEqual((code, saved["checks"]["no_oom_line"], len(saved["oom_lines"])), (1, False, 1))
+            self.assertFalse((output / "capacity.json").exists())
 
     def test_refusal_preemption_and_oom_each_fail_the_proof(self):
         def refuse(ids, limit):

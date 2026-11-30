@@ -5,6 +5,10 @@ runtime.py is pinned by the frozen gate/1 manifest (source_sha256), so the arm
 delta lives here: runtime.py stays byte-identical and still owns the frozen
 launch. An arm is one file in arms/<name>.json. `snapshot --arm` fails unless
 the live argv differs from the frozen argv by exactly the declared field.
+
+An RFC-0059 route is an arm file with `"rfc": "0059"`: a DSpark launch at
+262,144 that changes the variables its route names, and runs as its own unit
+instead of serve-agent. `snapshot --arm` holds it to exactly that delta.
 """
 import argparse
 import ctypes
@@ -35,6 +39,10 @@ CLASSES = ("output-identical", "output-changing pending evidence", "own row pend
            "output-changing until shown lossless; new system row")
 MAX_LEN = 262144
 KV_BYTES = 5600000000
+# RFC-0059 section 1: the unit variables each route changes, and nothing else.
+ROUTES = {"A": ("SPEC", "MAX_SEQS", "KV_BYTES"), "B": ("SPEC", "INKLING_CONV_TAIL", "KV_BYTES")}
+ROUTE_FIELD = "rfc0059_route"
+ROUTE_REGATE = {"A": ["gate3a", "fixture-v2"], "B": ["gate3a", "prefix-cache-150k", "fixture-v2"]}
 READY = "Application startup complete"
 FAILED = ("EngineCore failed to start", "WorkerProc hit an exception")
 REFUSALS = ("To serve at least one request", "No available memory for the cache blocks", "peer access",
@@ -99,6 +107,8 @@ def load_arm(name, directory=ARMS):
         raise ValueError(f"invalid arm name: {name!r}")
     path = directory / f"{name}.json"
     arm = json.loads(path.read_text())
+    if arm.get("rfc") == "0059":
+        return load_route(path, name, arm)
     fields = {"arm", "rfc0058_row", "field", "baseline", "candidate", "class", "env", "argv_delta", "regate"}
     if set(arm) != fields or arm["arm"] != name:
         raise ValueError(f"{path.name}: expected exactly the fields {sorted(fields)} for arm {name}")
@@ -117,6 +127,46 @@ def load_arm(name, directory=ARMS):
     if (key in SCRIPT_KEYS) != any(delta.values()):
         raise ValueError(f"{path.name}: a script variable must change argv and any other must not")
     return arm | {"arm_file_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def load_route(path, name, arm):
+    """An RFC-0059 route launch: DSpark at 262,144 with the variables its route names."""
+    keys = {"arm", "rfc", "route", "unit", "field", "baseline", "candidate", "class", "fields", "env",
+            "argv_delta", "regate"}
+    if set(arm) != keys or arm["arm"] != name or arm["route"] not in ROUTES:
+        raise ValueError(f"{path.name}: expected exactly the fields {sorted(keys)} for route launch {name}")
+    env = arm["env"]
+    if (type(env) is not dict or tuple(env) != ROUTES[arm["route"]]
+            or any(type(value) is not str for value in env.values())
+            or env["SPEC"] != "1" or env.get("INKLING_CONV_TAIL", "1") != "1"
+            or not all(re.fullmatch(r"[1-9]\d*", env[key]) for key in ("KV_BYTES", "MAX_SEQS") if key in env)):
+        raise ValueError(f"{path.name}: route {arm['route']} sets exactly {ROUTES[arm['route']]}, as strings")
+    if any(FROZEN_ENV.get(key) == value for key, value in env.items()):
+        raise ValueError(f"{path.name}: a route variable equals the frozen launch")
+    if (arm["field"] != ROUTE_FIELD or arm["class"] != CLASSES[3] or arm["regate"] != ROUTE_REGATE[arm["route"]]
+            or any(type(arm[key]) is not str or not arm[key] for key in ("baseline", "candidate"))
+            or not re.fullmatch(r"lmark-[a-z0-9-]+", str(arm["unit"]))):
+        raise ValueError(f"{path.name}: a route is a new system row with the RFC-0059 re-gate and its own unit")
+    declared = arm["fields"]
+    if (type(declared) is not list or [row.get("variable") for row in declared if type(row) is dict] != list(env)
+            or any(set(row) != {"variable", "field", "baseline", "candidate"} or row["candidate"] != env[
+                row["variable"]] or row["baseline"] != FROZEN_ENV.get(row["variable"], "unset") for row in declared)):
+        raise ValueError(f"{path.name}: `fields` names every changed variable with its frozen and route value")
+    delta = argv_delta(launch_argv(FROZEN_ENV), launch_argv(merged(env)))
+    if delta != arm["argv_delta"]:
+        raise ValueError(f"{path.name}: declared argv delta {arm['argv_delta']} is not what the launch "
+                         f"script builds: {delta}")
+    return arm | {"arm_file_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def unit_of(arm):
+    """The unit an arm runs as: serve-agent for an RFC-0058 arm, its own unit for an RFC-0059 route."""
+    return arm.get("unit", runtime.UNIT)
+
+
+def log_of(arm):
+    unit = unit_of(arm)
+    return runtime.LOG if unit == runtime.UNIT else runtime.LOG.with_name(f"{unit}.log")
 
 
 def unit_state(unit):
@@ -192,12 +242,13 @@ def snapshot(arm=None):
     if arm is None:
         return runtime.snapshot()
     env = merged(arm["env"])
-    props, argv, unit_env, environment = unit_state(runtime.UNIT)
+    unit, route = unit_of(arm), arm.get("route")
+    props, argv, unit_env, environment = unit_state(unit)
     frozen_argv = launch_argv(FROZEN_ENV)
     if argv != launch_argv(env) or argv_delta(frozen_argv, argv) != arm["argv_delta"]:
-        raise ValueError(f"serve-agent argv does not differ from the frozen argv by exactly {arm['field']}")
+        raise ValueError(f"{unit} argv does not differ from the frozen argv by exactly {arm['field']}")
     if sorted(unit_env) != sorted(f"{key}={value}" for key, value in env.items()):
-        raise ValueError("serve-agent unit environment differs from the frozen launch plus the declared field")
+        raise ValueError(f"{unit} unit environment differs from the frozen launch plus the declared field")
     passthrough = {key: value for key, value in arm["env"].items() if key not in SCRIPT_KEYS}
     if any(environment.get(key) != value for key, value in passthrough.items()):
         raise ValueError("the declared environment variable did not reach the engine process")
@@ -210,18 +261,21 @@ def snapshot(arm=None):
     identity = {key: model[key] for key in ("id", "root", "max_model_len")}
     if identity != {"id": runtime.MODEL, "root": "/models/nvfp4", "max_model_len": MAX_LEN}:
         raise ValueError(f"the arm does not serve {MAX_LEN} tokens: {identity}")
-    evidence = launch_evidence(runtime.LOG.read_text(errors="replace"))
+    evidence = launch_evidence(log_of(arm).read_text(errors="replace"))
     settings = evidence["settings"]
     speculative = "speculative_config=None" not in settings
-    if not settings or speculative != (arm["field"] == "speculative_config"):
+    if not settings or speculative != (bool(route) or arm["field"] == "speculative_config"):
         raise ValueError("the effective speculative config does not match the declared arm")
-    if (f"'kv_cache_memory_bytes': {KV_BYTES}" not in evidence["non_default_args"]
+    # Only a route declares a KV byte budget; every RFC-0058 arm keeps the frozen one.
+    kv_bytes = int(env["KV_BYTES"]) if route else KV_BYTES
+    if (f"'kv_cache_memory_bytes': {kv_bytes}" not in evidence["non_default_args"]
             or "dtype=torch.bfloat16" not in settings or "kv_cache_dtype=auto" not in settings):
         raise ValueError("the arm changed the KV byte budget or the BF16 KV dtype")
     kv = capacity(evidence["kv_capacity"])
     if kv["max_model_len"] != MAX_LEN or kv["tokens"] < MAX_LEN or kv["concurrency"] < 1.0:
         raise ValueError(f"the arm's KV capacity is below one {MAX_LEN}-token request: {kv}")
-    return {"arm": arm["arm"], "field": arm["field"], "baseline": arm["baseline"],
+    declared = {key: arm[key] for key in ("rfc", "route", "fields") if key in arm}
+    return declared | {"arm": arm["arm"], "unit": unit, "field": arm["field"], "baseline": arm["baseline"],
             "candidate": arm["candidate"], "class": arm["class"], "arm_file_sha256": arm["arm_file_sha256"],
             "argv_delta": arm["argv_delta"], "process_environment": passthrough,
             "invocation": props["InvocationID"], "model": identity, "unit_environment": env,
@@ -255,13 +309,19 @@ def idle_arm_stack(manifest, arm):
     state = arm_stack(manifest, arm)
     if state["queue"] != {"running": 0.0, "waiting": 0.0}:
         raise ValueError(f"serve-agent queue is busy: {state['queue']}")
-    unit = runtime.shell("systemctl", "show", runtime.UNIT, "-p", "ControlGroup", "--value")
+    unit = runtime.shell("systemctl", "show", unit_of(arm), "-p", "ControlGroup", "--value")
     pids = runtime.shell("nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader").split()
     if not unit or not pids or any(
         f"0::{unit}" not in (Path("/proc") / pid / "cgroup").read_text().splitlines() for pid in set(pids)
     ):
-        raise ValueError("GPU compute processes do not belong exclusively to serve-agent")
+        raise ValueError(f"GPU compute processes do not belong exclusively to {unit_of(arm)}")
     return state
+
+
+def card_total():
+    """memory.total per card, MiB."""
+    rows = runtime.shell("nvidia-smi", "--query-gpu=index,memory.total", "--format=csv,noheader,nounits")
+    return {index.strip(): int(total) for index, total in (line.split(",") for line in rows.splitlines())}
 
 
 class CardMemory:
@@ -381,15 +441,17 @@ def frozen_stack(manifest):
 
 
 def launch(arm, manifest):
-    """Start serve-agent with the frozen environment plus the arm's field. Return its snapshot."""
-    if subprocess.run(("systemctl", "is-active", "--quiet", runtime.UNIT)).returncode == 0:
-        raise ValueError("serve-agent is active; the window stops it before an arm launch")
+    """Start the arm's unit with the frozen environment plus the arm's delta. Return its snapshot."""
+    unit, log = unit_of(arm), log_of(arm)
+    for name in {runtime.UNIT, unit}:
+        if subprocess.run(("systemctl", "is-active", "--quiet", name)).returncode == 0:
+            raise ValueError(f"{name} is active; the window stops it before an arm launch")
     with CardMemory() as memory:
-        offset = start(runtime.UNIT, runtime.LOG, merged(arm["env"]))
-        outcome, text = wait_startup(runtime.LOG, offset, runtime.UNIT)
+        offset = start(unit, log, merged(arm["env"]))
+        outcome, text = wait_startup(log, offset, unit)
         startup_memory = memory.close()
     if outcome != "ready":
-        stop(runtime.UNIT)
+        stop(unit)
         return {"arm": arm["arm"], "booted": False, "outcome": outcome, "refusal": refusal(text),
                 "launch": launch_evidence(text), "startup_memory": startup_memory,
                 "unit_environment": merged(arm["env"]), "process_argv": launch_argv(merged(arm["env"])),
@@ -410,8 +472,9 @@ def main():
             parser.error("show needs --arm")
         result = arm | {"unit_environment": merged(arm["env"]), "process_argv": launch_argv(merged(arm["env"]))}
     elif args.action == "stop":
-        stop(runtime.UNIT)
-        result = {"stopped": runtime.UNIT}
+        unit = unit_of(arm) if arm else runtime.UNIT
+        stop(unit)
+        result = {"stopped": unit}
     elif args.action == "launch":
         if arm is None:
             parser.error("launch needs --arm; the frozen launch is `restore`")

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 import arm_runtime
@@ -11,6 +12,8 @@ import runtime
 
 HERE = Path(__file__).resolve().parent.parent
 ARM_NAMES = ("dspark", "kv-offload-cpu", "async-scheduling", "prefill-chunk-1280", "allreduce-pcie-ipc")
+# RFC-0059 route launches: DSpark at 262,144, each changing only the variables its route names.
+ROUTE_NAMES = ("dspark-fit-a-seqs4", "dspark-fit-a-seqs2", "dspark-fit-a-seqs1", "dspark-fit-b")
 # The argv of the frozen launch, as the live unit and the gate/1 manifest record it.
 FROZEN_ARGV = [
     "/models/engines/vllm/.venv/bin/python", "/models/engines/vllm/.venv/bin/vllm", "serve", "/models/nvfp4",
@@ -81,7 +84,8 @@ class LaunchScript(unittest.TestCase):
 class ArmFiles(unittest.TestCase):
     def test_every_committed_arm_changes_exactly_its_declared_field(self):
         self.assertEqual({path.stem for path in arm_runtime.ARMS.glob("*.json")},
-                         {*ARM_NAMES, "probe-window", "dspark-diag-window", "capacity-prompt"})
+                         {*ARM_NAMES, *ROUTE_NAMES, "probe-window", "dspark-diag-window", "dspark-fit-window",
+                          "capacity-prompt"})
         fields = set()
         for name in ARM_NAMES:
             with self.subTest(arm=name):
@@ -122,6 +126,65 @@ class ArmFiles(unittest.TestCase):
         for name in ("../x", "", "Arm", "a/b"):
             with self.assertRaises(ValueError):
                 arm_runtime.load_arm(name)
+
+
+class RouteFiles(unittest.TestCase):
+    def test_every_route_changes_exactly_the_variables_rfc0059_names(self):
+        frozen = arm_runtime.options(FROZEN_ARGV)
+        for name in ROUTE_NAMES:
+            with self.subTest(route=name):
+                arm = arm_runtime.load_arm(name)
+                self.assertEqual((arm["rfc"], arm["field"], arm["unit"]), ("0059", "rfc0059_route", "lmark-dspark"))
+                self.assertEqual(tuple(arm["env"]), arm_runtime.ROUTES[arm["route"]])
+                self.assertEqual(arm["class"], "output-changing until shown lossless; new system row")
+                argv = arm_runtime.options(arm_runtime.launch_argv(arm_runtime.merged(arm["env"])))
+                self.assertEqual(json.loads(argv["--speculative-config"]),
+                                 {"method": "dspark", "num_speculative_tokens": 7,
+                                  "draft_sample_method": "probabilistic"})
+                changed = {"--kv-cache-memory-bytes"} | ({"--max-num-seqs"} if arm["route"] == "A" else set())
+                self.assertEqual(set(arm["argv_delta"]["changed"]), changed)
+                for flag in set(frozen) - changed:
+                    self.assertEqual(argv[flag], frozen[flag])
+                self.assertEqual([row["variable"] for row in arm["fields"]], list(arm["env"]))
+                self.assertNotIn("greedy-token-match", arm["regate"])
+        route_a = [arm_runtime.load_arm(name)["env"] for name in ROUTE_NAMES[:3]]
+        self.assertEqual([env["MAX_SEQS"] for env in route_a], ["4", "2", "1"])
+        self.assertEqual({env["KV_BYTES"] for env in route_a}, {"6000000000"})
+        route_b = arm_runtime.load_arm("dspark-fit-b")
+        self.assertEqual(route_b["env"], {"SPEC": "1", "INKLING_CONV_TAIL": "1", "KV_BYTES": "5140000000"})
+        self.assertIn("prefix-cache-150k", route_b["regate"])
+        self.assertEqual(arm_runtime.unit_of(route_b), "lmark-dspark")
+        self.assertEqual(arm_runtime.log_of(route_b), runtime.LOG.with_name("lmark-dspark.log"))
+        self.assertEqual((arm_runtime.unit_of(arm_runtime.load_arm("dspark")),
+                          arm_runtime.log_of(arm_runtime.load_arm("dspark"))), (runtime.UNIT, runtime.LOG))
+
+    def test_a_malformed_route_is_refused(self):
+        good = json.loads((arm_runtime.ARMS / "dspark-fit-b.json").read_text())
+        env = good["env"]
+        cases = {
+            "a variable the route does not name": {"env": env | {"BATCH": "1280"}},
+            "another window": {"env": env | {"MAX_LEN": "8448"}},
+            "no drafter": {"env": {key: value for key, value in env.items() if key != "SPEC"}},
+            "conv-tail off": {"env": env | {"INKLING_CONV_TAIL": "0"}},
+            "frozen KV budget": {"env": env | {"KV_BYTES": "5600000000"}},
+            "undeclared KV budget": {"env": env | {"KV_BYTES": "5150000000"}},
+            "route A variables under route B": {"route": "A"},
+            "unknown route": {"route": "C"},
+            "serve-agent as the unit": {"unit": "serve-agent"},
+            "no prefix-cache check": {"regate": ["gate3a", "fixture-v2"]},
+            "another class": {"class": "output-identical"},
+            "fields out of step": {"fields": good["fields"][:2]},
+            "extra key": {"note": "x"},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for label, change in cases.items():
+                with self.subTest(case=label):
+                    (directory / "dspark-fit-b.json").write_text(json.dumps(good | change))
+                    with self.assertRaises(ValueError):
+                        arm_runtime.load_arm("dspark-fit-b", directory)
+            (directory / "dspark-fit-b.json").write_text(json.dumps(good))
+            self.assertEqual(arm_runtime.load_arm("dspark-fit-b", directory)["route"], "B")
 
 
 class LogReading(unittest.TestCase):
@@ -200,7 +263,13 @@ class ArmSnapshot(unittest.TestCase):
 
         state = ({"InvocationID": "abc", "MainPID": "1"}, self.argv,
                  [f"{key}={value}" for key, value in self.env.items()], self.environment)
-        with (patch.object(arm_runtime, "unit_state", return_value=state),
+        self.units = []
+
+        def unit_state(unit):
+            self.units.append(unit)
+            return state
+
+        with (patch.object(arm_runtime, "unit_state", side_effect=unit_state),
               patch.object(runtime, "get", side_effect=get), patch.object(runtime, "LOG", self.log),
               patch.object(runtime, "sha", return_value=arm_runtime.SCRIPT_SHA)):
             return arm_runtime.snapshot(arm or self.arm)
@@ -265,6 +334,74 @@ class ArmSnapshot(unittest.TestCase):
             self.snapshot(arm)
         self.environment = {"VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC": "1"}
         self.assertEqual(self.snapshot(arm)["process_environment"], self.environment)
+
+    def route(self, name="dspark-fit-b"):
+        arm = arm_runtime.load_arm(name)
+        self.env = arm_runtime.merged(arm["env"])
+        self.argv = arm_runtime.launch_argv(self.env)
+        self.environment = {"INKLING_CONV_TAIL": "1"} if arm["route"] == "B" else {}
+        self.route_log = self.log.with_name("lmark-dspark.log")
+        self.route_log.write_text(serve_log(
+            "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+            speculative="SpeculativeConfig(method='dspark')", kv_bytes=int(arm["env"]["KV_BYTES"])))
+        return arm
+
+    def test_a_route_is_read_from_its_own_unit_and_log(self):
+        arm = self.route()
+        state = self.snapshot(arm)
+        self.assertEqual(self.units, ["lmark-dspark"])
+        self.assertEqual((state["unit"], state["route"], state["rfc"], state["field"]),
+                         ("lmark-dspark", "B", "0059", "rfc0059_route"))
+        self.assertEqual(state["process_environment"], {"INKLING_CONV_TAIL": "1"})
+        self.assertEqual(state["unit_environment"]["KV_BYTES"], "5140000000")
+        self.assertEqual(state["kv_capacity_parsed"]["tokens"], 262989)
+        self.assertEqual(state["argv_delta"]["changed"], {"--kv-cache-memory-bytes": ["5600000000", "5140000000"]})
+        # gate3.py --arm-snapshot needs every one of these.
+        for key in ("arm", "field", "baseline", "candidate", "class", "arm_file_sha256", "invocation",
+                    "process_argv", "effective_config_sha256", "kv_capacity"):
+            self.assertTrue(state[key], key)
+
+    def test_a_route_is_held_to_its_declared_launch(self):
+        arm = self.route()
+        self.environment = {}
+        with self.assertRaisesRegex(ValueError, "did not reach the engine"):
+            self.snapshot(arm)
+        arm = self.route()
+        self.route_log.write_text(serve_log(speculative="SpeculativeConfig(method='dspark')"))
+        with self.assertRaisesRegex(ValueError, "KV byte budget"):
+            self.snapshot(arm)
+        arm = self.route()
+        self.route_log.write_text(serve_log(kv_bytes=5140000000))
+        with self.assertRaisesRegex(ValueError, "speculative config"):
+            self.snapshot(arm)
+        arm = self.route()
+        self.route_log.write_text(serve_log(
+            "241,088 tokens, Maximum concurrency for 262,144 tokens per request: 0.92x",
+            speculative="SpeculativeConfig(method='dspark')", kv_bytes=5140000000))
+        with self.assertRaisesRegex(ValueError, "KV capacity"):
+            self.snapshot(arm)
+        arm = self.route()
+        self.argv = arm_runtime.launch_argv(arm_runtime.merged(arm_runtime.load_arm("dspark-fit-a-seqs2")["env"]))
+        with self.assertRaisesRegex(ValueError, "lmark-dspark argv does not differ .* exactly rfc0059_route"):
+            self.snapshot(arm)
+        arm = self.route("dspark-fit-a-seqs2")
+        self.route_log.write_text(serve_log(
+            "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+            speculative="SpeculativeConfig(method='dspark')", kv_bytes=6000000000))
+        self.assertEqual(self.snapshot(arm)["argv_delta"]["changed"]["--max-num-seqs"], ["16", "2"])
+
+    def test_a_route_launch_needs_both_units_stopped(self):
+        arm = arm_runtime.load_arm("dspark-fit-b")
+        for live in ("serve-agent", "lmark-dspark"):
+            with self.subTest(live=live):
+                def run(command, **_):
+                    return unittest.mock.Mock(returncode=0 if command[-1] == live else 3)
+
+                with (patch.object(arm_runtime.subprocess, "run", side_effect=run),
+                      patch.object(arm_runtime, "start") as start):
+                    with self.assertRaisesRegex(ValueError, f"{live} is active"):
+                        arm_runtime.launch(arm, {})
+                    start.assert_not_called()
 
     def test_arm_stack_keeps_the_gate1_patches_and_launch_files(self):
         patches = [{"path": "vllm/x.py", "sha256": "a", "original_sha256": "b"}]

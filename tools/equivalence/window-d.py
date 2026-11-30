@@ -4,7 +4,8 @@
   window-d.py stage probe|<arm>                    stage the tools into a new private directory
   window-d.py probe <dir> --go-ahead <ref>         the no-timing probe window (D plan item 1)
   window-d.py diag <dir> --go-ahead <ref>          the DSpark short-context diagnostic (W56)
-  window-d.py <arm> <dir> --go-ahead <ref>         one arm: launch, capacity proof, re-gate
+  window-d.py fit <dir> --go-ahead <ref>           the RFC-0059 route A and B probes
+  window-d.py <arm> <dir> --go-ahead <ref>         one arm, or one RFC-0059 route: launch, capacity proof, re-gate
 
 Every window starts from the verified frozen launch, stops it, and ends by restoring and
 verifying it (argv, six patch digests, config digest, 262144). Nothing here times a run.
@@ -27,10 +28,23 @@ JAIL = ROOT / "offline-root"
 W53_PREFLIGHT_SHA = "3a4408beec2aab4d3ddc4e99cd74885de0ee1047957d36f93fc7e398b9095687"
 PROBE_UNIT = "d-probe"
 # Windows made of probes: the mode names the plan in arms/ that probe.py runs.
-PLANS = {"probe": "probe-window", "diag": "dspark-diag-window"}
+PLANS = {"probe": "probe-window", "diag": "dspark-diag-window", "fit": "dspark-fit-window"}
 IDLE = {"running": 0.0, "waiting": 0.0}
 LABEL = ("NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
          "D cleared via Patch 5 op-test + fixture-v2")
+# RFC-0059 section 3: every DSpark-at-256k window, record and report adds this to the D label.
+DSPARK_LABEL = "DSpark new system row; greedy check failed (W56)"
+
+
+def label(mode, arm=None):
+    if arm and arm.get("route"):
+        return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route={arm['route']}"
+    return f"{LABEL}; {DSPARK_LABEL}" if mode == "fit" else LABEL
+
+
+def unit_of(arm):
+    """serve-agent for an RFC-0058 arm; an RFC-0059 route runs as its own unit, with its own log."""
+    return arm.get("unit", "serve-agent")
 
 
 def tool(directory, script, *args):
@@ -62,14 +76,18 @@ def arm_stages(directory, arm):
     gate3 = directory / "gate3"
     fixture = directory / "fixture-v2"
     seed = 'install -d -m 700 "$2" && cp -p "$1/manifest.json" "$1/manifest.sha256" "$1/reference.json" "$2/"'
+    own_log = () if unit_of(arm) == "serve-agent" else ("--log", f"/models/logs/{unit_of(arm)}.log")
     stages = [
         ("arm-snapshot", tool(directory, "arm_runtime.py", "snapshot", "--arm", arm["arm"])),
-        ("capacity", tool(directory, "capacity.py", directory)),
+        ("capacity", tool(directory, "capacity.py", directory, *own_log)),
         ("gate3-seed", (*INCUS, "sh", "-c", seed, "sh", str(SOURCE), str(gate3))),
         ("gate3-candidate", tool(directory, "gate.py", "--jail", JAIL, "candidate", gate3)),
         ("gate3-score", tool(directory, "gate3.py", SOURCE, PREVIOUS, gate3,
                              "--arm-candidate", gate3 / "candidate.json",
                              "--arm-snapshot", directory / "arm-snapshot.json")),
+        # Route B only, before the 40 slots: a failed check closes the route without spending them.
+        *([("prefix-cache", tool(directory, "prefix_cache.py", directory))]
+          if "prefix-cache-150k" in arm["regate"] else []),
         ("fixture-v2-seed", tool(directory, "fixture-v2/run.py", "seed", fixture, W53_PREFLIGHT_SHA)),
         ("fixture-v2-ready", tool(directory, "fixture-v2/run.py", "ready", fixture, W53_PREFLIGHT_SHA)),
         ("fixture-v2-nvfp4", tool(directory, "fixture-v2/run.py", "nvfp4", fixture, W53_PREFLIGHT_SHA)),
@@ -164,11 +182,12 @@ def run(mode, directory, go_ahead, dry_run=False):
     guards = Guards(directory)
     original = None
     stopped = False
-    outcome = {"window": mode, "label": LABEL, "go_ahead": go_ahead, "stages": {}}
+    outcome = {"window": mode, "label": label(mode, arm), "go_ahead": go_ahead, "stages": {}}
 
     def restore():
-        if active(PROBE_UNIT):
-            subprocess.run((*INCUS, "systemctl", "stop", PROBE_UNIT), check=True, timeout=105)
+        for unit in {PROBE_UNIT, unit_of(arm or {})} - {"serve-agent"}:
+            if active(unit):
+                subprocess.run((*INCUS, "systemctl", "stop", unit), check=True, timeout=105)
         if active("serve-agent"):
             try:
                 return checked_snapshot(runtime_tool("snapshot"), require_idle=False)
@@ -194,7 +213,7 @@ def run(mode, directory, go_ahead, dry_run=False):
         original = checked_snapshot(runtime_tool("ready", "--output", directory))
         guards.live.set()
         boundary(guards)
-        say("window start;", mode, "; lead go-ahead", go_ahead, "; label:", LABEL)
+        say("window start;", mode, "; lead go-ahead", go_ahead, "; label:", outcome["label"])
         if baseline:
             # Lead ruling 6: the frozen launch must reproduce W48's greedy rows before any DSpark request.
             say("stage greedy-baseline (frozen launch)")
@@ -259,7 +278,7 @@ def run(mode, directory, go_ahead, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", help="stage, probe, diag, or an arm name from arms/")
+    parser.add_argument("mode", help="stage, probe, diag, fit, or an arm name from arms/")
     parser.add_argument("directory", help="the staged private directory, or the mode to stage")
     parser.add_argument("--go-ahead", help="reference to the lead's explicit GPU approval")
     parser.add_argument("--dry-run", action="store_true", help="print the stages and run nothing")

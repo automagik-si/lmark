@@ -1,0 +1,91 @@
+{
+  "window": "RFC-0059 probe window (section 1): DSpark at 262,144 on route A and route B",
+  "rule": "One launch per probe as the unit d-probe, stopped as soon as its readings are saved. No agent run is timed. Route A is tried from the largest MAX_SEQS down and stops at the first that fits; route B is always probed. A route fits when the startup KV line reads at least 262,144 tokens and 1.00x, argv and unit environment are exactly the declared launch, the 262,080-token request is admitted and finishes with 0 preemptions and 0 OOM lines, the five W56 short prompts complete with the drafter active, and every card keeps at least 150 MiB below memory.total at its peak. Acceptance and decode speed are read against W56 and reported; RFC-0059 sets no bar for them. Choice: A if it fits, else B.",
+  "arithmetic": "tools/equivalence/capacity.py: predict (pages) and predict_memory (card 0, MiB). With DSpark a KV page is 9/8 MiB, because the drafter's ninth full-attention layer pads every group to 9 layers; that reproduces W55's refusal (5,075 pages, 5.58 GiB) and both DSpark startup lines at 8,448 (12,888 and 36,096 tokens) exactly.",
+  "probes": [
+    {
+      "name": "a-seqs4",
+      "kind": "route",
+      "arm": "dspark-fit-a-seqs4",
+      "requests": {
+        "admission": "the pinned 262,080-token prompt, greedy, 32 output tokens, fresh cache salt",
+        "prompts": "the five W48 coding prompts (gate/1 manifest coding IDs), as W56",
+        "sampling": "greedy",
+        "max_tokens": 1024,
+        "timing": "the engine's per-request sums in /metrics",
+        "acceptance": "the engine's vllm:spec_decode_* counters"
+      },
+      "prediction": {
+        "source": "W57 arithmetic from the W55 page formula and W56's memory readings",
+        "text": "boots at 262,712 tokens, 1.00x (5,075 of 5,086 pages). Memory is the open question: 19 CUDA graphs instead of 67; peak 16,076 to 16,290 MiB, headroom 90 to 304 MiB, so it fits only if graph memory scales with tokens rather than graph count"
+      }
+    },
+    {
+      "name": "a-seqs2",
+      "kind": "route",
+      "arm": "dspark-fit-a-seqs2",
+      "unless_fit": ["a-seqs4"],
+      "requests": {
+        "admission": "the pinned 262,080-token prompt, greedy, 32 output tokens, fresh cache salt",
+        "prompts": "the five W48 coding prompts (gate/1 manifest coding IDs), as W56",
+        "sampling": "greedy",
+        "max_tokens": 1024,
+        "timing": "the engine's per-request sums in /metrics",
+        "acceptance": "the engine's vllm:spec_decode_* counters"
+      },
+      "prediction": {
+        "source": "W57 arithmetic from the W55 page formula and W56's memory readings",
+        "text": "boots at 262,712 tokens, 1.00x; 11 CUDA graphs; peak 16,027 to 16,170 MiB, headroom 210 to 353 MiB: predicted to fit"
+      }
+    },
+    {
+      "name": "a-seqs1",
+      "kind": "route",
+      "arm": "dspark-fit-a-seqs1",
+      "unless_fit": ["a-seqs4", "a-seqs2"],
+      "requests": {
+        "admission": "the pinned 262,080-token prompt, greedy, 32 output tokens, fresh cache salt",
+        "prompts": "the five W48 coding prompts (gate/1 manifest coding IDs), as W56",
+        "sampling": "greedy",
+        "max_tokens": 1024,
+        "timing": "the engine's per-request sums in /metrics",
+        "acceptance": "the engine's vllm:spec_decode_* counters"
+      },
+      "prediction": {
+        "source": "W57 arithmetic from the W55 page formula and W56's memory readings",
+        "text": "boots at 262,712 tokens, 1.00x; 7 CUDA graphs; peak 16,013 to 16,110 MiB, headroom 270 to 367 MiB: predicted to fit"
+      }
+    },
+    {
+      "name": "b",
+      "kind": "route",
+      "arm": "dspark-fit-b",
+      "requests": {
+        "admission": "the pinned 262,080-token prompt, greedy, 32 output tokens, fresh cache salt",
+        "prompts": "the five W48 coding prompts (gate/1 manifest coding IDs), as W56",
+        "sampling": "greedy",
+        "max_tokens": 1024,
+        "timing": "the engine's per-request sums in /metrics",
+        "acceptance": "the engine's vllm:spec_decode_* counters"
+      },
+      "prediction": {
+        "source": "W57 arithmetic from the W55 page formula, W56's memory readings and the conv-tail manager's source",
+        "text": "boots at 262,989 tokens, 1.00x (4,343 of 4,357 pages; each conv group needs 8 pages with the drafter, not the 4 it needs without); MAX_SEQS stays 16, so all 67 CUDA graphs; peak about 16,189 MiB, headroom about 191 MiB: predicted to fit, with 41 MiB to spare over the 150 MiB bar"
+      }
+    },
+    {
+      "name": "frozen",
+      "kind": "frozen",
+      "env": {},
+      "admission": false,
+      "prediction": {
+        "source": "frozen launch",
+        "formula": {
+          "batched_tokens": 1024,
+          "async_scheduling": false
+        },
+        "text": "boots at 277,692 tokens, 1.06x; restore and verify only, no request (W55 already proved its 262,080-token admission)"
+      }
+    }
+  ]
+}

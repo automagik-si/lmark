@@ -28,6 +28,7 @@ vllm:generation_tokens_total{engine="0",model_name="m"} %(tokens)s
 vllm:generation_tokens_created{engine="0",model_name="m"} 1.7e+09
 """
 DIAG = Path(probe.__file__).resolve().parent / "arms" / "dspark-diag-window.json"
+FIT = Path(probe.__file__).resolve().parent / "arms" / "dspark-fit-window.json"
 
 
 def run(name, tokens, rate, wall):
@@ -332,6 +333,208 @@ class Launches(unittest.TestCase):
         self.assertEqual(record["reading"]["formula"], "exact")
         self.assertEqual(record["queue"], {"running": 0.0, "waiting": 0.0})
         self.assertNotIn("admission", record)
+
+
+class FitPlan(unittest.TestCase):
+    def test_route_a_runs_largest_first_then_route_b_then_the_frozen_launch(self):
+        probes = probe.load_plan(FIT)
+        self.assertEqual([(item["name"], item["kind"], item.get("route")) for item in probes],
+                         [("a-seqs4", "route", "A"), ("a-seqs2", "route", "A"), ("a-seqs1", "route", "A"),
+                          ("b", "route", "B"), ("frozen", "frozen", None)])
+        for item in probes[:4]:
+            self.assertEqual(item["env"], arm_runtime.load_arm(item["arm"])["env"])
+            self.assertEqual(arm_runtime.merged(item["env"])["MAX_LEN"], "262144")
+            self.assertEqual(item["requests"]["max_tokens"], 1024)
+        # At most three route A values, each tried only while no larger one has fitted; B is always probed.
+        self.assertEqual([item.get("unless_fit") for item in probes[:4]],
+                         [None, ["a-seqs4"], ["a-seqs4", "a-seqs2"], None])
+        self.assertEqual((probes[-1]["env"], probes[-1]["admission"]), ({}, False))
+        self.assertEqual(probe.PLANS["dspark-fit-window"], "d-fit.")
+
+    def test_route_predictions_come_from_the_launch_values(self):
+        predicted = {item["name"]: probe.prediction(item) for item in probe.load_plan(FIT)}
+        self.assertEqual({name: (row["pages_needed"], row["pool_pages"], row["kv_tokens"], row["boots"])
+                          for name, row in predicted.items() if name != "frozen"},
+                         {"a-seqs4": (5075, 5086, 262712, True), "a-seqs2": (5075, 5086, 262712, True),
+                          "a-seqs1": (5075, 5086, 262712, True), "b": (4343, 4357, 262989, True)})
+        self.assertEqual([predicted[name]["memory"]["headroom_mib"] for name in ("a-seqs4", "a-seqs2", "a-seqs1", "b")],
+                         [[90, 304], [210, 353], [270, 367], [191, 191]])
+        self.assertEqual(predicted["frozen"]["kv_tokens"], 277692)
+
+    def test_a_route_probe_must_name_a_route_launch_and_an_earlier_probe(self):
+        plan = json.loads(FIT.read_text())
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.json"
+            for change in ({"arm": "dspark"}, {"kind": "boot"}, {"unless_fit": ["b"]}):
+                path.write_text(json.dumps({"probes": [plan["probes"][0] | change, *plan["probes"][1:]]}))
+                with self.assertRaises(ValueError):
+                    probe.load_plan(path)
+
+
+class Routes(unittest.TestCase):
+    KV = {"a-seqs4": "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+          "b": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x"}
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.output = Path(self.temporary.name)
+        self.probes = {item["name"]: item for item in probe.load_plan(FIT)}
+        self.stopped = []
+
+    def launch(self, name, peak=(16100, 16116), outcome="ready", admission="pass", environment=None, kv=None,
+               alive=True):
+        item = self.probes[name]
+        env = arm_runtime.merged(item["env"])
+        text = serve_log(kv or self.KV[name], speculative="SpeculativeConfig(method='dspark', num_spec_tokens=7)",
+                         kv_bytes=int(env["KV_BYTES"]))
+        if outcome != "ready":
+            text = "\n".join(text.splitlines()[:2]) + "\ntorch.AcceleratorError: CUDA error: out of memory\n"
+        memory = MagicMock()
+        memory.__enter__.return_value.close.return_value = {
+            "peak_mib_per_card": {"0": peak[0], "1": peak[1]}, "samples": 9, "source": "nvidia-smi memory.used"}
+        models = {"data": [{"id": runtime.MODEL, "root": "/models/nvfp4", "max_model_len": 262144}]}
+        steps = [TIMING % dict(decode=n * 0.25, count=n, prefill=n * 0.1, intervals=n * 2, tokens=n * 3)
+                 + METRICS % dict(drafts=n * 10, draft_tokens=n * 70, accepted=n * 20, first=n * 8, second=n * 6)
+                 for n in range(6)]
+        feed = iter([steps[0]] + [steps[n + step] for n in range(5) for step in (0, 1)] + [steps[5]])
+        client = MagicMock()
+        client.complete.return_value = {"token_ids": [1, 2, 200006], "finish_reason": "stop"}
+        passthrough = {key: value for key, value in item["env"].items() if key not in arm_runtime.SCRIPT_KEYS}
+        state = ({}, arm_runtime.launch_argv(env), [f"{key}={value}" for key, value in env.items()],
+                 passthrough if environment is None else environment)
+
+        def admit(output, name, log):
+            self.assertEqual((name, log), (f"{item['name']}-capacity", output / f"{item['name']}.serve.log"))
+            if admission == "dies":
+                raise OSError("Connection refused")
+            passed = admission == "pass"
+            gate.write(output / f"{name}.json", {
+                "admitted": True, "finish_reason": "length", "prompt_tokens": 262080,
+                "preemptions": 0.0 if passed else 1.0, "oom_lines": [], "passed": passed,
+                "memory": {"peak_mib_per_card": {"0": peak[0], "1": peak[1]}}, "checks": {"no_preemption": passed}})
+            return 0 if passed else 1
+
+        def active(command, **_):
+            return MagicMock(returncode=0 if command[-1] == "d-probe" and alive else 3)
+
+        manifest = {"coding": {key: {"ids": [index]} for index, key in enumerate(probe.dspark_greedy.SLOTS)}}
+        with (patch.object(arm_runtime, "CardMemory", return_value=memory),
+              patch.object(arm_runtime, "start", return_value=0) as start,
+              patch.object(arm_runtime, "wait_startup", return_value=(outcome, text)),
+              patch.object(arm_runtime, "stop", side_effect=self.stopped.append),
+              patch.object(arm_runtime, "queue", return_value={"running": 0.0, "waiting": 0.0}),
+              patch.object(arm_runtime, "frozen_manifest", return_value=manifest),
+              patch.object(arm_runtime, "unit_state", return_value=state),
+              patch.object(arm_runtime, "card_total", return_value={"0": 16380, "1": 16380}),
+              patch.object(probe, "observed_argv", return_value=state[1] if outcome == "ready" else None),
+              patch.object(probe, "w56_record", side_effect=lambda side: run(
+                  side, [1, 2, 200006], 8.0 if side == "dspark-8448" else 4.0, 1.0)),
+              patch.object(probe.dspark_greedy, "w48_targets",
+                           return_value={key: [1, 2, 200006] for key in probe.dspark_greedy.SLOTS}),
+              patch.object(probe.capacity, "run", side_effect=admit),
+              patch.object(probe.subprocess, "run", side_effect=active),
+              patch.object(gate, "VLLM", return_value=client),
+              patch.object(runtime, "get", side_effect=lambda path: json.dumps(models) if path == "/v1/models"
+                           else next(feed))):
+            record = probe.launch_probe(self.output, item, gate)
+            self.assertEqual((start.call_args.args[0], start.call_args.args[2]), ("d-probe", env))
+        self.assertEqual(self.stopped[-1], "d-probe")
+        self.assertEqual(json.loads((self.output / f"{name}.json").read_text())["status"], "complete")
+        return record
+
+    def test_a_route_that_passes_every_reading_fits(self):
+        record = self.launch("b")
+        self.assertTrue(record["fits"])
+        self.assertTrue(all(record["checks"].values()))
+        self.assertEqual(set(record["checks"]), {"kv_line", "max_model_len", "argv", "drafter_and_bf16_kv",
+                                                 "unit_environment", "process_environment", "admission",
+                                                 "short_prompts", "booted", "headroom"})
+        self.assertEqual(record["headroom_mib"], {"0": 280, "1": 264})
+        self.assertEqual(record["process_environment"], {"INKLING_CONV_TAIL": "1"})
+        self.assertEqual(record["unit_environment"]["KV_BYTES"], "5140000000")
+        self.assertEqual(record["reading"]["formula"], "exact")
+        self.assertEqual((record["reading"]["memory_prediction"], record["reading"]["difference_mib"]),
+                         ("below", 16100 - 16189))
+        self.assertEqual(record["admission"]["prompt_tokens"], 262080)
+        self.assertEqual(tuple(record["requests"]), probe.dspark_greedy.SLOTS)
+        # Read against both W56 launches: the DSpark one for acceptance and speed, the plain one for the gain.
+        self.assertEqual(record["w56"]["dspark-8448"]["decode_speed_ratio"]["median"], 1.0)
+        self.assertEqual(record["w56"]["nospec-8448"]["decode_speed_ratio"]["median"], 2.0)
+        self.assertEqual(record["acceptance"]["mean_accepted_per_draft"], 2.0)
+        self.assertIn("RFC-0059 route probe", record["label"])
+
+    def test_headroom_under_150_mib_on_either_card_does_not_fit(self):
+        record = self.launch("a-seqs4", peak=(16200, 16231))
+        self.assertEqual(record["headroom_mib"], {"0": 180, "1": 149})
+        self.assertEqual((record["checks"]["headroom"], record["checks"]["admission"], record["fits"]),
+                         (False, True, False))
+        self.assertEqual(record["reading"]["memory_prediction"], "within")
+        exact = self.launch("b", peak=(16214, 16230))
+        self.assertEqual((exact["headroom_mib"]["1"], exact["fits"]), (150, True))
+
+    def test_a_launch_that_does_not_boot_does_not_fit_and_sends_nothing(self):
+        record = self.launch("a-seqs4", outcome="failed", peak=(15986, 15994))
+        self.assertEqual((record["booted"], record["fits"]), (False, False))
+        self.assertEqual(record["checks"], {"booted": False, "headroom": True})
+        self.assertIn("out of memory", record["refusal"][0])
+        self.assertNotIn("admission", record)
+        self.assertNotIn("requests", record)
+
+    def test_a_failed_or_fatal_admission_request_does_not_fit(self):
+        preempted = self.launch("a-seqs4", admission="preempted")
+        self.assertEqual((preempted["checks"]["admission"], preempted["fits"]), (False, False))
+        self.assertEqual(tuple(preempted["requests"]), probe.dspark_greedy.SLOTS)
+        died = self.launch("b", admission="dies", alive=False)
+        self.assertEqual((died["checks"]["admission"], died["checks"]["short_prompts"], died["fits"]),
+                         (False, False, False))
+        self.assertIn("Connection refused", died["admission_error"])
+        self.assertNotIn("requests", died)
+
+    def test_the_declared_environment_and_capacity_are_checked(self):
+        missing = self.launch("b", environment={})
+        self.assertEqual((missing["checks"]["process_environment"], missing["fits"]), (False, False))
+        self.temporary.cleanup()
+        self.temporary = tempfile.TemporaryDirectory()
+        self.output = Path(self.temporary.name)
+        short = self.launch("b", kv="262,100 tokens, Maximum concurrency for 262,144 tokens per request: 0.99x")
+        self.assertEqual((short["checks"]["kv_line"], short["fits"]), (False, False))
+
+    def record(self, name, **fields):
+        gate.write(self.output / f"{name}.json", {"probe": self.probes[name]} | fields)
+
+    def test_a_smaller_max_seqs_is_skipped_once_a_larger_one_fits(self):
+        self.record("a-seqs4", status="complete", fits=False)
+        self.assertIsNone(probe.skip_probe(self.output, self.probes["a-seqs2"], gate))
+        self.record("a-seqs2", status="complete", fits=True)
+        skipped = probe.skip_probe(self.output, self.probes["a-seqs1"], gate)
+        self.assertEqual((skipped["status"], skipped["fits"], skipped["skipped_because"]),
+                         ("skipped", None, "a-seqs2 fits"))
+        self.assertEqual(json.loads((self.output / "a-seqs1.json").read_text())["status"], "skipped")
+        self.assertIsNone(probe.skip_probe(self.output, self.probes["b"], gate))
+
+    def test_choice_is_route_a_if_it_fits_else_route_b(self):
+        probes = list(self.probes.values())
+        cases = (
+            ({"a-seqs4": True, "a-seqs2": None, "a-seqs1": None, "b": True}, ("A", "dspark-fit-a-seqs4")),
+            ({"a-seqs4": False, "a-seqs2": True, "a-seqs1": None, "b": True}, ("A", "dspark-fit-a-seqs2")),
+            ({"a-seqs4": False, "a-seqs2": False, "a-seqs1": True, "b": False}, ("A", "dspark-fit-a-seqs1")),
+            ({"a-seqs4": False, "a-seqs2": False, "a-seqs1": False, "b": True}, ("B", "dspark-fit-b")),
+            ({"a-seqs4": False, "a-seqs2": False, "a-seqs1": False, "b": False}, (None, None)),
+        )
+        for fits, expected in cases:
+            with self.subTest(fits=fits), tempfile.TemporaryDirectory() as temporary:
+                self.output = Path(temporary)
+                for name, value in fits.items():
+                    self.record(name, status="skipped" if value is None else "complete", fits=value)
+                choice = probe.choose(self.output, probes, gate)
+                self.assertEqual((choice["route"], choice["arm"], choice["complete"]), (*expected, True))
+        # A window that stopped before every route was read chooses nothing.
+        with tempfile.TemporaryDirectory() as temporary:
+            self.output = Path(temporary)
+            self.record("a-seqs4", status="complete", fits=True)
+            choice = probe.choose(self.output, probes, gate)
+            self.assertEqual((choice["route"], choice["complete"]), (None, False))
 
 
 if __name__ == "__main__":
