@@ -170,6 +170,11 @@ R=$(python3 -B tools/equivalence/window-d.py stage dspark-fit-c-fix-seqs4)
 python3 -B tools/equivalence/window-d.py dspark-fit-c-fix-seqs4 "$R" --go-ahead <lead message>
 ```
 
+The DSpark series is started by `series-d59.sh` (installed as `~/.local/share/lmark/lead/series-d59.sh`; the copy
+here is for review). It reaches the workbench only through `window-d.py series-entry`, `series-engine` and
+`series-labels`, runs the fixed launch as the unit `serve-agent` for the whole series and restores the frozen
+launch on any exit. `series-d59.sh 5 --dry-run` runs its offline checks and prints everything else.
+
 ```bash
 # Probe both routes. No agent run is timed.
 R=$(python3 -B tools/equivalence/window-d.py stage fit)
