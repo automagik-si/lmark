@@ -2,6 +2,8 @@ package probe
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -13,7 +15,7 @@ func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCas
 	}
 	a.check("surface content", true, p.URL, p.Text != "")
 	start := time.Now()
-	budget, cancel := context.WithTimeout(ctx, actionLimit)
+	budget, cancel := context.WithTimeout(ctx, observationLimit)
 	resources, err := n.browser.Resources(budget)
 	cancel()
 	n.observations = append(n.observations, resources)
@@ -36,12 +38,8 @@ func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCas
 				ids = append(ids, id)
 			}
 		}
-		var listed []string
-		for _, e := range p.Elements {
-			if e.Role == "link" && containsRun(ids, e.Name) {
-				listed = append(listed, e.Name)
-			}
-		}
+		slices.Sort(ids)
+		listed := listedTaskRuns(p, d, ids)
 		a.check("task run list", ids, strings.Join(listed, ", "), sameMembers(ids, listed))
 	}
 	for _, m := range p.Media {
@@ -56,13 +54,18 @@ func (n *navigator) offline(ctx context.Context, d *fixtureData, c navigationCas
 	return nil
 }
 
-func containsRun(ids []string, id string) bool {
-	for _, candidate := range ids {
-		if named(candidate, id) {
-			return true
+func listedTaskRuns(p page, d *fixtureData, ids []string) []string {
+	var listed []string
+	for _, id := range ids {
+		destinations := map[string]bool{}
+		for _, e := range runLinks(p, d.Runs[id]) {
+			if e.Parent == "main" && e.Href != "" && !destinations[e.Href] {
+				destinations[e.Href] = true
+				listed = append(listed, id)
+			}
 		}
 	}
-	return false
+	return listed
 }
 
 func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase, a *assertions) error {
@@ -92,7 +95,7 @@ func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase
 			case "charts":
 				primary = contains(e.Name, "lmark")
 			case "tasks":
-				primary = containsRunFromTask(d, c.Task, e.Name)
+				primary = containsRunFromTask(d, c.Task, e)
 			}
 		}
 		if primary {
@@ -116,9 +119,13 @@ func (n *navigator) layout(ctx context.Context, d *fixtureData, c navigationCase
 	return nil
 }
 
-func containsRunFromTask(d *fixtureData, task, id string) bool {
-	r, ok := d.Runs[id]
-	return ok && r.Task == task
+func containsRunFromTask(d *fixtureData, task string, e element) bool {
+	for id, r := range d.Runs {
+		if r.Task == task && (named(e.Name, id) || linkNamesRun(e.Href, id)) {
+			return true
+		}
+	}
+	return false
 }
 
 const axeVersion = "4.10.3"
@@ -129,33 +136,7 @@ const contrastMeasure = `
 ;(async()=> {
 	const result=await axe.run(document,{runOnly:{type:"rule",values:["color-contrast"]}});
 	const nodes=parts=>parts.flatMap(rule=>rule.nodes.map(n=>({target:n.target,summary:n.failureSummary,checks:n.any.map(c=>c.data)})));
-	const background=e=>{
-		for (let p=e;p;p=p.parentElement) {
-			const s=getComputedStyle(p);
-			if(s.backgroundImage!=="none"||s.opacity!=="1"||s.mixBlendMode!=="normal"||s.filter!=="none")return "";
-			if(s.backgroundColor.startsWith("rgb("))return s.backgroundColor;
-			if(s.backgroundColor!=="rgba(0, 0, 0, 0)")return "";
-		}
-		return "";
-	};
-	const incomplete=nodes(result.incomplete).map(n=>{
-		const e=n.target.length===1&&typeof n.target[0]==="string"&&document.querySelector(n.target[0]);
-		if(!e||e.localName!=="text"||e.namespaceURI!=="http://www.w3.org/2000/svg")return n;
-		const s=getComputedStyle(e), r=e.getBoundingClientRect(), svg=e.ownerSVGElement;
-		const fg=s.fill,bg=background(e);
-		if(!fg.startsWith("rgb(")||!bg||s.fillOpacity!=="1"||s.stroke!=="none"||!svg)return n;
-		for(const other of svg.querySelectorAll("rect,circle,path,polygon,line,polyline,image,text,use,ellipse,foreignObject")){
-			if(other===e)continue;
-			const b=other.getBoundingClientRect();
-			if(b.right>r.left&&b.left<r.right&&b.bottom>r.top&&b.top<r.bottom)return n;
-		}
-		const lum=rgb=>rgb.match(/[\d.]+/g).slice(0,3).map(Number).map(n=>n/255)
-			.map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
-		const colors=[lum(fg),lum(bg)].sort((a,b)=>a-b);
-		const size=parseFloat(s.fontSize),weight=parseInt(s.fontWeight,10);
-		return {...n,fg,bg,ratio:(colors[1]+.05)/(colors[0]+.05),threshold:size>=24||weight>=700&&size>=56/3?3:4.5};
-	});
-	return {version:axe.version,violations:nodes(result.violations),incomplete};
+	return {version:axe.version,violations:nodes(result.violations),incomplete:nodes(result.incomplete)};
 })()
 `
 
@@ -173,13 +154,7 @@ func (n *navigator) contrast(ctx context.Context, d *fixtureData, c navigationCa
 	var result struct {
 		Version    string
 		Violations []map[string]any
-		Incomplete []struct {
-			Target           any
-			Summary          string
-			Checks           any
-			FG, BG           string
-			Ratio, Threshold float64
-		}
+		Incomplete []contrastNode
 	}
 	budget, cancel := context.WithTimeout(ctx, actionLimit)
 	defer cancel()
@@ -193,11 +168,13 @@ func (n *navigator) contrast(ctx context.Context, d *fixtureData, c navigationCa
 	a.check("axe color contrast violation count", 0, "", len(result.Violations) == 0)
 	unresolved := false
 	for _, item := range result.Incomplete {
-		if item.FG == "" || item.BG == "" || item.Threshold == 0 {
+		sample, ok := n.svgContrast(budget, item)
+		if !ok {
 			unresolved = true
 			continue
 		}
-		a.check("resolved incomplete contrast node", item.Threshold, item.FG+" on "+item.BG, item.Ratio >= item.Threshold)
+		n.observations = append(n.observations, sample)
+		a.check("resolved SVG text contrast", sample.Threshold, fmt.Sprintf("%.4f:1", sample.Ratio), sample.Ratio >= sample.Threshold)
 	}
 	if unresolved {
 		for _, check := range *a {

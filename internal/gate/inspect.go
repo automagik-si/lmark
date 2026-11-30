@@ -287,14 +287,31 @@ func (b *Browser) Key(ctx context.Context, key, code string, virtual int, text s
 }
 
 func (b *Browser) Screenshot(ctx context.Context) error {
+	_, err := b.capture(ctx, nil)
+	return err
+}
+
+// ContrastPixels captures a document-coordinate rectangle at the pinned
+// browser's device scale of one.
+func (b *Browser) ContrastPixels(ctx context.Context, x, y, width, height int) ([]byte, error) {
+	if x < 0 || y < 0 || width < 1 || width > 1024 || height < 1 || height > 192 {
+		return nil, errors.New("contrast screenshot rectangle outside measurement bounds")
+	}
+	return b.capture(ctx, map[string]int{"x": x, "y": y, "width": width, "height": height, "scale": 1})
+}
+
+func (b *Browser) capture(ctx context.Context, clip map[string]int) ([]byte, error) {
 	var shot struct {
 		Data []byte `json:"data"`
 	}
-	if err := b.c.call(ctx, b.session, "Page.captureScreenshot", map[string]any{
-		"format": "png", "fromSurface": true, "captureBeyondViewport": false,
-	}, &shot); err != nil {
-		return err
+	params := map[string]any{"format": "png", "fromSurface": true, "captureBeyondViewport": clip != nil}
+	if clip != nil {
+		params["clip"] = clip
+	}
+	if err := b.c.call(ctx, b.session, "Page.captureScreenshot", params, &shot); err != nil {
+		return nil, err
 	}
 	b.screenshots++
-	return os.WriteFile(filepath.Join(b.output, fmt.Sprintf("%s.%02d.png", b.name, b.screenshots)), shot.Data, 0o600)
+	err := os.WriteFile(filepath.Join(b.output, fmt.Sprintf("%s.%02d.png", b.name, b.screenshots)), shot.Data, 0o600)
+	return shot.Data, err
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,10 +13,33 @@ import (
 	"automagik.si/lmark/internal/gate"
 )
 
-var taskFilter = []string{"Task", "Select task", "Benchmark"}
+var taskFilter = []string{"Task", "Select task", "Benchmark", "Arena task", "Pair task"}
 
 func (n *navigator) chooseTask(ctx context.Context, d *fixtureData, id string) error {
-	return n.selectOption(ctx, taskFilter, []string{d.Tasks[id].Title, id})
+	if err := n.selectOption(ctx, taskFilter, []string{d.Tasks[id].Title, id}); err != nil {
+		return err
+	}
+	p, err := n.snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	buttons := candidates(p, "button", "Apply filters", "Show charts")
+	if len(buttons) == 0 {
+		return nil
+	}
+	if len(buttons) > 1 {
+		return uncertain("multiple task filter submit controls")
+	}
+	if current, err := url.Parse(p.URL); err == nil && current.Query().Get("task") == id {
+		return nil
+	}
+	if err := n.activate(ctx, buttons[0]); err != nil {
+		return err
+	}
+	_, err = n.wait(ctx, "apply task filter", func(q page) bool {
+		return q.Ready == "complete" && q.URL != p.URL
+	})
+	return err
 }
 
 func (n *navigator) runPage(ctx context.Context, d *fixtureData, id string) (page, error) {
@@ -24,7 +48,7 @@ func (n *navigator) runPage(ctx context.Context, d *fixtureData, id string) (pag
 	if err != nil {
 		return page{}, err
 	}
-	if len(candidates(base, "link", id)) == 0 {
+	if len(runLinks(base, r)) == 0 {
 		for _, e := range base.Elements {
 			if e.Role == "disclosure" && (named(e.Name, "Runs for "+r.System.Name, "Runs for "+r.System.ID) ||
 				contains(e.Name, "run") && contains(e.Name, r.System.Name)) {
@@ -39,24 +63,59 @@ func (n *navigator) runPage(ctx context.Context, d *fixtureData, id string) (pag
 	if err != nil {
 		return page{}, err
 	}
-	if len(candidates(current, "link", id)) == 0 {
-		if len(candidates(current, "link", r.System.Name, r.System.ID)) != 0 {
-			e, err := n.find(ctx, "link", r.System.Name, r.System.ID)
+	if len(runLinks(current, r)) == 0 {
+		if len(systemLinks(current, r.System.Name, r.System.ID)) != 0 {
+			e, err := n.findMatching(ctx, "link", func(p page) []element { return systemLinks(p, r.System.Name, r.System.ID) })
 			if err != nil {
 				return page{}, err
 			}
-			if _, err := n.followWhen(ctx, e, func(p page) bool { return len(candidates(p, "link", id)) != 0 }); err != nil {
+			if _, err := n.followWhen(ctx, e, func(p page) bool { return len(runLinks(p, r)) != 0 }); err != nil {
 				return page{}, err
 			}
 		} else if _, err := n.taskPage(ctx, d, r.Task); err != nil {
 			return page{}, err
 		}
 	}
-	e, err := n.find(ctx, "link", id)
+	e, err := n.findMatching(ctx, "link", func(p page) []element { return runLinks(p, r) })
 	if err != nil {
 		return page{}, err
 	}
-	return n.followWhen(ctx, e, func(p page) bool { return identifiesRun(p, id) })
+	return n.followWhen(ctx, e, func(p page) bool { return identifiesFixtureRun(p, r) })
+}
+
+// A full run ID in a rendered link destination can disambiguate a
+// human-readable run number. The driver always activates the observed link.
+func linkNamesRun(raw, id string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || id == "" {
+		return false
+	}
+	path := strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), ".html")
+	return strings.HasSuffix(path, "/"+id)
+}
+
+func runLinks(p page, r fixtureRun) []element {
+	return slices.DeleteFunc(slices.Clone(p.Elements), func(e element) bool {
+		return e.Role != "link" || !(named(e.Name, r.ID) || linkNamesRun(e.Href, r.ID))
+	})
+}
+
+func systemLinks(p page, name, id string) []element {
+	return slices.DeleteFunc(slices.Clone(p.Elements), func(e element) bool {
+		return e.Role != "link" || !(named(e.Name, name, id) ||
+			e.Parent == "main" && name != "" && strings.HasPrefix(normalized(e.Name), normalized(name)+" "))
+	})
+}
+
+func identifiesFixtureRun(p page, r fixtureRun) bool {
+	if identifiesRun(p, r.ID) {
+		return true
+	}
+	i := strings.LastIndexByte(r.ID, '/')
+	if i < 0 || r.System.Model == "" || !linkNamesRun(p.URL, r.ID) {
+		return false
+	}
+	return len(candidates(p, "heading", "Run "+r.ID[i+1:]+" · "+r.System.Model)) != 0
 }
 
 func identifiesRun(p page, id string) bool {
@@ -75,7 +134,8 @@ func (n *navigator) taskPage(ctx context.Context, d *fixtureData, id string) (pa
 		return page{}, err
 	}
 	return n.followWhen(ctx, e, func(p page) bool {
-		return contains(p.Text, d.Tasks[id].Title) && len(candidates(p, "heading", "Runs", "Task prompt", "Scoring")) != 0
+		return len(candidates(p, "heading", d.Tasks[id].Title, id)) != 0 &&
+			len(candidates(p, "heading", "Runs", "Results", "Task prompt", "Scoring")) != 0
 	})
 }
 
@@ -93,7 +153,7 @@ func (n *navigator) compare(ctx context.Context, d *fixtureData, task string, re
 			return page{}, err
 		}
 	}
-	button, err := n.find(ctx, "button", "Compare selected runs", "Compare", "Apply selection")
+	button, err := n.find(ctx, "button", "Compare selected runs", "Compare runs", "Compare", "Apply selection")
 	if err != nil {
 		return page{}, err
 	}
@@ -108,7 +168,7 @@ func (n *navigator) compare(ctx context.Context, d *fixtureData, task string, re
 	if err != nil {
 		return p, err
 	}
-	wipe, err := n.find(ctx, "slider", "Wipe position", "Wipe", "Frame wipe", "Comparison wipe")
+	wipe, err := n.find(ctx, "slider", "Wipe position", "Wipe", "Frame wipe", "Comparison wipe", "Wipe between runs")
 	if err != nil {
 		return p, err
 	}
@@ -272,7 +332,8 @@ func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, actio
 		}
 	}
 	choice := choices[actions.ballot]
-	view, err = n.wait(ctx, "unlock ballot after both outputs are viewed", func(p page) bool {
+	need := time.Duration(d.Tasks[task].Arena.Minimum) * time.Millisecond
+	view, err = n.waitFor(ctx, need+observationLimit, "unlock ballot after both outputs are viewed", func(p page) bool {
 		for _, choice := range choices {
 			if vote := candidates(p, "button", choice); len(vote) != 1 || vote[0].Disabled {
 				return false
@@ -284,7 +345,6 @@ func (n *navigator) vote(ctx context.Context, d *fixtureData, task string, actio
 		return view, err
 	}
 	elapsed := time.Since(lastPlay)
-	need := time.Duration(d.Tasks[task].Arena.Minimum) * time.Millisecond
 	n.observations = append(n.observations, map[string]any{"viewing_elapsed_ms": elapsed.Milliseconds(), "minimum_viewing_ms": need.Milliseconds()})
 	if elapsed < need {
 		return view, missing("ballot unlocked before minimum viewing time")
@@ -360,12 +420,32 @@ func (n *navigator) chart(ctx context.Context, d *fixtureData, c navigationCase)
 		}
 	}
 	if c.Axis != "" {
-		names := map[string][]string{"cost_usd": {"Cost", "Cost (USD)"}, "wall_s": {"Time", "Time (seconds)", "Time (s)"}, "output_tokens": {"Output tokens", "Tokens"}}
-		if err := n.selectOption(ctx, []string{"Measure", "Axis", "Horizontal axis"}, names[c.Axis]); err != nil {
+		if err := n.chooseChartAxis(ctx, c.Axis); err != nil {
 			return page{}, err
 		}
 	}
 	return n.snapshot(ctx)
+}
+
+func (n *navigator) chooseChartAxis(ctx context.Context, axis string) error {
+	names := map[string][]string{"cost_usd": {"Cost", "Cost (USD)"}, "wall_s": {"Time", "Time (seconds)", "Time (s)"}, "output_tokens": {"Output tokens", "Tokens"}}
+	labels := []string{"Measure", "Axis", "Horizontal axis"}
+	p, err := n.snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	if len(candidates(p, "combobox", labels...)) != 0 {
+		return n.selectOption(ctx, labels, names[axis])
+	}
+	if _, ok := matchingTable(p, systemsColumn, names[axis], scoreColumn, []string{"On frontier", "Frontier", "Pareto", "Pareto frontier"}); ok {
+		return nil
+	}
+	e, err := n.find(ctx, "link", names[axis]...)
+	if err != nil {
+		return err
+	}
+	_, err = n.follow(ctx, e)
+	return err
 }
 
 func (n *navigator) primary(ctx context.Context, d *fixtureData, c navigationCase, actions flowActions, exercise bool) (page, error) {
@@ -399,7 +479,7 @@ func (n *navigator) primary(ctx context.Context, d *fixtureData, c navigationCas
 			return p, err
 		}
 		for _, e := range p.Elements {
-			if e.Role == "link" && strings.Contains(e.Name, " · ") && strings.Contains(e.Name, "lmark") {
+			if e.Role == "link" && e.Chart {
 				return n.follow(ctx, e)
 			}
 		}
@@ -445,7 +525,6 @@ func observeNavigation(ctx context.Context, b *gate.Browser, id string, c naviga
 		slices.SortFunc(tasks, func(a, b string) int {
 			return strings.Compare(Digest([]byte(seed+a)), Digest([]byte(seed+b)))
 		})
-		var firstErr error
 		for i, task := range tasks {
 			if i > 0 {
 				budget, cancel := context.WithTimeout(ctx, actionLimit)
@@ -457,12 +536,9 @@ func observeNavigation(ctx context.Context, b *gate.Browser, id string, c naviga
 			}
 			c.Task, c.Run = task, d.Pair[task][0]
 			n.reached = false
-			if err := run(c); err != nil && firstErr == nil {
-				firstErr = err
+			if err = run(c); err != nil {
+				break
 			}
-		}
-		if err == nil {
-			err = firstErr
 		}
 		if err != nil {
 			n.reached = false

@@ -13,6 +13,7 @@ import (
 
 const navigationVersion = "navigation/1"
 const actionLimit = 120 * time.Second
+const observationLimit = 8 * time.Second
 
 var surfaceNames = map[string][]string{
 	"leaderboard": {"leaderboard", "rankings"},
@@ -20,15 +21,15 @@ var surfaceNames = map[string][]string{
 	"compare":     {"compare", "compare runs"},
 	"tasks":       {"tasks", "benchmarks"},
 	"arena":       {"arena", "voting"},
-	"methodology": {"methodology", "scoring methodology", "how scores are calculated", "how lmark scores a run"},
+	"methodology": {"methodology", "scoring methodology", "scoring guide", "how scores are calculated", "how lmark scores a run"},
 }
 var surfaces = []string{"leaderboard", "charts", "run", "compare", "tasks", "arena", "methodology"}
 
 type element struct {
 	Index                                 int
 	Role, Name, Text, Href, Parent, Value string
-	Options                               []string
-	Selected                              int
+	Options, OptionValues                 []string
+	Selected, TabIndex                    int
 	Disabled, Focused, FocusVisible       bool
 	Chart                                 bool
 }
@@ -104,8 +105,12 @@ func (n *navigator) snapshot(ctx context.Context) (page, error) {
 }
 
 func (n *navigator) wait(ctx context.Context, action string, match func(page) bool) (page, error) {
+	return n.waitFor(ctx, observationLimit, action, match)
+}
+
+func (n *navigator) waitFor(ctx context.Context, limit time.Duration, action string, match func(page) bool) (page, error) {
 	start := time.Now()
-	wait, cancel := context.WithTimeout(ctx, actionLimit)
+	wait, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var last page
 	lastOK := false
@@ -146,9 +151,13 @@ func candidates(p page, role string, names ...string) []element {
 }
 
 func (n *navigator) find(ctx context.Context, role string, names ...string) (element, error) {
+	return n.findMatching(ctx, role, func(p page) []element { return candidates(p, role, names...) })
+}
+
+func (n *navigator) findMatching(ctx context.Context, role string, candidatesFor func(page) []element) (element, error) {
 	var matches []element
 	p, err := n.wait(ctx, "find "+role, func(p page) bool {
-		matches = candidates(p, role, names...)
+		matches = candidatesFor(p)
 		return len(matches) != 0
 	})
 	if err != nil {
@@ -210,11 +219,12 @@ func (n *navigator) focus(ctx context.Context, target element) error {
 				return missing("keyboard focus cycled before reaching the required control")
 			}
 			seen[e.Index] = true
-			if n.keyboard && !e.FocusVisible {
+			atTarget := e.Role == target.Role && named(e.Name, target.Name) && (target.Href == "" || e.Href == target.Href)
+			if n.keyboard && requiresFocusIndicator(e, atTarget) && !e.FocusVisible {
 				n.observations = append(n.observations, e)
 				return missing("interactive keyboard step lacked a visible focus indicator")
 			}
-			if e.Role == target.Role && named(e.Name, target.Name) && (target.Href == "" || e.Href == target.Href) {
+			if atTarget {
 				n.observations = append(n.observations, e)
 				n.steps = append(n.steps, step{Action: "keyboard focus", Seconds: time.Since(start).Seconds()})
 				return nil
@@ -225,6 +235,13 @@ func (n *navigator) focus(ctx context.Context, target element) error {
 			return err
 		}
 	}
+}
+
+// A programmatic focus anchor such as main[tabindex="-1"] can orient the
+// next Tab after client-side navigation. The reachable stops and required
+// control still need a visible indicator.
+func requiresFocusIndicator(focused element, atTarget bool) bool {
+	return atTarget || focused.TabIndex >= 0
 }
 
 func (n *navigator) activate(ctx context.Context, e element) error {
@@ -295,7 +312,8 @@ func (n *navigator) open(ctx context.Context, surface string) (page, error) {
 	}
 	return n.followWhen(ctx, e, func(p page) bool {
 		for _, element := range p.Elements {
-			if element.Role == "heading" && (named(element.Name, names...) || contains(element.Name, e.Name)) {
+			if element.Role == "heading" && element.Parent == "main" &&
+				(named(element.Name, names...) || contains(element.Name, e.Name)) {
 				return true
 			}
 		}
@@ -308,14 +326,9 @@ func (n *navigator) selectOption(ctx context.Context, label []string, choices []
 	if err != nil {
 		return err
 	}
-	index := -1
-	for i, value := range e.Options {
-		if named(value, choices...) {
-			if index != -1 {
-				return uncertain("multiple select options match the requested entity")
-			}
-			index = i
-		}
+	index, err := matchingOption(e, choices)
+	if err != nil {
+		return err
 	}
 	if index == -1 {
 		return missing("required labeled select option is absent")
@@ -335,18 +348,34 @@ func (n *navigator) selectOption(ctx context.Context, label []string, choices []
 			return err
 		}
 	}
-	if _, err := n.wait(ctx, "observe selected option", func(p page) bool {
+	_, err = n.wait(ctx, "observe selected option", func(p page) bool {
 		for _, current := range candidates(p, "combobox", label...) {
-			if current.Selected >= 0 && current.Selected < len(current.Options) && named(current.Options[current.Selected], choices...) {
+			if current.Selected >= 0 && current.Selected < len(current.Options) && optionMatches(current, current.Selected, choices) {
 				n.observations = append(n.observations, current)
 				return true
 			}
 		}
 		return false
-	}); err != nil {
-		return err
+	})
+	return err
+}
+
+func optionMatches(e element, index int, choices []string) bool {
+	return named(e.Options[index], choices...) ||
+		index < len(e.OptionValues) && named(e.OptionValues[index], choices...)
+}
+
+func matchingOption(e element, choices []string) (int, error) {
+	index := -1
+	for i := range e.Options {
+		if optionMatches(e, i, choices) {
+			if index != -1 {
+				return -1, uncertain("multiple select options match the requested entity")
+			}
+			index = i
+		}
 	}
-	return nil
+	return index, nil
 }
 
 func (n *navigator) region(ctx context.Context, names ...string) (page, error) {

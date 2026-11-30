@@ -1,6 +1,9 @@
 package probe
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestDisplayedRounding(t *testing.T) {
 	for _, tc := range []struct {
@@ -47,5 +50,65 @@ func TestRunDestinationRequiresDisplayedIdentity(t *testing.T) {
 		if !identifiesRun(destination, id) || identifiesRun(destination, id+"1") {
 			t.Fatal("run destination must match the displayed identity exactly")
 		}
+	}
+}
+
+func TestHumanReadableRunLinksAndOptions(t *testing.T) {
+	r := fixtureRun{ID: "task/system/17"}
+	r.System.Model = "Model"
+	const href = "http://127.0.0.1:18541/records/task/system/17.html"
+	list := page{Elements: []element{
+		{Role: "link", Name: "Run 17", Href: href},
+		{Role: "link", Name: "Run 17", Href: "http://127.0.0.1:18541/records/another/system/17.html"},
+		{Role: "link", Name: "Open output", Href: href + "/output"},
+	}}
+	if got := runLinks(list, r); len(got) != 1 || got[0].Href != href {
+		t.Fatalf("run links: %+v", got)
+	}
+	list.URL = href
+	if identifiesFixtureRun(list, r) {
+		t.Fatal("the URL alone does not identify the displayed run")
+	}
+	list.Elements = append(list.Elements, element{Role: "heading", Name: "Run 17 · Model"})
+	if !identifiesFixtureRun(list, r) {
+		t.Fatal("the rendered run heading and exact destination identify the run")
+	}
+	e := element{Options: []string{"Run 1", "Run 17 · Model"}, OptionValues: []string{"task/system/1", r.ID}}
+	if got, err := matchingOption(e, []string{r.ID}); got != 1 || err != nil {
+		t.Fatalf("option identity: %d, %v", got, err)
+	}
+	e.OptionValues[0] = r.ID
+	if _, err := matchingOption(e, []string{r.ID}); err == nil {
+		t.Fatal("duplicate option values are ambiguous")
+	}
+}
+
+func TestFocusIndicatorAppliesToKeyboardStops(t *testing.T) {
+	anchor := element{Role: "heading", TabIndex: -1}
+	if requiresFocusIndicator(anchor, false) {
+		t.Fatal("programmatic focus on a heading is not an interactive step")
+	}
+	if !requiresFocusIndicator(element{Role: "slider", TabIndex: 0}, false) ||
+		!requiresFocusIndicator(element{Role: "button", TabIndex: -1}, true) {
+		t.Fatal("keyboard destinations and the required control must show focus")
+	}
+}
+
+func TestTaskRunListCountsRepeatedLinksOnce(t *testing.T) {
+	const id1, id2 = "task/system/1", "task/system/2"
+	const origin = "http://127.0.0.1:18541/runs/"
+	ids := []string{id1, id2}
+	d := &fixtureData{Runs: map[string]fixtureRun{id1: {ID: id1}, id2: {ID: id2}}}
+	p := page{Elements: []element{
+		{Role: "link", Name: id1, Parent: "main", Href: origin + id1},
+		{Role: "link", Name: "Reference run", Parent: "main", Href: origin + id1},
+		{Role: "link", Name: "Run 2", Parent: "navigation", Href: origin + id2},
+	}}
+	if got := listedTaskRuns(p, d, ids); !slices.Equal(got, []string{id1}) {
+		t.Fatalf("repeated reference link hid a missing run: %v", got)
+	}
+	p.Elements = append(p.Elements, element{Role: "link", Name: "Run 2", Parent: "main", Href: origin + id2})
+	if got := listedTaskRuns(p, d, ids); !slices.Equal(got, ids) {
+		t.Fatalf("task run links: %v", got)
 	}
 }
