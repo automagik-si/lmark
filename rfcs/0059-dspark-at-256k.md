@@ -110,3 +110,26 @@ of section 1 for this one attempt: probe it with the section 1 readings; if it f
 `serve-agent` and `/models/logs/serve-agent.log`. A DSpark series therefore starts its launch **as `serve-agent`**,
 for the whole series on one instance, and the frozen launch is restored and verified at the end. During the series
 the owner's terminals would be served by the DSpark launch; the lead tells the owner before it starts.
+
+## Route C result (W58, 2026-11-30): fits at `MAX_SEQS` 4; gate stopped at the prefix-cache check
+
+Probe window 12:52:04-12:57:28 UTC, gate window 12:58:32-14:04:58 UTC. Report
+`docs/reports/2026-11-30-w58-dspark-route-c-report.md`; evidence `/models/results/d-fitc.Z5iWur` and
+`/models/results/d-dspark-fit-c-seqs4.cwPCTy`.
+
+- **Fit (section 1): pass at `MAX_SEQS` 4** (2 and 1 not needed). KV line 262,989 tokens at 1.00x, as predicted; the
+  262,080-token request admitted (0 preemptions, 0 OOM); peak 15,602 / 15,618 MiB, headroom 397 / 378 MiB per card
+  (bar 150). Acceptance at 262,144 is W56's (33.5%, 2.35 accepted per draft); decode 1.56x the non-speculative W56
+  speed (1.25 to 1.72) on the five short prompts.
+- **gate/3 (a): pass** in all three groups (short, 8k, 150k), all four rules, no verdict flip. Conv-tail did not change
+  the target's numerics on these prompts.
+- **Prefix-cache check: inconclusive, no cache hit at all.** All seven 150,000-token requests reported 0 cached tokens
+  and took 87-88 s each; the 8,192-token prompts did hit. Fixture-v2 did not run; no series is prepared.
+- **Cause (read from the engine source, not yet tested):** patch 6's `_ConvTailManager` takes its retention rule from
+  the drafter's `DFlashSlidingWindowManager` and its hit rule from the plain sliding window. A long prompt can be
+  reused only when its length is 0 or 1 past a multiple of 64; otherwise every agent turn prefills from token 0.
+  The frozen launch (conv-tail off) is not affected.
+- **Consequence:** route C as specified would make most agent turns re-prefill their whole context (87 s at 150,000
+  tokens), so it cannot be timed as a faster system. Closing or amending is the owner's decision (asked 2026-11-30):
+  amend = fix the conv-tail hit rule for the DSpark launch only, leaving the frozen engine's code and six patch
+  digests byte-identical, then re-run the full gate (gate/3 (a), prefix-cache check, fixture-v2) before any series.
