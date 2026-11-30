@@ -734,3 +734,25 @@ W39's matrix and ran with its jail priority lowered by hand; runs 2 and 3 did no
 not a D baseline arm. By ruling 4 its MAD exceeds 1% of the median, so the prefill-chunk arm is recorded **feasible,
 not timed**. Log `~/.local/share/lmark/lead/series-b-20261130.log`.
 
+
+### D probe window (W55, 2026-11-30, window 10:56:36-11:06:27 UTC): one feasible arm worth naming, none timed
+
+No timing; capacity probes under D's own rule. Every boot prediction of the D plan held and the page formula was
+exact on the launches it covers. Async on and prefill chunk 2,048 were refused (5.75 GiB needed, 5.21 available,
+maximum length 226,944); DSpark at 262,144 was refused (maximum length 241,088); the PCIe IPC all-reduce died with
+"peer access is not supported between these two devices"; chunk 1,280 booted at 266,485 tokens (1.02x); KV offload
+(4 GiB, native) booted with capacity unchanged. The DSpark diagnostic at 8,448 loaded but ran out of card memory at
+CUDA graph 26 of 35 with the frozen `KV_BYTES`, so no acceptance was measured. The frozen launch admitted and
+finished a 262,080-token request (0 preemptions, 0 OOM, peak 15,334 / 15,350 MiB): the 256k window is usable, not
+only reported. Engine restored and verified (invocation `939668a7...`, config `f3c768c1...`, six patch digests).
+Report `docs/reports/2026-11-30-w55-d-probe-report.md`; evidence `/models/results/d-probe.0EaAaK` in gpu-workbench.
+
+**Lead rulings (2026-11-30).** Async scheduling, DSpark (row 1) and the all-reduce path are recorded as capacity or
+availability failures and not timed. KV offload is recorded feasible and not timed: it cannot raise one request's
+capacity, which is the only reason row 1a exists, and it touches no decode share at series B's 94-96% prefix hit
+rate. Prefill chunk 1,280 stays feasible and not timed (ruling 4; series B's MAD is 10.1% of its median). **D's
+table therefore yields no timed arm on this hardware at 262,144 with BF16 KV.** One diagnostic follows, not a D arm:
+DSpark at `MAX_LEN=8448` with `KV_BYTES=2000000000`, against the non-speculative launch at the same settings, five
+W48 greedy coding prompts each, for acceptance, single-stream decode speed and greedy token-ID match. It decides
+whether a capacity change to reach DSpark at 262,144 (conv-tail plus further memory changes, more than one field and
+outside D's table) is worth a new RFC; that RFC and the conv-tail decision are the owner's.
