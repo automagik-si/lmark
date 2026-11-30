@@ -1,0 +1,13 @@
+{
+ "id": "omp-19.2.1_inkling-2-mini_nvfp4-dspark_think-high",
+ "kind": "omp",
+ "description": "omp 19.2.1 with profile template inkling-bench-high, every role on Inkling-2-Mini (NVFP4) served by vLLM with the DSpark drafter (RFC-0059 route C: 7 drafts, probabilistic sampling, INKLING_CONV_TAIL=1, MAX_SEQS 4, KV_BYTES 5250000000, conv-tail prefix-cache fix) on the inference host through the relay, thinking high.",
+ "harness": "omp",
+ "harness_version": "19.2.1",
+ "model": "thinkingmachines/Inkling-2-Mini",
+ "model_arg": "gpu-host/thinkingmachines/Inkling-2-Mini",
+ "quantisation": "NVFP4",
+ "thinking": "high",
+ "profile_template": "inkling-bench-high",
+ "serving": {"kind": "local", "relay": "http://127.0.0.1:18000/v1"}
+}
