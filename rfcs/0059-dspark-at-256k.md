@@ -133,3 +133,23 @@ Probe window 12:52:04-12:57:28 UTC, gate window 12:58:32-14:04:58 UTC. Report
   tokens), so it cannot be timed as a faster system. Closing or amending is the owner's decision (asked 2026-11-30):
   amend = fix the conv-tail hit rule for the DSpark launch only, leaving the frozen engine's code and six patch
   digests byte-identical, then re-run the full gate (gate/3 (a), prefix-cache check, fixture-v2) before any series.
+
+## Amendment (owner decision 2026-11-30, "pode corrigir"): conv-tail prefix-cache fix for the DSpark launch
+
+The owner chose to fix the conv-tail prefix-cache rule and re-gate instead of closing. Route C stays as measured
+(`SPEC=1 INKLING_CONV_TAIL=1 MAX_SEQS=4`, BF16 KV, 262,144); one change is added:
+
+1. **The fix.** `_ConvTailManager` (patch 6) gets a retention rule and a hit rule that agree, so a cached prefix of
+   any length is reused (to the 64-token hit granularity), as on the frozen launch. It first reproduces the miss in a
+   zero-GPU test that drives the manager's own code for every residue of the prompt length mod 64, then passes it.
+   Any extra KV pages it needs are computed; `KV_BYTES` may rise only as far as the 150 MiB headroom bar allows.
+2. **Frozen engine untouched.** The fix loads only in the DSpark launch. The frozen `serve-agent` launch's code,
+   the six patch files and their digests stay byte-identical; the fix has its own file and SHA-256, recorded with
+   every probe, gate and series run.
+3. **Full gate again** on the fixed launch, in this order, stopping at the first failure: the section 1 fit
+   readings; gate/3 (a); the 150,000-token prefix-cache check (every cached request reports >= 100,000 cached tokens,
+   output matches the cold path to gate/3's tolerance, and its wall time is recorded against the 87 s cold
+   prefill); fixture-v2 NVFP4 slots with DSpark on, pre-registered bars against the frozen Q8 baseline.
+4. **Series** as section 3, with the launch run as `serve-agent` (clarification above) and the fix's digest in
+   every run's record. The owner's rule (2026-11-30): no loss of quality or speed; a row that loses either against
+   series B is not adopted.
