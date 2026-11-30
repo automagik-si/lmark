@@ -17,8 +17,8 @@ applies the choice rule (A if it fits, else B) and writes `choice.json`.
 
 `--plan dspark-route-c-window` is the lead's clarification of 2026-11-30: route C, both changes
 at once, at MAX_SEQS 4, then 2, then 1. The first launch that fits is the choice; if none fits,
-RFC-0059 closes. A route probe also reads the route's environment variables from the GPU worker
-processes while they are alive.
+RFC-0059 closes. A route probe also reads the route's environment variables in the live GPU worker
+processes; where /proc no longer shows a worker's inherited environment, the KV line is the reading.
 """
 import argparse
 import hashlib
@@ -234,14 +234,19 @@ def route_readings(output, record, gate, log):
     checks["unit_environment"] = unit_env is not None and sorted(unit_env) == sorted(
         f"{key}={value}" for key, value in env.items())
     checks["process_environment"] = record["process_environment"] == passthrough
-    # The patched model code runs in the GPU workers, so read the variable there, before any request.
+    # The patched model code runs in the GPU workers, so read the variable there too, before any request.
+    # vLLM zeroes the inherited environment block of a worker, so /proc may show nothing: the row says so,
+    # and the KV line, built from the workers' own layer specs, is then the reading of the worker.
     try:
         workers = arm_runtime.worker_environment(UNIT, passthrough)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         workers = {}
         record["worker_environment_error"] = f"{type(exc).__name__}: {exc}"[:600]
     record["worker_environment"] = workers
-    checks["worker_environment"] = bool(workers) and all(row == passthrough for row in workers.values())
+    checks["worker_environment"] = arm_runtime.workers_agree(workers, passthrough)
+    if "INKLING_CONV_TAIL" in passthrough:
+        record["conv_tail_layout"] = arm_runtime.conv_tail_layout(env, kv)
+        checks["conv_tail_layout"] = record["conv_tail_layout"]["proves_conv_tail"]
     gate.write(output / f"{probe['name']}.json", record)
     name = f"{probe['name']}-capacity"
     try:

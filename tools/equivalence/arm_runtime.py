@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 
+import capacity as arithmetic
 import runtime
 
 HERE = Path(__file__).resolve().parent
@@ -189,10 +190,14 @@ def unit_state(unit):
 
 
 def worker_environment(unit, keys, proc=Path("/proc")):
-    """The named variables in every GPU worker process of a unit, read from /proc/<pid>/environ.
+    """What /proc shows of the named variables in every GPU worker process of a unit.
 
-    The API server is the unit's main process; the model runs in worker processes it spawns. A
-    variable the patched model code reads (INKLING_CONV_TAIL) has to be there, in the worker.
+    The API server is the unit's main process; the model runs in worker processes it spawns, and the
+    patched model code reads INKLING_CONV_TAIL there. vLLM renames its engine and worker processes
+    (VLLM::Worker_TP0_EP0), and that overwrites the environment block the process started with:
+    /proc/<pid>/environ then reads as NUL bytes over the inherited block (seen on the frozen launch,
+    where KV_BYTES is not visible in a worker either). So each row says how much of the block is
+    zeroed, and None for a variable means "not visible in /proc", not "unset".
     """
     group = runtime.shell("systemctl", "show", unit, "-p", "ControlGroup", "--value")
     pids = sorted(set(runtime.shell("nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader").split()),
@@ -202,10 +207,35 @@ def worker_environment(unit, keys, proc=Path("/proc")):
         process = proc / pid
         if not group or f"0::{group}" not in (process / "cgroup").read_text().splitlines():
             raise ValueError(f"GPU compute process {pid} does not belong to {unit}")
-        environment = dict(item.split("=", 1) for item in
-                           (process / "environ").read_bytes().decode(errors="replace").split("\0") if "=" in item)
-        rows[pid] = {key: environment.get(key) for key in keys}
+        raw = (process / "environ").read_bytes()
+        environment = dict(item.split("=", 1) for item in raw.decode(errors="replace").split("\0") if "=" in item)
+        rows[pid] = {"process": (process / "comm").read_text().strip(), "environ_bytes": len(raw),
+                     "zeroed_prefix_bytes": len(raw) - len(raw.lstrip(b"\0")),
+                     "visible_names": sorted(environment), "variables": {key: environment.get(key) for key in keys}}
     return rows
+
+
+def workers_agree(rows, expected):
+    """No worker contradicts the declared variables: each reads the value, or its block is zeroed."""
+    return bool(rows) and all(
+        row["variables"].get(key) == value or (row["variables"].get(key) is None and row["zeroed_prefix_bytes"] > 0)
+        for row in rows.values() for key, value in expected.items())
+
+
+def conv_tail_layout(env, kv):
+    """The KV line as proof that the workers ran with INKLING_CONV_TAIL=1.
+
+    The KV layout is built from the specs the worker's model layers return, so the startup line is a
+    reading of the worker. With the drafter, the route's byte budget holds one 262,144-token request
+    only if the six conv groups are tail-only; without conv-tail the launch is refused.
+    """
+    length, budget = int(env["MAX_LEN"]), int(env["KV_BYTES"])
+    with_tail = arithmetic.predict(length, kv_bytes=budget, dspark=env.get("SPEC") == "1", conv_tail=True)
+    without = arithmetic.predict(length, kv_bytes=budget, dspark=env.get("SPEC") == "1", conv_tail=False)
+    return {"kv_tokens": kv["tokens"] if kv else None, "kv_tokens_with_conv_tail": with_tail["kv_tokens"],
+            "boots_without_conv_tail": without["boots"], "kv_tokens_without_conv_tail": without["kv_tokens"],
+            "proves_conv_tail": bool(kv) and kv["tokens"] == with_tail["kv_tokens"]
+            and kv["tokens"] != without["kv_tokens"] and not without["boots"]}
 
 
 def launch_evidence(text):
@@ -276,8 +306,8 @@ def snapshot(arm=None):
     if any(environment.get(key) != value for key, value in passthrough.items()):
         raise ValueError("the declared environment variable did not reach the engine process")
     workers = worker_environment(unit, passthrough) if route and passthrough else {}
-    if passthrough and route and (not workers or any(row != passthrough for row in workers.values())):
-        raise ValueError(f"the declared environment variable did not reach every GPU worker: {workers}")
+    if passthrough and route and not workers_agree(workers, passthrough):
+        raise ValueError(f"a GPU worker contradicts the declared environment variable: {workers}")
     launch_sha256 = {path: runtime.sha(path) for path in
                      (runtime.SCRIPT, "/models/run/env.sh", "/models/run/try-serve.sh")}
     if launch_sha256[runtime.SCRIPT] != SCRIPT_SHA:
@@ -300,11 +330,14 @@ def snapshot(arm=None):
     kv = capacity(evidence["kv_capacity"])
     if kv["max_model_len"] != MAX_LEN or kv["tokens"] < MAX_LEN or kv["concurrency"] < 1.0:
         raise ValueError(f"the arm's KV capacity is below one {MAX_LEN}-token request: {kv}")
+    layout = conv_tail_layout(env, kv) if route and "INKLING_CONV_TAIL" in passthrough else None
+    if layout and not layout["proves_conv_tail"]:
+        raise ValueError(f"the KV line is not the conv-tail layout of the declared launch: {layout}")
     declared = {key: arm[key] for key in ("rfc", "route", "fields") if key in arm}
     return declared | {"arm": arm["arm"], "unit": unit, "field": arm["field"], "baseline": arm["baseline"],
             "candidate": arm["candidate"], "class": arm["class"], "arm_file_sha256": arm["arm_file_sha256"],
             "argv_delta": arm["argv_delta"], "process_environment": passthrough,
-            "worker_environment": workers,
+            "worker_environment": workers, "conv_tail_layout": layout,
             "invocation": props["InvocationID"], "model": identity, "unit_environment": env,
             "unit_launch": runtime.SCRIPT, "process_argv": argv, "frozen_argv": frozen_argv,
             "effective_config": settings, "effective_config_sha256": hashlib.sha256(settings.encode()).hexdigest(),

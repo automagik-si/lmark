@@ -35,6 +35,13 @@ FROZEN_SOURCES = {
 }
 
 
+def worker(variables, zeroed=0):
+    """One row of arm_runtime.worker_environment: what /proc shows of a GPU worker."""
+    return {"process": "VLLM::Worker_TP", "environ_bytes": 1642, "zeroed_prefix_bytes": zeroed,
+            "visible_names": sorted(key for key, value in variables.items() if value is not None),
+            "variables": variables}
+
+
 def serve_log(kv="266,485 tokens, Maximum concurrency for 262,144 tokens per request: 1.02x",
               speculative="None", kv_bytes=5600000000):
     return "\n".join((
@@ -306,7 +313,7 @@ class ArmSnapshot(unittest.TestCase):
 
         def workers(unit, keys):
             self.assertEqual(unit, self.units[-1])
-            return ({"11": dict(keys), "12": dict(keys)} if self.workers is None else self.workers)
+            return ({pid: worker(dict(keys)) for pid in ("11", "12")} if self.workers is None else self.workers)
 
         with (patch.object(arm_runtime, "unit_state", side_effect=unit_state),
               patch.object(arm_runtime, "worker_environment", side_effect=workers),
@@ -435,14 +442,31 @@ class ArmSnapshot(unittest.TestCase):
         arm = self.route("dspark-fit-c-seqs2")
         state = self.snapshot(arm)
         self.assertEqual((state["route"], state["unit"]), ("C", "lmark-dspark"))
-        self.assertEqual(state["worker_environment"], {"11": {"INKLING_CONV_TAIL": "1"},
-                                                       "12": {"INKLING_CONV_TAIL": "1"}})
+        self.assertEqual({pid: row["variables"] for pid, row in state["worker_environment"].items()},
+                         {"11": {"INKLING_CONV_TAIL": "1"}, "12": {"INKLING_CONV_TAIL": "1"}})
         self.assertEqual(state["argv_delta"]["changed"]["--max-num-seqs"], ["16", "2"])
-        for workers in ({}, {"11": {"INKLING_CONV_TAIL": "1"}, "12": {"INKLING_CONV_TAIL": None}}):
+        self.assertEqual(state["conv_tail_layout"], {
+            "kv_tokens": 262989, "kv_tokens_with_conv_tail": 262989, "boots_without_conv_tail": False,
+            "kv_tokens_without_conv_tail": 225056, "proves_conv_tail": True})
+        # vLLM zeroes a worker's inherited environment block: not visible there is not a contradiction.
+        arm = self.route("dspark-fit-c-seqs2")
+        self.workers = {"11": worker({"INKLING_CONV_TAIL": None}, zeroed=1232),
+                        "12": worker({"INKLING_CONV_TAIL": None}, zeroed=1232)}
+        self.assertEqual(self.snapshot(arm)["worker_environment"]["12"]["zeroed_prefix_bytes"], 1232)
+        refused = ({}, {"11": worker({"INKLING_CONV_TAIL": "1"}), "12": worker({"INKLING_CONV_TAIL": "0"}, 1232)},
+                   {"11": worker({"INKLING_CONV_TAIL": "1"}), "12": worker({"INKLING_CONV_TAIL": None})})
+        for workers in refused:
             arm = self.route("dspark-fit-c-seqs2")
             self.workers = workers
-            with self.assertRaisesRegex(ValueError, "did not reach every GPU worker"):
+            with self.assertRaisesRegex(ValueError, "a GPU worker contradicts"):
                 self.snapshot(arm)
+        # The KV line has to be the conv-tail layout: any other capacity is not this launch.
+        arm = self.route("dspark-fit-c-seqs2")
+        self.route_log.write_text(serve_log(
+            "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+            speculative="SpeculativeConfig(method='dspark')", kv_bytes=5140000000))
+        with self.assertRaisesRegex(ValueError, "not the conv-tail layout"):
+            self.snapshot(arm)
         # A route without a pass-through variable reads no worker.
         arm = self.route("dspark-fit-a-seqs2")
         self.route_log.write_text(serve_log(
@@ -461,12 +485,31 @@ class ArmSnapshot(unittest.TestCase):
         def shell(*argv):
             return "/system.slice/d-probe.service" if argv[0] == "systemctl" else "22\n21\n21"
 
+        for pid in ("21", "22"):
+            (proc / pid / "comm").write_text("VLLM::Worker_TP\n")
+        expected = {"INKLING_CONV_TAIL": "1"}
         with patch.object(runtime, "shell", side_effect=shell):
-            self.assertEqual(arm_runtime.worker_environment("d-probe", {"INKLING_CONV_TAIL": "1"}, proc),
-                             {"21": {"INKLING_CONV_TAIL": "1"}, "22": {"INKLING_CONV_TAIL": "1"}})
+            rows = arm_runtime.worker_environment("d-probe", expected, proc)
+            self.assertEqual(rows["21"], {"process": "VLLM::Worker_TP", "environ_bytes": 41,
+                                          "zeroed_prefix_bytes": 0,
+                                          "visible_names": ["INKLING_CONV_TAIL", "KV_BYTES", "PATH"],
+                                          "variables": {"INKLING_CONV_TAIL": "1"}})
+            self.assertEqual(list(rows), ["21", "22"])
+            self.assertTrue(arm_runtime.workers_agree(rows, expected))
+            # As vLLM leaves a worker: the inherited block zeroed, only later additions visible.
+            (proc / "22" / "environ").write_bytes(b"\0" * 30 + b"OMP_NUM_THREADS=1\0")
+            rows = arm_runtime.worker_environment("d-probe", expected, proc)
+            self.assertEqual((rows["22"]["zeroed_prefix_bytes"], rows["22"]["visible_names"],
+                              rows["22"]["variables"]), (30, ["OMP_NUM_THREADS"], {"INKLING_CONV_TAIL": None}))
+            self.assertTrue(arm_runtime.workers_agree(rows, expected))
+            # A readable block without the variable, or another value, is a contradiction.
             (proc / "22" / "environ").write_bytes(b"PATH=/bin\0")
-            self.assertEqual(arm_runtime.worker_environment("d-probe", ("INKLING_CONV_TAIL",), proc)["22"],
-                             {"INKLING_CONV_TAIL": None})
+            self.assertFalse(arm_runtime.workers_agree(
+                arm_runtime.worker_environment("d-probe", expected, proc), expected))
+            (proc / "22" / "environ").write_bytes(b"\0" * 30 + b"INKLING_CONV_TAIL=0\0")
+            self.assertFalse(arm_runtime.workers_agree(
+                arm_runtime.worker_environment("d-probe", expected, proc), expected))
+            self.assertFalse(arm_runtime.workers_agree({}, expected))
             (proc / "22" / "cgroup").write_text("0::/system.slice/serve-agent.service\n")
             with self.assertRaisesRegex(ValueError, "22 does not belong to d-probe"):
                 arm_runtime.worker_environment("d-probe", ("INKLING_CONV_TAIL",), proc)

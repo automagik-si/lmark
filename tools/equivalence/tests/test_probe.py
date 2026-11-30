@@ -8,7 +8,7 @@ import arm_runtime
 import gate
 import probe
 import runtime
-from tests.test_arm_runtime import FROZEN_ARGV, serve_log
+from tests.test_arm_runtime import FROZEN_ARGV, serve_log, worker
 
 METRICS = """# HELP vllm:spec_decode_num_drafts_total Number of spec decoding drafts.
 vllm:spec_decode_num_drafts_total{engine="0",model_name="m"} %(drafts)s
@@ -466,7 +466,10 @@ class Routes(unittest.TestCase):
             self.assertEqual((unit, dict(keys)), ("d-probe", passthrough))
             if workers == "gone":
                 raise OSError("No such process")
-            return {"21": dict(passthrough), "22": dict(passthrough)} if workers is None else workers
+            if workers is None:
+                # As on the live engine: the inherited block zeroed, so the variable is not visible.
+                return {pid: worker({key: None for key in passthrough}, zeroed=1232) for pid in ("21", "22")}
+            return workers
 
         manifest = {"coding": {key: {"ids": [index]} for index, key in enumerate(probe.dspark_greedy.SLOTS)}}
         with (patch.object(arm_runtime, "CardMemory", return_value=memory),
@@ -502,10 +505,14 @@ class Routes(unittest.TestCase):
         self.assertTrue(all(record["checks"].values()))
         self.assertEqual(set(record["checks"]), {"kv_line", "max_model_len", "argv", "drafter_and_bf16_kv",
                                                  "unit_environment", "process_environment",
-                                                 "worker_environment", "admission", "short_prompts", "booted",
-                                                 "headroom"})
-        self.assertEqual(record["worker_environment"], {"21": {"INKLING_CONV_TAIL": "1"},
-                                                        "22": {"INKLING_CONV_TAIL": "1"}})
+                                                 "worker_environment", "conv_tail_layout", "admission",
+                                                 "short_prompts", "booted", "headroom"})
+        self.assertEqual({pid: (row["variables"], row["zeroed_prefix_bytes"])
+                          for pid, row in record["worker_environment"].items()},
+                         {"21": ({"INKLING_CONV_TAIL": None}, 1232), "22": ({"INKLING_CONV_TAIL": None}, 1232)})
+        self.assertEqual(record["conv_tail_layout"], {
+            "kv_tokens": 262989, "kv_tokens_with_conv_tail": 262989, "boots_without_conv_tail": False,
+            "kv_tokens_without_conv_tail": 225056, "proves_conv_tail": True})
         # Counted from what the card can hold, 15,999 and 15,996 MiB, not from its 16,380 MiB total.
         self.assertEqual(record["headroom_mib"], {"0": 299, "1": 280})
         self.assertEqual(record["card_memory"]["1"], {"total_mib": 16380, "reserved_mib": 384, "usable_mib": 15996})
@@ -575,7 +582,11 @@ class Routes(unittest.TestCase):
         self.assertEqual(record["headroom_mib"], {"0": 343, "1": 324})
         self.assertEqual((record["reading"]["predicted_peak_mib"], record["reading"]["difference_mib"]), (15656, 0))
         self.assertEqual(record["reading"]["formula"], "exact")
-        cases = {"one worker without it": {"21": {"INKLING_CONV_TAIL": "1"}, "22": {"INKLING_CONV_TAIL": None}},
+        self.assertEqual((record["checks"]["worker_environment"], record["checks"]["conv_tail_layout"]),
+                         (True, True))
+        cases = {"a readable worker without it": {"21": worker({"INKLING_CONV_TAIL": "1"}),
+                                                  "22": worker({"INKLING_CONV_TAIL": None})},
+                 "a worker with another value": {"21": worker({"INKLING_CONV_TAIL": "0"}, zeroed=1232)},
                  "no worker seen": {}, "workers gone": "gone"}
         for label, workers in cases.items():
             with self.subTest(case=label):
@@ -584,8 +595,15 @@ class Routes(unittest.TestCase):
                 self.output = Path(self.temporary.name)
                 record = self.launch("c-seqs2", workers=workers)
                 self.assertEqual((record["checks"]["worker_environment"], record["checks"]["process_environment"],
-                                  record["fits"]), (False, True, False))
+                                  record["checks"]["conv_tail_layout"], record["fits"]), (False, True, True, False))
                 self.assertEqual("worker_environment_error" in record, workers == "gone")
+        # A KV line that is not the conv-tail layout does not fit, whatever the environment says.
+        self.temporary.cleanup()
+        self.temporary = tempfile.TemporaryDirectory()
+        self.output = Path(self.temporary.name)
+        other = self.launch("c-seqs2", kv="262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x")
+        self.assertEqual((other["checks"]["conv_tail_layout"], other["checks"]["kv_line"], other["fits"]),
+                         (False, True, False))
 
     def test_route_c_choice_is_the_largest_max_seqs_that_fits_or_nothing(self):
         probes = list(self.route_c.values())

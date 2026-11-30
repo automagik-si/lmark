@@ -133,9 +133,13 @@ quality gate ran. `predict_memory` now carries what that window read. Report
 **Route C (lead clarification, 2026-11-30): A and B together.** `arms/dspark-fit-c-seqs{4,2,1}.json` set
 `SPEC=1`, `INKLING_CONV_TAIL=1`, `MAX_SEQS` and `KV_BYTES=5140000000`; `arms/dspark-route-c-window.json` probes them
 largest `MAX_SEQS` first and stops at the first that fits (`choice.json`; if none fits, RFC-0059 closes). A route
-probe now also reads the route's pass-through variables from every live GPU worker process
-(`arm_runtime.worker_environment`), and a route snapshot refuses a launch where a worker lacks them. Route C takes
-route B's quality gate.
+probe reads `INKLING_CONV_TAIL` in the live API process and records what `/proc` shows of every live GPU worker
+(`arm_runtime.worker_environment`). vLLM renames its workers, which zeroes the environment block they inherited,
+so a worker's `/proc/<pid>/environ` no longer shows unit variables (on the frozen launch `KV_BYTES` is not visible
+there either). The worker reading is therefore the KV line (`arm_runtime.conv_tail_layout`): the layout is built
+from the workers' own layer specs, and at this byte budget the launch is refused without conv-tail (225,056
+tokens). A worker that shows a different value, or a readable block without the variable, fails the probe and the
+route snapshot. Route C takes route B's quality gate.
 
 ```bash
 # Route C: probe, then the gate of the launch that fits (here MAX_SEQS 4), each in its own window.
