@@ -1,0 +1,151 @@
+--- reference.cpp
++++ reference.cpp
+@@ -12,0 +13 @@
++#include <sstream>
+@@ -21,0 +23,87 @@
++constexpr int sampled_limit = 8192;
++constexpr float sampled_temperature = 1.0f;
++constexpr float sampled_top_p = 0.95f;
++
++using Sampler = std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)>;
++
++static Sampler sampled_chain(uint32_t seed) {
++    Sampler sampler(llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
++    llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(sampled_temperature));
++    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(sampled_top_p, 1));
++    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(seed));
++    return sampler;
++}
++
++static bool record_token(std::vector<llama_token> & generated, llama_token token, int limit) {
++    generated.push_back(token);
++    return token == eos || generated.size() == static_cast<size_t>(limit);
++}
++
++static void print_tokens(const std::vector<llama_token> & tokens) {
++    std::cout << '[';
++    for (size_t i = 0; i < tokens.size(); ++i) {
++        if (i) {
++            std::cout << ',';
++        }
++        std::cout << tokens[i];
++    }
++    std::cout << ']';
++}
++
++struct SampledRequest {
++    int limit;
++    uint32_t seed;
++    std::vector<llama_token> ids;
++};
++
++static SampledRequest parse_sampled(std::istream & row, int vocab_size) {
++    int limit, count;
++    int64_t seed;
++    if (!(row >> limit >> seed >> count) || limit < 1 || limit > sampled_limit
++        || seed < 0 || seed >= (int64_t{1} << 31)
++        || count < 1 || count > static_cast<int>(context_size) - limit) {
++        throw std::runtime_error("invalid sampled request");
++    }
++    SampledRequest request{limit, static_cast<uint32_t>(seed), std::vector<llama_token>(count)};
++    for (auto & id : request.ids) {
++        if (!(row >> id) || id < 0 || id >= vocab_size) {
++            throw std::runtime_error("invalid sampled input token ID");
++        }
++    }
++    std::string excess;
++    if (row >> excess) {
++        throw std::runtime_error("extra sampled request fields");
++    }
++    return request;
++}
++
++// Exercise the real sampler and token retention without loading weights or a CUDA backend.
++static void probe(const SampledRequest & request) {
++    const auto sampler = sampled_chain(request.seed);
++    std::vector<llama_token> draws;
++    for (int i = 0; i < 32; ++i) {
++        llama_token_data values[] = {{0, 0.0f, 0.0f}, {1, 0.0f, 0.0f}, {2, -12.0f, 0.0f}};
++        llama_token_data_array candidates{values, 3, -1, false};
++        llama_sampler_apply(sampler.get(), &candidates);
++        if (candidates.selected < 0) {
++            throw std::runtime_error("sampler did not select a token");
++        }
++        draws.push_back(candidates.data[candidates.selected].id);
++    }
++    std::vector<llama_token> stopped, capped;
++    record_token(stopped, 0, 2);
++    if (!record_token(stopped, eos, 2) || !record_token(capped, 1, 1)) {
++        throw std::runtime_error("sampled stop or cap was not retained");
++    }
++    std::cout << "{\"limit\":" << request.limit << ",\"seed\":" << request.seed
++              << ",\"temperature\":" << sampled_temperature << ",\"top_p\":" << sampled_top_p
++              << ",\"ids\":";
++    print_tokens(request.ids);
++    std::cout << ",\"draws\":";
++    print_tokens(draws);
++    std::cout << ",\"stopped\":";
++    print_tokens(stopped);
++    std::cout << ",\"capped\":";
++    print_tokens(capped);
++    std::cout << '}' << std::endl;
++}
+@@ -54 +142 @@
+-                     int limit, bool report_logprobs) {
++                     int limit, bool report_logprobs, llama_sampler * sampler = nullptr) {
+@@ -78,0 +167,3 @@
++        if (sampler) {
++            token = llama_sampler_sample(sampler, ctx, -1);
++        }
+@@ -108,2 +199 @@
+-        generated.push_back(token);
+-        if (token == eos) {
++        if (record_token(generated, token, limit)) {
+@@ -112,3 +202 @@
+-        if (step + 1 < limit) {
+-            decode(ctx, batch.get(), &token, 1, count + step, true);
+-        }
++        decode(ctx, batch.get(), &token, 1, count + step, true);
+@@ -116,8 +204,3 @@
+-    std::cout << "{\"tokens\":[";
+-    for (size_t i = 0; i < generated.size(); ++i) {
+-        if (i) {
+-            std::cout << ',';
+-        }
+-        std::cout << generated[i];
+-    }
+-    std::cout << "]}" << std::endl;
++    std::cout << "{\"tokens\":";
++    print_tokens(generated);
++    std::cout << '}' << std::endl;
+@@ -127,0 +211,12 @@
++        if (argc == 2 && std::strcmp(argv[1], "sample-check") == 0) {
++            std::string line;
++            while (std::getline(std::cin, line)) {
++                std::istringstream row(line);
++                char mode;
++                if (!(row >> mode) || mode != 'S') {
++                    throw std::runtime_error("expected sampled request");
++                }
++                probe(parse_sampled(row, 200058));
++            }
++            return 0;
++        }
+@@ -129 +224 @@
+-            throw std::runtime_error("usage: reference vocab|serve model.gguf");
++            throw std::runtime_error("usage: reference vocab|serve model.gguf or reference sample-check");
+@@ -181 +276,13 @@
+-        while (std::cin >> mode >> limit >> count) {
++        while (std::cin >> mode) {
++            if (mode == 'S') {
++                std::string line;
++                std::getline(std::cin, line);
++                std::istringstream row(line);
++                auto request = parse_sampled(row, vocab_size);
++                auto sampler = sampled_chain(request.seed);
++                generate(ctx.get(), vocab_size, request.ids, request.limit, false, sampler.get());
++                continue;
++            }
++            if (!(std::cin >> limit >> count)) {
++                throw std::runtime_error("incomplete reference request");
++            }

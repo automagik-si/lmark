@@ -66,9 +66,9 @@ def stop_if_requested(output):
 
 
 @contextmanager
-def adapter(output, arm, weights):
+def adapter(output, arm, weights, *, binary="reference-gate2"):
     with (output / f"{arm}-engine.log").open("x") as log, subprocess.Popen(
-        [output / "reference-gate2", "serve", weights], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        [output / binary, "serve", weights], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=log, text=True,
     ) as engine:
         try:
