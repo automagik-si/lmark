@@ -434,3 +434,262 @@ difference bounds 10.376 pp against 17.5 pp. One attempt per slot, temperature 1
 conditions of "After gate/3": each knob's re-gate (gate/3 (a) plus fixture-v2 against the frozen Q8 baseline, plus
 the greedy token-ID match for D1) is defined before timing, and every D result carries the mandatory label.
 Report `docs/reports/2026-11-29-w53-fixture-v2-run-report.md`.
+
+## D plan (draft, 2026-11-30)
+
+**Draft by W54 for the lmark Lead. Zero GPU, zero engine requests: nothing below is a measurement on a D arm.** It
+binds nothing until the lead accepts it. "Verified" means read on 2026-11-30 from the live unit, the installed vLLM
+source (`0.34.1rc1.dev230+g54b5e7fa6`) or the engine log; "inferred" means derived from those and not yet observed on
+a launch. Report `docs/reports/2026-11-30-w54-d-plan-report.md`.
+
+**Short version.** At the frozen KV budget one 262,144-token request leaves 299 of 5,340 KV pages free (5.6%).
+Async scheduling, DSpark and any prefill chunk above about 1,344 all need more than that, KV offload cannot give it
+back, and every all-reduce alternative in this build needs GPU peer access or NVLink. So the table in D is predicted
+to yield **one** timeable arm (prefill chunk 1024 to 1280, with an expected gain under 1% of wall time). One short
+no-timing probe window confirms or refutes this before any series is spent.
+
+### The frozen launch (verified)
+
+Unit `serve-agent`, invocation `9c889593753942b99196276d3bba9578`, script `/models/run/vllm-nvfp4-tp2-ep2-sm89.sh`
+(SHA-256 `0a94efbb...e072`), unit environment:
+
+```text
+MAX_LEN=262144 MAX_SEQS=16 KV_BYTES=5600000000
+EXTRA=--no-async-scheduling --enable-auto-tool-choice --tool-call-parser inkling --enable-prompt-tokens-details
+```
+
+The script's launch lines, which every delta below refers to:
+
+```bash
+[ "${SPEC:-0}" = 1 ] && set -- --speculative-config '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}' "$@"
+exec vllm serve "$NVFP4_DIR" --served-model-name thinkingmachines/Inkling-2-Mini --host 0.0.0.0 --port 8000 \
+  --tensor-parallel-size 2 --enable-expert-parallel --reasoning-parser inkling --language-model-only \
+  --max-model-len ${MAX_LEN:-8448} --max-num-seqs ${MAX_SEQS:-32} --max-num-batched-tokens ${BATCH:-1024} \
+  --gpu-memory-utilization ${GPU_UTIL:-0.98} --kv-cache-memory-bytes ${KV_BYTES:-4700000000} $EXTRA "$@"
+```
+
+### KV capacity arithmetic (formula verified against three startups; arm values inferred)
+
+The engine log reports `kv cache group sizes (8, 8, 8, 8, 8, 8, 64, 64, 64, 64, 64, 64)`. vLLM admits a request by
+its worst-case pages. For sliding-window groups that is `cdiv(window - 1 + F, block) + 1`
+(`SlidingWindowManager.max_admission_blocks`), where `F = max_concurrent_batches x max_num_batched_tokens` is the
+in-flight token bound (`VllmConfig.max_in_flight_tokens`), and `max_concurrent_batches` is 1 with async scheduling
+off and 2 with it on (`async_scheduling_depth` 2). Reading the twelve groups as six conv-state groups (8-token
+blocks, reach under 8 tokens), five 1,024-token attention windows and one global group (64-token blocks):
+
+```text
+pages(L, F) = cdiv(L, 64) + 5 * (cdiv(1023 + F, 64) + 1) + 6 * (cdiv(7 + F, 8) + 1)
+```
+
+| Startup (measured) | L | F | pages | Reported | Pool implied |
+|---|---:|---:|---:|---|---:|
+| 2026-11-28, 4.7e9 bytes, async off | 8,448 | 1,024 | 1,077 | 35,156 tokens, 4.16x | 4,482 |
+| 2026-11-28, 4.7e9 bytes, async on | 8,448 | 2,048 | 1,925 | 19,669 tokens, 2.33x | 4,482 |
+| frozen launch, 5.6e9 bytes, async off | 262,144 | 1,024 | 5,041 | 277,692 tokens, 1.06x | 5,340 |
+
+The two 4.7e9 rows give the same pool from different F, and 4,482 x 5.6 / 4.7 = 5,340: one formula fits all three.
+The grouping (which groups are conv, windowed or global) is inferred from that fit and from `PATCHES.md` ("130 blocks
+per conv group, 780 of a 1077-block worst-case request"). Memory: each card starts with 15.31 to 15.33 GiB free,
+weights take 8.88 GiB and KV 5.22 GiB, leaving about 1.2 GiB for activations, CUDA graphs and NCCL; W46's profiled
+copy missed startup admission by 0.01 GiB. There is no room to raise `KV_BYTES`, and doing so would be a second
+changed field in RFC-0009's output-changing class.
+
+### 1. Knob order
+
+**What C supports.** Of the traced decode interval at 8,192 and 150,000 tokens: attention and other GPU work 38.9%
+and 58.7%; FP4 MoE 17.6% and 12.2%; sampling path 10.0% and 6.9%; all 97 reductions together 6.6% and 4.6% exposed
+(8.4% and 5.9% by the rank-skew envelope); CPU scheduler 1.0% and 0.6%; unresolved 25.9% and 17.1%. **What it does
+not support:** it has no per-collective transport counters, so some of the unresolved share could be collective
+launch and synchronisation; it measured no draft acceptance; it timed decode only, so it says nothing about prefill.
+Task-1 run 1 wrote 145,270 output tokens in 4,811.8 s; at C's 18.19 to 27.07 ms/token that is 55% to 82% of the
+wall time in decode (an estimate; series B's RFC-0006 split replaces it).
+
+| Knob | Share it can touch (C) | Expected gain | Feasible at 262,144, BF16, 5.6e9 |
+|---|---|---|---|
+| All-reduce path | 4.6% to 6.6% of decode exposed; at most 22% to 32% if every unresolved ms were collective | None obtainable: no usable alternative | **Unavailable** (verified in source and log; item 2) |
+| Async scheduling | Scheduler 0.6% to 1.0% of decode; 2026-11-28 small bench +6% at one stream, -4% to +4% at 16 to 32 | 1% to 6% of decode | **No** (inferred): 5,889 pages needed, 0.91x, about 237,700 tokens |
+| DSpark, 7 drafts | The whole forward (attention, MoE, sampling) | Unknown; from a loss to large. No acceptance measured on this stack; the llama.cpp DSpark row was slower (25 vs 42 tok/s) | **No** (inferred): the draft's global KV layer alone needs 512 to 1,024 pages; 299 are free. Draft weights are 0.59 GiB more |
+| KV offload | No decode share | About zero for one agent at a 91% prefix hit rate | Boots or not is unknown; cannot raise one request's capacity (inferred) |
+| Prefill chunk | Prefill only; most turns add under 1,024 new tokens, one chunk at any setting | Under 1% of wall (estimate) | **Yes up to about 1,344** (inferred); 2,048 needs 5,889 pages |
+
+**The lead's hypothesis** (all-reduce and async first) is not supported as an order of timed arms. The all-reduce
+share is the smallest GPU category C measured, W52 itself ranked it below DSpark, and no alternative backend can run
+here. Async touches about 1% of measured decode and is predicted to fail capacity. **The RFC order** (DSpark first)
+is not runnable as written either: DSpark is predicted to fail capacity, and 1a cannot rescue it. What orders D is
+capacity, not expected gain.
+
+**Proposed order.**
+
+0. **Probe window, no timing** (about 25 minutes, right after series B, before any pair is declared). One launch per
+   candidate, each stopped as soon as its readings are saved: async on; `SPEC=1`; `BATCH=1280`; `BATCH=2048`
+   (expected to fail, it calibrates the formula); KV offload on; `VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC=1`; then
+   the frozen launch with the full-length admission request of item 2. Each probe records the startup KV line or the
+   refusal text, peak card memory and the effective config. A probe is a capacity check under D's own rule ("record
+   that capacity failure and skip timing that configuration"), not a D result.
+1. **All-reduce (table row 4): recorded unavailable**, no series.
+2. **Async (row 2): recorded as a capacity failure** if the probe agrees, no series.
+3. **Prefill chunk (row 3), 1024 against 1280**: the only arm predicted feasible. Its expected gain is below any
+   plausible run-to-run spread, so it is worth a series mainly as the first full exercise of the arm pipeline; a
+   three-attempt screening pair under RFC-0009 section 1 is the proportionate size (open question 4).
+4. **DSpark (row 1) and KV offload (row 1a): recorded as capacity failures** if the probe agrees. DSpark is the only
+   knob with a large possible gain; unblocking it needs a capacity change outside D's table (open question 2).
+
+If a probe contradicts a prediction, that knob returns to the RFC's own order (DSpark, 1a, async, chunk, all-reduce)
+among the feasible ones, and the arithmetic above is corrected in a dated note.
+
+### 2. Launch delta, build support and capacity check per knob
+
+| Knob | The one field that changes | Build support (verified unless marked) |
+|---|---|---|
+| DSpark | Unit env adds `SPEC=1` (the script line quoted above adds `--speculative-config`) | `config/speculative.py` maps `inkling2_loop` to `Inkling2DSparkConfig`; the checkpoint's `mtp_config` has `block_size` 8, so exactly 7 drafts; `max_position_embeddings` 1,048,576 covers 262,144. Draft kernels are Triton (`models/inkling2/nvidia/ops/dspark.py`). Never booted under vLLM on SM89: boot is unknown |
+| KV offload | `EXTRA` adds `--kv-offloading-size <GiB> --kv-offloading-backend native` | Both flags exist (`engine/arg_utils.py`). It is a CPU buffer behind a connector (`v1/simple_kv_offload/`), a second tier for cached blocks; attention still reads the GPU pool (inferred). The container's 24 GiB memory cgroup is already full at engine start (engine log), and raising it is a host-side change. NVMe placement: `disk_backend.py` exists; its selector was not traced |
+| Async scheduling | In `EXTRA`, `--no-async-scheduling` becomes `--async-scheduling` | Flag exists; the 2026-11-28 async rows ran on this TP 2 + EP layout |
+| Prefill chunk | Unit env adds `BATCH=1280` (`--max-num-batched-tokens`) | Flag in use today at its default 1024 |
+| All-reduce | Unit env adds `VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC=1` | The named alternative: FlashInfer's PCIe CUDA-IPC all-reduce, written for small TP reductions on one PCIe-only node, world sizes 2, 4, 8, BF16; wrapper and `flashinfer/comm/pcie_ipc_ar.py` are installed. On this host it died on 2026-11-28 with "CUDART error: peer access is not supported between these two devices": it needs GPU peer access, which needs the host driver change. **Unavailable** |
+
+The rest of the all-reduce dispatch chain is closed on this host too: `CUSTOM` ("Custom allreduce is disabled
+because your platform lacks GPU P2P capability", engine log), `SYMM_MEM` ("Device capability 8.9 not supported",
+engine log), `NCCL_SYMM_MEM` (`min_world_size` 4 in `all_reduce_utils.py`; the TP group has 2), `FLASHINFER` (not in
+the enabled list the engine logs) and the model's own fused all-reduce (`models/inkling2/nvidia/ops/allreduce.py`:
+compute capability 9 or 10 and NVLink multicast). `PYNCCL` is the only backend this build dispatches here.
+
+**Capacity proof, the same on every arm that boots.** All four must hold, saved as evidence:
+
+1. The startup line `GPU KV cache size: N tokens, Maximum concurrency for 262,144 tokens per request: Cx` with
+   N >= 262,144 and C >= 1.00, read with the arm's speculative config active (this is where draft reservations show).
+2. `/v1/models` reports `max_model_len` 262144; the effective config shows `kv_cache_memory_bytes` 5600000000 and
+   the KV dtype resolving to bfloat16; argv equals the frozen argv plus the declared field and nothing else.
+3. One full-length admission request: a frozen prompt of 262,080 token IDs from the gate/1 long-input generator,
+   greedy, `max_tokens` 32, a fresh `cache_salt`. It must be admitted, return `usage.prompt_tokens` 262080 and finish,
+   with preemptions 0 and no OOM line. About 155 s cold at the 1,694 tokens/s W52 measured.
+4. Peak memory per card during (3), from `nvidia-smi`.
+
+No lmark window has sent a request near 262,144 tokens; capacity has been read from the log line only. The frozen
+launch gets the same request once in the probe window, so "usable" means the same thing on both arms.
+
+### 3. Re-gate per knob
+
+The tools pin the frozen launch (`runtime.py` `ENGINE_ENV`; `gate3.py` the gate/1 candidate digest `7b088249...`;
+the windows restore and verify against that launch). They need this delta first, zero GPU, one worker:
+
+- **T1** `runtime.py --arm <name>`: read `tools/equivalence/arms/<name>.json` (field, baseline, candidate, env
+  delta, class), start `serve-agent` with `ENGINE_ENV` plus that delta, and make `snapshot` fail unless argv differs
+  from the frozen argv by exactly that field. `restore` always starts the frozen `ENGINE_ENV`.
+- **T2** `window-d.py <arm> <dir> --go-ahead <ref>`: the W38 guards, then stop, arm launch, capacity proof, the
+  collections below, stop, restore, verify (argv, six patch digests, config `f3c768c1...`, 262144).
+- **T3** `gate3.py --arm-candidate <path>`: score rows collected on the arm (digest recorded) against the frozen
+  `reference.json` `1481a82d...` and the frozen Q4 control, formula and bars unchanged.
+- **T4** fixture-v2 `run.py` and `score.py`: accept the arm's declared delta in the preflight; score against the
+  frozen `q8.json` `f69219c9...`.
+- **T5** a frozen 262,080-token prompt and the greedy-match collector for DSpark.
+
+Commands for one arm, with `$A` the arm name and `$R=/models/results/d-$A.<id>`:
+
+```bash
+# Build host, with the lead's go: one guarded window does everything below and restores the engine.
+python3 -B tools/equivalence/window-d.py "$A" "$R" --go-ahead <lead message or brief commit>
+
+# Inside that window, in the container (what T2 runs, in order):
+python3 -B equivalence/runtime.py snapshot --arm "$A" > "$R/arm-snapshot.json"   # capacity proof 1 and 2
+python3 -B equivalence/capacity.py "$R"                                          # capacity proof 3 and 4 (T5)
+python3 -B equivalence/gate.py candidate "$R/gate3"                              # 512 teacher-forced positions
+python3 -B equivalence/gate3.py "$SRC" "$PREV" "$R/gate3" --arm-candidate "$R/gate3/candidate.json"
+python3 -B equivalence/fixture-v2/run.py nvfp4 "$R/fixture-v2" "$PREFLIGHT_SHA"  # the same 40 slots
+python3 -B equivalence/fixture-v2/run.py score "$R/fixture-v2" "$PREFLIGHT_SHA"
+```
+
+`$SRC` and `$PREV` are the frozen gate/1 and gate/2 evidence directories under `/models/results/w38-preflight.lhzNDQ`.
+The arm passes its re-gate when gate/3 (a) passes in all three groups and fixture-v2 meets all four NVFP4 bars.
+
+| Knob | RFC-0009 class | Re-gate | Window |
+|---|---|---|---|
+| Async scheduling | Output-identical | gate/3 (a) + fixture-v2 | about 45 min |
+| Prefill chunk | Output-identical | gate/3 (a) + fixture-v2 | about 45 min |
+| KV offload | Output-changing pending evidence (RFC-0058 1a) | gate/3 (a) + fixture-v2 | about 45 min |
+| All-reduce | Own row pending evidence (unlisted) | gate/3 (a) + fixture-v2 | not run: unavailable |
+| DSpark | Output-changing until shown lossless; new system row | gate/3 (a) + fixture-v2 + greedy token-ID match | about 65 min |
+
+Window estimate: boot 1 min; capacity proof 4; gate/3 (a) collection 10 to 15 (two cold 150,000-token prefills at
+about 90 s each, the rest cached; never timed alone, so this is the least certain line); fixture-v2 NVFP4 20 (W53
+took 19 min 55 s); restore and verify 1.
+
+"Output-identical" is RFC-0009's class label, not an observation: in W52 the same engine's cold pass and cached
+pass diverged at output position 5 on the 8,192-token prompt. A chunk or scheduling change moves prefill boundaries,
+so bit-identical output is not expected; the re-gate is what backs the arm.
+
+**DSpark greedy token-ID match.** Non-speculative side: W48's saved `nvfp4-coding.json` (`ca9406d5...`), five greedy
+completions on the frozen launch, 19,760 tokens, each a cold request with a fresh salt. Speculative side: the same
+five prompt IDs on the DSpark arm, greedy, cap 8,192, cold, fresh salt, one attempt each. Compare token by token up
+to and including the first difference; any difference fails the check. **Precondition:** rerun the five prompts on
+the frozen launch once and require an exact match with W48's file. If the baseline does not reproduce itself, the
+check is undefined and goes to the lead before any DSpark request is sent (about 7 minutes; W48's slots took 6).
+
+### 4. Series protocol per arm
+
+- **Declaration first.** One `plan.json` per pair in the RFC-0009 format `lmark experiment verdict` reads (field,
+  baseline, candidate, class, attempt budget, order, cache and warm-up policy, series IDs, restart approvals),
+  committed on main before either arm's first run, with the arm file of T1.
+- **Budget.** Equal budgets, target five system-charged attempts per arm, at least three completed gated runs per
+  arm. Verdict from unrounded values: `m_B - m_C > max(s_B, s_C)`; `o_C >= o_B - max(u_B, u_C)`; gate pass rate of
+  the candidate at least the baseline's. Promotion needs the re-gate passed, a keep and RFC-0010 passed.
+- **Pins.** The series worktree `.claude/worktrees/series-02-B` at runner commit `e3f4499`, task `01-viewer`, system
+  `omp-19.2.1_inkling-2-mini_nvfp4_think-high`, `--app-gate`, `nice -n 10`, the same omp profile and relay path.
+- **Engine instance.** Each arm is one series on one engine instance started for it, with a cold prefix cache and
+  no warm-up, the same policy on both arms. The re-gate runs in an earlier window and ends with a restore, so
+  re-gate requests never seed an arm's cache.
+- **Entry checks, at the window and before every run.** seat-235ed3 and seat-0e3257 idle, done or blocked (`hc get`; wait with
+  `hc wait`, never a sleep loop); no other `lm-*` run terminal; zero running and waiting requests; the unit's
+  `InvocationID` and effective config digest equal to the arm's snapshot. Any change ends the series as interrupted.
+- **Exit.** After the last run (and the soak, if it runs): stop, restore the frozen launch, verify argv, six patch
+  digests, config `f3c768c1...` and 262144, and save the snapshot. On an owner need mid-series: close, keep the
+  partial evidence, restore.
+- **RFC-0010.** The five consecutive runs are the stability block (CV <= 0.10, max/min <= 1.25, zero events); the
+  two-hour soak follows on the same instance.
+- **Label.** Every run, plan, series log and report carries: "NVFP4 + SM89 patches; RFC-0058 A failed under gate/3,
+  coding 3/4; D cleared via Patch 5 op-test + fixture-v2".
+- **Cost.** At run 1's 80 minutes a five-attempt arm is about 6.7 hours, plus 2 hours of soak: about 9 hours per
+  arm, 18 per pair. Series B's times replace the 80 minutes.
+
+**What a script like `series-b.sh` must change to run an arm** (a delta; the lead's script is not edited):
+
+1. Take the arm name and side as arguments; log to `series-d-<arm>-<side>-<date>.log`.
+2. Replace `--label series=0.2-B` with `--label series=0.2-D-<arm>-<side>`; add `--label d_arm=<field>:<value>`;
+   replace `--label provisional=rfc0058-A-failed-gate3` with the D label (form: open question 7).
+3. Before each run, read `InvocationID` and the effective config digest and compare them with the arm snapshot;
+   check seat-235ed3 and seat-0e3257; stop the loop with a logged reason on any mismatch. Read `InvocationID` again after the run.
+4. Never start, stop or restore the engine: the window tool does that before and after the script.
+5. DSpark only: `--system` names a new row, which needs a `systems/*.json` that `e3f4499` does not contain (open
+   question 8).
+6. Keep `nice`, the autogroup line, `build_host_shared` and the per-run exit line as they are.
+
+### 5. Open questions for the lead
+
+1. **Run the probe window first?** Recommendation: yes. About 25 minutes with no timing tests every prediction
+   above, and without it the first arm declared may fail at startup.
+2. **If the probes agree, D's table gives one small arm. Open a capacity change to reach DSpark?** The one lever
+   found is `INKLING_CONV_TAIL=1`, an opt-in workbench patch that backs only the tail of each conv-state allocation
+   and would free about 750 pages (0.79 GB per card). It is outside D's table, was left unfinished on 2026-11-28
+   (vt05) and changes which conv-state blocks are kept, the area the patch 5 op test covers. Recommendation: do not
+   start it under this plan. Take it to seat-8f5c69 as a decision, and only after a no-timing probe shows DSpark boots on
+   SM89 and fits with it. If opened, it follows the 1a pattern: conv-tail off against on with DSpark off, then
+   DSpark off against on with conv-tail on.
+3. **Is series B the baseline arm of a D pair?** Recommendation: no, B is the pilot that sets N. B started before
+   any pair was declared (RFC-0009 section 1), has a three-attempt budget, and its engine instance had already
+   served the 40 fixture-v2 slots. Declare the pairs together with one fresh five-attempt baseline series that runs
+   first.
+4. **Prefill chunk: which value, and is it worth a series?** Recommendation: 1280 (predicted 1.017x, about 266,500
+   tokens; 1344 is the largest that fits and leaves 34 pages). Run it as a three-attempt screening pair, justified
+   in the plan by B's measured spread, or record it as feasible and not timed if B's MAD already exceeds 1% of the
+   median.
+5. **All-reduce: cite the 2026-11-28 failure or refresh it?** Recommendation: refresh it in the probe window (two
+   minutes, frozen launch plus the one env var), then record the row as unavailable.
+6. **The DSpark greedy check needs a baseline that reproduces itself.** Recommendation: adopt the precondition in
+   item 3; if it fails, seat-8f5c69 decides what the check means before any DSpark run.
+7. **Label form.** Recommendation: a slug in `--label` (`rfc0058_d=a-failed-gate3_cleared-optest-fixture-v2`) and
+   the full sentence in the plan, the series log and every report; whether `--label` accepts spaces and semicolons
+   was not checked.
+8. **DSpark's system row against the pinned runner commit.** Recommendation: a worktree at `e3f4499` plus one commit
+   that adds only the `systems/*.json` file, with both commits and the runner binary's SHA-256 in the plan.
+9. **Soak for a rejected arm.** D says to schedule RFC-0010 for each measured arm. Recommendation: run the baseline
+   series first, compute the verdict when the candidate block ends, and run the two-hour soak only on a keep,
+   recording the others as "stability not run: rejected". This needs a dated clarification.
