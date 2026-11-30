@@ -1,0 +1,290 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import arm_runtime
+import runtime
+
+HERE = Path(__file__).resolve().parent.parent
+ARM_NAMES = ("dspark", "kv-offload-cpu", "async-scheduling", "prefill-chunk-1280", "allreduce-pcie-ipc")
+# The argv of the frozen launch, as the live unit and the gate/1 manifest record it.
+FROZEN_ARGV = [
+    "/models/engines/vllm/.venv/bin/python", "/models/engines/vllm/.venv/bin/vllm", "serve", "/models/nvfp4",
+    "--served-model-name", "thinkingmachines/Inkling-2-Mini", "--host", "0.0.0.0", "--port", "8000",
+    "--tensor-parallel-size", "2", "--enable-expert-parallel", "--reasoning-parser", "inkling",
+    "--language-model-only", "--max-model-len", "262144", "--max-num-seqs", "16",
+    "--max-num-batched-tokens", "1024", "--gpu-memory-utilization", "0.98",
+    "--kv-cache-memory-bytes", "5600000000", "--no-async-scheduling", "--enable-auto-tool-choice",
+    "--tool-call-parser", "inkling", "--enable-prompt-tokens-details"]
+# runtime.py, gate.py and window.py are pinned by the frozen gate/1 manifest: an arm must never edit them.
+FROZEN_SOURCES = {
+    "gate.py": "24c1442b36a1bdddfebacc814bce4fb1b363921a4fa09b67cb6a9f98d2ed7374",
+    "offline.py": "322b1d777cce6288e0b554e3522163f56dbf3dab041661ef3b3da2a4ed62b892",
+    "reference.cpp": "26ef95038058ea384b2223a13e603975bd1e8027712387e4236cc0d597b3641b",
+    "build-reference.sh": "31889c53443d8075e9ff3c01ab05cdc3572d0dc7dac1c5ebdece120786eeeacf",
+    "runtime.py": "792ece2914de1bdcf960c9567866c94b8659bc925f3090236ec6769a30fc8713",
+    "window.py": "1b93f67bec72b376613c4c007d0db885dada3f6ae6021da77b0118c459af17a4",
+}
+
+
+def serve_log(kv="266,485 tokens, Maximum concurrency for 262,144 tokens per request: 1.02x",
+              speculative="None", kv_bytes=5600000000):
+    return "\n".join((
+        "(APIServer pid=1) INFO 11-30 04:00:00 [startup.py:96] non-default args: {'model': '/models/nvfp4', "
+        f"'max_model_len': 262144, 'kv_cache_memory_bytes': {kv_bytes}, 'max_num_batched_tokens': 1280}}",
+        "(EngineCore pid=2) INFO 11-30 04:00:09 [core.py:156] Initializing a V1 LLM engine (v0.34.1rc1) with "
+        f"config: model='/models/nvfp4', speculative_config={speculative}, dtype=torch.bfloat16, "
+        "max_seq_len=262144, kv_cache_dtype=auto, seed=0",
+        "(Worker pid=3) INFO 11-30 04:00:12 [cuda_communicator.py:380] Using ['PYNCCL'] all-reduce backends "
+        "(in dispatch order) for group 'tp:0'",
+        f"(EngineCore pid=2) INFO 11-30 04:00:20 [kv_cache_utils.py:1218] GPU KV cache size: {kv}",
+        "(EngineCore pid=2) INFO 11-30 04:00:20 [kv_cache_utils.py:908] kv cache group sizes "
+        "(8, 8, 8, 8, 8, 8, 64, 64, 64, 64, 64, 64)",
+        "INFO:     Application startup complete.")) + "\n"
+
+
+class LaunchScript(unittest.TestCase):
+    def test_frozen_sources_keep_their_gate1_digests(self):
+        for name, digest in FROZEN_SOURCES.items():
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256((HERE / name).read_bytes()).hexdigest(), digest)
+
+    def test_script_mirror_reproduces_the_frozen_argv_and_the_script_defaults(self):
+        self.assertEqual(arm_runtime.launch_argv(arm_runtime.FROZEN_ENV), FROZEN_ARGV)
+        self.assertEqual(arm_runtime.FROZEN_ENV, runtime.ENGINE_ENV)
+        bare = arm_runtime.options(arm_runtime.launch_argv({}))
+        self.assertEqual((bare["--max-model-len"], bare["--max-num-seqs"], bare["--max-num-batched-tokens"],
+                          bare["--gpu-memory-utilization"], bare["--kv-cache-memory-bytes"]),
+                         ("8448", "32", "1024", "0.98", "4700000000"))
+        # SPEC=1 appends the drafter config after EXTRA, exactly as `set -- ... "$@"` does.
+        speculative = arm_runtime.launch_argv(arm_runtime.merged({"SPEC": "1"}))
+        self.assertEqual(speculative[:-2], FROZEN_ARGV)
+        self.assertEqual(json.loads(speculative[-1]),
+                         {"method": "dspark", "num_speculative_tokens": 7, "draft_sample_method": "probabilistic"})
+
+    def test_argv_delta_names_removed_added_and_changed_flags(self):
+        changed = FROZEN_ARGV[:FROZEN_ARGV.index("1024")] + ["2048"] + FROZEN_ARGV[FROZEN_ARGV.index("1024") + 1:]
+        self.assertEqual(arm_runtime.argv_delta(FROZEN_ARGV, changed),
+                         {"removed": {}, "added": {}, "changed": {"--max-num-batched-tokens": ["1024", "2048"]}})
+        self.assertEqual(arm_runtime.argv_delta(FROZEN_ARGV, FROZEN_ARGV),
+                         {"removed": {}, "added": {}, "changed": {}})
+        with self.assertRaises(ValueError):
+            arm_runtime.argv_delta(FROZEN_ARGV, ["python", *FROZEN_ARGV[1:]])
+        with self.assertRaises(ValueError):
+            arm_runtime.options([*FROZEN_ARGV, "--max-model-len", "8448"])
+
+
+class ArmFiles(unittest.TestCase):
+    def test_every_committed_arm_changes_exactly_its_declared_field(self):
+        self.assertEqual({path.stem for path in arm_runtime.ARMS.glob("*.json")},
+                         {*ARM_NAMES, "probe-window", "capacity-prompt"})
+        fields = set()
+        for name in ARM_NAMES:
+            with self.subTest(arm=name):
+                arm = arm_runtime.load_arm(name)
+                fields.add(arm["field"])
+                argv = arm_runtime.launch_argv(arm_runtime.merged(arm["env"]))
+                self.assertEqual(arm_runtime.argv_delta(FROZEN_ARGV, argv), arm["argv_delta"])
+                frozen = arm_runtime.options(FROZEN_ARGV)
+                for flag in ("--max-model-len", "--kv-cache-memory-bytes", "--max-num-seqs"):
+                    self.assertEqual(arm_runtime.options(argv)[flag], frozen[flag])
+        self.assertEqual(len(fields), len(ARM_NAMES))
+        self.assertEqual(arm_runtime.load_arm("allreduce-pcie-ipc")["argv_delta"],
+                         {"removed": {}, "added": {}, "changed": {}})
+
+    def test_a_malformed_arm_is_refused(self):
+        good = json.loads((arm_runtime.ARMS / "prefill-chunk-1280.json").read_text())
+        cases = {
+            "second field": {"env": {"BATCH": "1280", "MAX_SEQS": "8"}},
+            "undeclared delta": {"env": {"BATCH": "1344"}},
+            "unknown class": {"class": "free"},
+            "frozen value": {"env": {"MAX_LEN": "262144"},
+                             "argv_delta": {"removed": {}, "added": {}, "changed": {}}},
+            "script variable without argv change": {"env": {"GPU_UTIL": "0.98"},
+                                                    "argv_delta": {"removed": {}, "added": {}, "changed": {}}},
+            "extra key": {"note": "x"},
+            "wrong name": {"arm": "other"},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for label, change in cases.items():
+                with self.subTest(case=label):
+                    (directory / "prefill-chunk-1280.json").write_text(json.dumps(good | change))
+                    with self.assertRaises(ValueError):
+                        arm_runtime.load_arm("prefill-chunk-1280", directory)
+            (directory / "prefill-chunk-1280.json").write_text(json.dumps(good))
+            self.assertEqual(arm_runtime.load_arm("prefill-chunk-1280", directory)["field"],
+                             "max_num_batched_tokens")
+        for name in ("../x", "", "Arm", "a/b"):
+            with self.assertRaises(ValueError):
+                arm_runtime.load_arm(name)
+
+
+class LogReading(unittest.TestCase):
+    def test_reads_only_the_last_launch(self):
+        earlier = serve_log("277,692 tokens, Maximum concurrency for 262,144 tokens per request: 1.06x")
+        refused = "\n".join(serve_log().splitlines()[:2]) + (
+            "\n(EngineCore pid=2) ERROR ValueError: To serve at least one request with the model's max seq len "
+            "(262144), (5.74 GiB KV cache is needed, which is larger than the available KV cache memory "
+            "(5.22 GiB). Based on the available memory, the estimated maximum model length is 237696.\n"
+            "(APIServer pid=1) RuntimeError: EngineCore failed to start.\n")
+        evidence = arm_runtime.launch_evidence(earlier + refused)
+        self.assertEqual(evidence["kv_capacity"], "")
+        self.assertIn("speculative_config=None", evidence["settings"])
+        lines = arm_runtime.refusal(refused)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("estimated maximum model length is 237696", lines[0])
+        self.assertEqual(arm_runtime.launch_evidence(earlier)["all_reduce"],
+                         ["Using ['PYNCCL'] all-reduce backends (in dispatch order) for group 'tp:0'"])
+
+    def test_capacity_line(self):
+        self.assertEqual(
+            arm_runtime.capacity("277,692 tokens, Maximum concurrency for 262,144 tokens per request: 1.06x"),
+            {"tokens": 277692, "max_model_len": 262144, "concurrency": 1.06})
+        with self.assertRaises(ValueError):
+            arm_runtime.capacity("")
+
+    def test_startup_outcomes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "serve.log"
+            log.write_text("old launch\nINFO:     Application startup complete.\n")
+            offset = log.stat().st_size
+            with log.open("a") as file:
+                file.write(serve_log())
+            with patch.object(arm_runtime.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                outcome, text = arm_runtime.wait_startup(log, offset, "unit", limit=5, quiet=0.05)
+                self.assertEqual(outcome, "ready")
+                self.assertNotIn("old launch", text)
+                with log.open("a") as file:
+                    file.write("RuntimeError: EngineCore failed to start.\n")
+                offset = log.stat().st_size - len("RuntimeError: EngineCore failed to start.\n")
+                self.assertEqual(arm_runtime.wait_startup(log, offset, "unit", limit=5, quiet=0.05)[0], "failed")
+                offset = log.stat().st_size
+                run.return_value.returncode = 3
+                self.assertEqual(arm_runtime.wait_startup(log, offset, "unit", limit=5, quiet=0.05, idle=0.05)[0],
+                                 "exited")
+                run.return_value.returncode = 0
+                self.assertEqual(arm_runtime.wait_startup(log, offset, "unit", limit=0.2, quiet=0.05, idle=0.05)[0],
+                                 "timeout")
+
+    def test_card_memory_keeps_the_peak_per_card(self):
+        memory = arm_runtime.CardMemory.__new__(arm_runtime.CardMemory)
+        memory.peak, memory.samples = {}, 0
+        for line in ("0, 15100\n", "1, 15090\n", "Unable to query\n", "0, 15648\n", "1, 15000\n"):
+            memory.record(line)
+        self.assertEqual((memory.peak, memory.samples), ({"0": 15648, "1": 15090}, 4))
+
+
+class ArmSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.log = Path(self.temporary.name) / "serve-agent.log"
+        self.log.write_text(serve_log())
+        self.arm = arm_runtime.load_arm("prefill-chunk-1280")
+        self.env = arm_runtime.merged(self.arm["env"])
+        self.models = {"data": [{"id": runtime.MODEL, "root": "/models/nvfp4", "max_model_len": 262144}]}
+        self.argv = arm_runtime.launch_argv(self.env)
+        self.environment = {}
+
+    def snapshot(self, arm=None):
+        def get(path):
+            return {"/health": "", "/v1/models": json.dumps(self.models),
+                    "/metrics": "vllm:num_requests_running{engine=\"0\"} 0.0\n"
+                                "vllm:num_requests_waiting{engine=\"0\"} 0.0\n"}[path]
+
+        state = ({"InvocationID": "abc", "MainPID": "1"}, self.argv,
+                 [f"{key}={value}" for key, value in self.env.items()], self.environment)
+        with (patch.object(arm_runtime, "unit_state", return_value=state),
+              patch.object(runtime, "get", side_effect=get), patch.object(runtime, "LOG", self.log),
+              patch.object(runtime, "sha", return_value=arm_runtime.SCRIPT_SHA)):
+            return arm_runtime.snapshot(arm or self.arm)
+
+    def test_a_declared_arm_passes_capacity_proof_one_and_two(self):
+        state = self.snapshot()
+        self.assertEqual(state["kv_capacity_parsed"], {"tokens": 266485, "max_model_len": 262144,
+                                                       "concurrency": 1.02})
+        self.assertEqual(state["argv_delta"], self.arm["argv_delta"])
+        self.assertEqual(state["frozen_argv"], FROZEN_ARGV)
+        self.assertEqual(state["queue"], {"running": 0.0, "waiting": 0.0})
+        self.assertEqual(state["arm_file_sha256"],
+                         hashlib.sha256((arm_runtime.ARMS / "prefill-chunk-1280.json").read_bytes()).hexdigest())
+
+    def test_any_other_argv_difference_fails(self):
+        for argv in (FROZEN_ARGV, [*self.argv, "--async-scheduling"],
+                     arm_runtime.launch_argv(arm_runtime.merged({"BATCH": "1344"}))):
+            with self.subTest(argv=argv[-3:]):
+                self.argv = argv
+                with self.assertRaisesRegex(ValueError, "exactly max_num_batched_tokens"):
+                    self.snapshot()
+
+    def test_unit_environment_must_be_frozen_plus_the_field(self):
+        self.env = self.env | {"GPU_UTIL": "0.98"}
+        with self.assertRaisesRegex(ValueError, "unit environment"):
+            self.snapshot()
+
+    def test_capacity_below_one_full_request_fails(self):
+        for line in ("237,705 tokens, Maximum concurrency for 262,144 tokens per request: 0.91x",
+                     "35,156 tokens, Maximum concurrency for 8,448 tokens per request: 4.16x"):
+            with self.subTest(line=line):
+                self.log.write_text(serve_log(line))
+                with self.assertRaisesRegex(ValueError, "KV capacity"):
+                    self.snapshot()
+
+    def test_model_length_kv_budget_and_drafter_are_checked(self):
+        self.models["data"][0]["max_model_len"] = 8448
+        with self.assertRaisesRegex(ValueError, "262144 tokens"):
+            self.snapshot()
+        self.models["data"][0]["max_model_len"] = 262144
+        self.log.write_text(serve_log(kv_bytes=5700000000))
+        with self.assertRaisesRegex(ValueError, "KV byte budget"):
+            self.snapshot()
+        self.log.write_text(serve_log(speculative="SpeculativeConfig(method='dspark')"))
+        with self.assertRaisesRegex(ValueError, "speculative config"):
+            self.snapshot()
+
+    def test_dspark_arm_requires_an_active_drafter(self):
+        arm = arm_runtime.load_arm("dspark")
+        self.env = arm_runtime.merged(arm["env"])
+        self.argv = arm_runtime.launch_argv(self.env)
+        with self.assertRaisesRegex(ValueError, "speculative config"):
+            self.snapshot(arm)
+        self.log.write_text(serve_log(speculative="SpeculativeConfig(method='dspark')"))
+        self.assertEqual(self.snapshot(arm)["field"], "speculative_config")
+
+    def test_environment_only_arm_must_reach_the_engine_process(self):
+        arm = arm_runtime.load_arm("allreduce-pcie-ipc")
+        self.env = arm_runtime.merged(arm["env"])
+        self.argv = copy.copy(FROZEN_ARGV)
+        with self.assertRaisesRegex(ValueError, "did not reach the engine"):
+            self.snapshot(arm)
+        self.environment = {"VLLM_ALLREDUCE_USE_FLASHINFER_PCIE_IPC": "1"}
+        self.assertEqual(self.snapshot(arm)["process_environment"], self.environment)
+
+    def test_arm_stack_keeps_the_gate1_patches_and_launch_files(self):
+        patches = [{"path": "vllm/x.py", "sha256": "a", "original_sha256": "b"}]
+        sha = {path: arm_runtime.SCRIPT_SHA for path in
+               (runtime.SCRIPT, "/models/run/env.sh", "/models/run/try-serve.sh")}
+        manifest = {"builds": {"candidate": {
+            "patches": patches, "launch_sha256": sha, "unit_launch": runtime.SCRIPT,
+            "model": self.models["data"][0], "process_argv": FROZEN_ARGV}}}
+        state = self.snapshot()
+        with patch.object(arm_runtime, "snapshot", side_effect=lambda arm: dict(state)):
+            with patch.object(arm_runtime, "patches", return_value=patches):
+                self.assertEqual(arm_runtime.arm_stack(manifest, self.arm)["patches"], patches)
+            with patch.object(arm_runtime, "patches", return_value=[]):
+                with self.assertRaisesRegex(ValueError, "patches"):
+                    arm_runtime.arm_stack(manifest, self.arm)
+            manifest["builds"]["candidate"]["process_argv"] = FROZEN_ARGV[:-1]
+            with patch.object(arm_runtime, "patches", return_value=patches):
+                with self.assertRaisesRegex(ValueError, "frozen argv"):
+                    arm_runtime.arm_stack(manifest, self.arm)
+
+
+if __name__ == "__main__":
+    unittest.main()

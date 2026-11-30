@@ -6,6 +6,15 @@ from confidence import paired_adverse_upper, rate_interval
 from sampled import MANIFEST_SHA, completion, slots
 
 STALLS = {"loop", "cap"}
+# The frozen fixture-v2 Q8 evidence (W53). Every D arm is scored against these 40 slots.
+FROZEN_Q8_SHA = "f69219c9fb1afe684fd4c162203dacf2e6f1b4b72082ec60b85bdb25293875cf"
+
+
+def frozen_q8(digest):
+    """A D arm re-gate reuses the frozen Q8 arm; it never collects or substitutes one."""
+    if digest != FROZEN_Q8_SHA:
+        raise ValueError("a D arm is scored only against the frozen fixture-v2 Q8 evidence")
+    return digest
 
 
 def arm_summary(manifest, arm, evidence):

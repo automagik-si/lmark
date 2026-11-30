@@ -1,0 +1,81 @@
+import importlib.util
+from pathlib import Path, PurePosixPath
+import unittest
+
+HERE = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("window_d", HERE / "window-d.py")
+window_d = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(window_d)
+
+
+def scripts(stages):
+    """Each stage's in-container program and arguments, without the incus and interpreter prefix."""
+    rows = []
+    for name, command in stages:
+        tail = command[len(window_d.WRAPPER):] if command[:len(window_d.WRAPPER)] == window_d.WRAPPER else command
+        rows.append((name, tail))
+    return rows
+
+
+class Stages(unittest.TestCase):
+    def test_probe_window_runs_each_probe_once_and_ends_on_the_frozen_launch(self):
+        directory = PurePosixPath("/models/results/d-probe.AbC123")
+        names = window_d.probe_names()
+        self.assertEqual(names, ["async-on", "dspark", "chunk-1280", "chunk-2048", "kv-offload",
+                                 "allreduce-pcie-ipc", "dspark-8448", "frozen"])
+        stages = scripts(window_d.probe_stages(directory, names))
+        self.assertEqual([name for name, _ in stages], names)
+        for name, tail in stages:
+            self.assertEqual(tail, (f"{directory}/equivalence/probe.py", name, str(directory)))
+
+    def test_arm_regate_follows_the_d_plan_order(self):
+        directory = PurePosixPath("/models/results/d-prefill-chunk-1280.AbC123")
+        stages = scripts(window_d.arm_stages(directory, window_d.arm_file("prefill-chunk-1280")))
+        self.assertEqual([name for name, _ in stages],
+                         ["arm-snapshot", "capacity", "gate3-seed", "gate3-candidate", "gate3-score",
+                          "fixture-v2-seed", "fixture-v2-ready", "fixture-v2-nvfp4", "fixture-v2-score"])
+        by_name = dict(stages)
+        tools = f"{directory}/equivalence"
+        self.assertEqual(by_name["arm-snapshot"],
+                         (f"{tools}/arm_runtime.py", "snapshot", "--arm", "prefill-chunk-1280"))
+        self.assertEqual(by_name["capacity"], (f"{tools}/capacity.py", str(directory)))
+        self.assertEqual(by_name["gate3-candidate"],
+                         (f"{tools}/gate.py", "--jail", "/models/results/w38-preflight.lhzNDQ/offline-root",
+                          "candidate", f"{directory}/gate3"))
+        source = "/models/results/w38-preflight.lhzNDQ/inkling-equivalence-1"
+        self.assertEqual(by_name["gate3-score"],
+                         (f"{tools}/gate3.py", source, "/models/results/w38-preflight.lhzNDQ/inkling-equivalence-2",
+                          f"{directory}/gate3", "--arm-candidate", f"{directory}/gate3/candidate.json",
+                          "--arm-snapshot", f"{directory}/arm-snapshot.json"))
+        self.assertEqual(by_name["gate3-seed"][-2:], (source, f"{directory}/gate3"))
+        for action in ("seed", "ready", "nvfp4", "score"):
+            self.assertEqual(by_name[f"fixture-v2-{action}"],
+                             (f"{tools}/fixture-v2/run.py", action, f"{directory}/fixture-v2",
+                              window_d.W53_PREFLIGHT_SHA))
+
+    def test_only_dspark_adds_the_greedy_token_match(self):
+        for name in ("async-scheduling", "kv-offload-cpu", "allreduce-pcie-ipc", "prefill-chunk-1280"):
+            self.assertNotIn("greedy-token-match", window_d.arm_file(name)["regate"])
+        directory = PurePosixPath("/models/results/d-dspark.AbC123")
+        stages = scripts(window_d.arm_stages(directory, window_d.arm_file("dspark")))
+        self.assertEqual(stages[-1], ("greedy-speculative",
+                                      (f"{directory}/equivalence/dspark_greedy.py", "speculative", str(directory))))
+
+    def test_a_window_only_runs_in_the_directory_staged_for_it(self):
+        ok = PurePosixPath("/models/results/d-probe.AbC123")
+        self.assertEqual(window_d.check_directory("probe", ok), ok)
+        for mode, path in (("probe", "/models/results/d-dspark.AbC123"), ("dspark", "/models/results/d-probe.AbC123"),
+                           ("probe", "/models/results/w38-preflight.lhzNDQ"), ("probe", "/tmp/d-probe.x"),
+                           ("probe", "/models/results/d-probe.x/sub")):
+            with self.assertRaises(ValueError):
+                window_d.check_directory(mode, PurePosixPath(path))
+        with self.assertRaises(FileNotFoundError):
+            window_d.arm_file("no-such-arm")
+
+    def test_label_is_the_mandatory_d_sentence(self):
+        self.assertEqual(window_d.LABEL, "NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
+                                         "D cleared via Patch 5 op-test + fixture-v2")
+
+
+if __name__ == "__main__":
+    unittest.main()

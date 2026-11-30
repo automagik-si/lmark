@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import gate
+import gate3
 import gate3_coding
 from gate3 import (MAX_RECORDED_MASS, TAU, TAUS, coarse_kl, distribution, flip_groups,
                    score_prompt, summarize)
@@ -89,6 +90,67 @@ class Gate3Tests(unittest.TestCase):
         tables = [{"groups": {"short": {"pass": value}, "8k": {"pass": False}, "150k": {"pass": True}},
                    "pass": False} for value in (False, True, False)]
         self.assertEqual(flip_groups(tables), ["short"])
+
+
+class ArmCandidateTests(unittest.TestCase):
+    SNAPSHOT = {"arm": "prefill-chunk-1280", "field": "max_num_batched_tokens", "baseline": "1024",
+                "candidate": "1280", "class": "output-identical", "arm_file_sha256": "a" * 64,
+                "invocation": "abc", "process_argv": ["vllm"], "effective_config_sha256": "c" * 64,
+                "kv_capacity": "266,485 tokens", "booted": True}
+
+    def files(self, directory, snapshot, rows):
+        paths = directory / "arm-snapshot.json", directory / "candidate.json"
+        for path, value in zip(paths, (snapshot, rows)):
+            gate.write(path, value)
+        return paths
+
+    def test_arm_rows_are_bound_to_their_snapshot_and_digests(self):
+        rows = {"arm": "candidate", "status": "complete", "manifest_sha256": gate3.gate2.MANIFEST_SHA,
+                "prompts": {"integer": []}}
+        manifest = {"prompts": {"integer": {}}}
+        with tempfile.TemporaryDirectory() as temporary:
+            snapshot_path, rows_path = self.files(Path(temporary), self.SNAPSHOT, rows)
+            candidate, arm, state = gate3.arm_rows(manifest, rows_path, snapshot_path)
+            self.assertEqual(candidate, rows)
+            self.assertEqual(state, self.SNAPSHOT)
+            self.assertEqual((arm["name"], arm["field"], arm["candidate"]),
+                             ("prefill-chunk-1280", "max_num_batched_tokens", "1280"))
+            self.assertEqual(arm["candidate_rows_sha256"], gate.sha(rows_path))
+            self.assertEqual(arm["snapshot_sha256"], gate.sha(snapshot_path))
+            self.assertNotEqual(arm["candidate_rows_sha256"], gate3.gate2.CANDIDATE_SHA)
+
+    def test_incomplete_rows_or_an_unbooted_arm_are_refused(self):
+        rows = {"arm": "candidate", "status": "complete", "manifest_sha256": gate3.gate2.MANIFEST_SHA,
+                "prompts": {"integer": []}}
+        manifest = {"prompts": {"integer": {}}}
+        bad_rows = (rows | {"status": "incomplete"}, rows | {"manifest_sha256": "other"},
+                    rows | {"arm": "control"}, rows | {"prompts": {}})
+        bad_snapshots = (self.SNAPSHOT | {"booted": False}, self.SNAPSHOT | {"field": ""},
+                         {key: value for key, value in self.SNAPSHOT.items() if key != "arm_file_sha256"})
+        with tempfile.TemporaryDirectory() as temporary:
+            for snapshot, candidate in ([(self.SNAPSHOT, bad) for bad in bad_rows]
+                                        + [(bad, rows) for bad in bad_snapshots]):
+                snapshot_path, rows_path = self.files(Path(temporary), snapshot, candidate)
+                with self.assertRaises(ValueError):
+                    gate3.arm_rows(manifest, rows_path, snapshot_path)
+
+    def test_arm_rows_need_the_snapshot_and_a_separate_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source, previous, output = (directory / name for name in ("one", "two", "arm"))
+            for path in (source, previous, output):
+                path.mkdir()
+            with self.assertRaisesRegex(ValueError, "together with the arm snapshot"):
+                gate3.run(source, previous, output, arm_candidate=output / "candidate.json")
+            with self.assertRaisesRegex(ValueError, "separate evidence directory"):
+                gate3.run(source, previous, source / "gate3", output / "candidate.json", output / "s.json")
+
+    def test_formula_and_bars_are_the_frozen_gate3_values(self):
+        self.assertEqual((gate3.VERSION, gate3.TAU, gate3.TAUS, gate3.MAX_RECORDED_MASS),
+                         ("gate/3", 1e-6, (1e-9, 1e-6, 1e-4), 1 + 1e-5))
+        self.assertEqual((gate3.gate2.MIN_TOP1, gate3.gate2.MARGIN, gate3.gate2.CEILING), (0.90, 0.02, 0.10))
+        self.assertEqual(gate3.gate2.REFERENCE_SHA[:8], "1481a82d")
+        self.assertEqual(gate3.CONTROL_ROWS_SHA[:8], "1db75ce8")
 
 
 class CodingRequestTests(unittest.TestCase):

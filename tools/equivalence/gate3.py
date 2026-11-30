@@ -120,13 +120,40 @@ def score(reference, candidate, control):
             "group_verdict_flips": flip_groups(tables)}
 
 
-def run(source, previous, output):
+def arm_rows(manifest, candidate_path, snapshot_path):
+    """Rows collected on a declared D arm, bound to the snapshot of the launch that produced them."""
+    snapshot = gate.read(snapshot_path)
+    candidate = gate.read(candidate_path)
+    gate2.check_arm("candidate", candidate, manifest["prompts"])
+    required = ("arm", "field", "baseline", "candidate", "class", "arm_file_sha256", "invocation",
+                "process_argv", "effective_config_sha256", "kv_capacity")
+    if any(not snapshot.get(key) for key in required) or snapshot.get("booted") is False:
+        raise ValueError("the arm snapshot does not describe a booted, declared arm")
+    return candidate, {
+        "name": snapshot["arm"], "field": snapshot["field"], "baseline": snapshot["baseline"],
+        "candidate": snapshot["candidate"], "class": snapshot["class"],
+        "arm_file_sha256": snapshot["arm_file_sha256"], "invocation": snapshot["invocation"],
+        "effective_config_sha256": snapshot["effective_config_sha256"],
+        "snapshot_sha256": gate.sha(snapshot_path), "candidate_rows_sha256": gate.sha(candidate_path),
+    }, snapshot
+
+
+def run(source, previous, output, arm_candidate=None, arm_snapshot=None):
     if any(output.resolve().is_relative_to(path.resolve()) for path in (source, previous)):
         raise ValueError("gate/3 requires a separate evidence directory")
     if (output / "numerical.json").exists() or (output / "preflight.json").exists():
         raise ValueError("gate/3 evidence already exists")
+    if (arm_candidate is None) != (arm_snapshot is None):
+        raise ValueError("arm rows are scored only together with the arm snapshot")
     manifest, reference, candidate = gate2.frozen(source)
-    state = stack(manifest)
+    arm = None
+    candidate_sha = gate2.CANDIDATE_SHA
+    if arm_candidate is None:
+        state = stack(manifest)
+    else:
+        # The reference, the Q4 control, the formula and the bars stay frozen; only the candidate rows change.
+        candidate, arm, state = arm_rows(manifest, arm_candidate, arm_snapshot)
+        candidate_sha = arm["candidate_rows_sha256"]
     stack_path = output / "preflight.json"
     gate.write(stack_path, {"utc": gate.stamp(), "stack": state})
     control_path = previous / "control.json"
@@ -138,13 +165,16 @@ def run(source, previous, output):
     result = score(reference, candidate, control) | {
         "gate": VERSION, "spec_commit": SPEC_COMMIT, "max_recorded_mass": MAX_RECORDED_MASS,
         "manifest_sha256": gate2.MANIFEST_SHA, "reference_sha256": gate2.REFERENCE_SHA,
-        "candidate_sha256": gate2.CANDIDATE_SHA, "control_sha256": CONTROL_ROWS_SHA,
+        "candidate_sha256": candidate_sha, "control_sha256": CONTROL_ROWS_SHA,
         "control_gguf_sha256": gate2.CONTROL_SHA, "preflight_sha256": gate.sha(stack_path),
         "settings": {"min_top1": gate2.MIN_TOP1, "margin_nats": gate2.MARGIN,
                      "ceiling_nats": gate2.CEILING, "p95": "nearest rank"},
     }
+    if arm:
+        result |= {"arm": arm, "frozen_candidate_sha256": gate2.CANDIDATE_SHA}
     gate.write(output / "numerical.json", gate2.json_values(result))
-    print(f"{VERSION} (a): {'pass' if result['numerical_pass'] else 'fail'}", flush=True)
+    label = f"{VERSION} (a)" + (f" on arm {arm['name']}" if arm else "")
+    print(f"{label}: {'pass' if result['numerical_pass'] else 'fail'}", flush=True)
     return 0 if result["numerical_pass"] else 1
 
 
@@ -154,8 +184,10 @@ def main():
     parser.add_argument("source", type=Path, help="frozen gate/1 evidence")
     parser.add_argument("previous", type=Path, help="frozen gate/2 evidence")
     parser.add_argument("output", type=Path, help="separate private gate/3 directory")
+    parser.add_argument("--arm-candidate", type=Path, help="candidate rows collected on a declared D arm")
+    parser.add_argument("--arm-snapshot", type=Path, help="the arm snapshot those rows were collected under")
     args = parser.parse_args()
-    return run(args.source, args.previous, args.output)
+    return run(args.source, args.previous, args.output, args.arm_candidate, args.arm_snapshot)
 
 
 if __name__ == "__main__":
