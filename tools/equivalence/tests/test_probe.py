@@ -29,6 +29,7 @@ vllm:generation_tokens_created{engine="0",model_name="m"} 1.7e+09
 """
 DIAG = Path(probe.__file__).resolve().parent / "arms" / "dspark-diag-window.json"
 FIT = Path(probe.__file__).resolve().parent / "arms" / "dspark-fit-window.json"
+ROUTE_C = Path(probe.__file__).resolve().parent / "arms" / "dspark-route-c-window.json"
 
 
 def run(name, tokens, rate, wall):
@@ -373,20 +374,61 @@ class FitPlan(unittest.TestCase):
                     probe.load_plan(path)
 
 
+class RouteCPlan(unittest.TestCase):
+    def test_route_c_runs_largest_max_seqs_first_then_the_frozen_launch(self):
+        probes = probe.load_plan(ROUTE_C)
+        self.assertEqual([(item["name"], item["kind"], item.get("route")) for item in probes],
+                         [("c-seqs4", "route", "C"), ("c-seqs2", "route", "C"), ("c-seqs1", "route", "C"),
+                          ("frozen", "frozen", None)])
+        for item, seqs in zip(probes[:3], ("4", "2", "1")):
+            self.assertEqual(item["env"], {"SPEC": "1", "INKLING_CONV_TAIL": "1", "MAX_SEQS": seqs,
+                                           "KV_BYTES": "5140000000"})
+            self.assertEqual(arm_runtime.merged(item["env"])["MAX_LEN"], "262144")
+            self.assertEqual(item["requests"], probe.load_plan(FIT)[0]["requests"])
+        # Stop at the first that fits: each smaller value is tried only while no larger one has fitted.
+        self.assertEqual([item.get("unless_fit") for item in probes[:3]],
+                         [None, ["c-seqs4"], ["c-seqs4", "c-seqs2"]])
+        self.assertEqual((probes[-1]["env"], probes[-1]["admission"]), ({}, False))
+        self.assertEqual(probe.PLANS["dspark-route-c-window"], "d-fitc.")
+
+    def test_route_c_predictions_are_the_rfc_clarification_figures(self):
+        predicted = {item["name"]: probe.prediction(item) for item in probe.load_plan(ROUTE_C)}
+        for name in ("c-seqs4", "c-seqs2", "c-seqs1"):
+            row = predicted[name]
+            self.assertEqual((row["pages_needed"], row["pool_pages"], row["kv_tokens"], row["boots"]),
+                             (4343, 4357, 262989, True))
+        self.assertEqual([(predicted[name]["memory"]["startup_mib"], predicted[name]["memory"]["peak_mib"],
+                           predicted[name]["memory"]["headroom_mib"], predicted[name]["memory"]["fits"])
+                          for name in ("c-seqs4", "c-seqs2", "c-seqs1")],
+                         [(15452, 15656, 343, True), (15343, 15547, 452, True), (15289, 15493, 506, True)])
+        # The plan's prediction text states the same numbers the arithmetic gives.
+        for name, text in (("c-seqs4", "15,656 MiB"), ("c-seqs2", "15,547 MiB"), ("c-seqs1", "15,493 MiB")):
+            self.assertIn(text, predicted[name]["text"])
+            self.assertIn("262,989 tokens", predicted[name]["text"])
+        self.assertEqual(predicted["frozen"]["kv_tokens"], 277692)
+
+
 class Routes(unittest.TestCase):
     KV = {"a-seqs4": "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
-          "b": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x"}
+          "b": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+          "c-seqs4": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+          "c-seqs2": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x"}
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.output = Path(self.temporary.name)
         self.probes = {item["name"]: item for item in probe.load_plan(FIT)}
+        self.route_c = {item["name"]: item for item in probe.load_plan(ROUTE_C)}
         self.stopped = []
 
     def launch(self, name, peak=(15700, 15716), outcome="ready", admission="pass", environment=None, kv=None,
-               alive=True):
-        item = self.probes[name]
+               alive=True, workers=None):
+        item = (self.probes | self.route_c)[name]
+        return self.launch_item(item, peak, outcome, admission, environment, kv, alive, workers)
+
+    def launch_item(self, item, peak, outcome, admission, environment, kv, alive, workers):
+        name = item["name"]
         env = arm_runtime.merged(item["env"])
         text = serve_log(kv or self.KV[name], speculative="SpeculativeConfig(method='dspark', num_spec_tokens=7)",
                          kv_bytes=int(env["KV_BYTES"]))
@@ -420,6 +462,12 @@ class Routes(unittest.TestCase):
         def active(command, **_):
             return MagicMock(returncode=0 if command[-1] == "d-probe" and alive else 3)
 
+        def read_workers(unit, keys):
+            self.assertEqual((unit, dict(keys)), ("d-probe", passthrough))
+            if workers == "gone":
+                raise OSError("No such process")
+            return {"21": dict(passthrough), "22": dict(passthrough)} if workers is None else workers
+
         manifest = {"coding": {key: {"ids": [index]} for index, key in enumerate(probe.dspark_greedy.SLOTS)}}
         with (patch.object(arm_runtime, "CardMemory", return_value=memory),
               patch.object(arm_runtime, "start", return_value=0) as start,
@@ -428,6 +476,7 @@ class Routes(unittest.TestCase):
               patch.object(arm_runtime, "queue", return_value={"running": 0.0, "waiting": 0.0}),
               patch.object(arm_runtime, "frozen_manifest", return_value=manifest),
               patch.object(arm_runtime, "unit_state", return_value=state),
+              patch.object(arm_runtime, "worker_environment", side_effect=read_workers),
               patch.object(arm_runtime, "card_usable", return_value={
                   "0": {"total_mib": 16380, "reserved_mib": 381, "usable_mib": 15999},
                   "1": {"total_mib": 16380, "reserved_mib": 384, "usable_mib": 15996}}),
@@ -452,8 +501,11 @@ class Routes(unittest.TestCase):
         self.assertTrue(record["fits"])
         self.assertTrue(all(record["checks"].values()))
         self.assertEqual(set(record["checks"]), {"kv_line", "max_model_len", "argv", "drafter_and_bf16_kv",
-                                                 "unit_environment", "process_environment", "admission",
-                                                 "short_prompts", "booted", "headroom"})
+                                                 "unit_environment", "process_environment",
+                                                 "worker_environment", "admission", "short_prompts", "booted",
+                                                 "headroom"})
+        self.assertEqual(record["worker_environment"], {"21": {"INKLING_CONV_TAIL": "1"},
+                                                        "22": {"INKLING_CONV_TAIL": "1"}})
         # Counted from what the card can hold, 15,999 and 15,996 MiB, not from its 16,380 MiB total.
         self.assertEqual(record["headroom_mib"], {"0": 299, "1": 280})
         self.assertEqual(record["card_memory"]["1"], {"total_mib": 16380, "reserved_mib": 384, "usable_mib": 15996})
@@ -513,6 +565,58 @@ class Routes(unittest.TestCase):
         short = self.launch("b", kv="262,100 tokens, Maximum concurrency for 262,144 tokens per request: 0.99x")
         self.assertEqual((short["checks"]["kv_line"], short["fits"]), (False, False))
 
+    def test_route_c_fits_only_with_conv_tail_read_in_every_live_worker(self):
+        record = self.launch("c-seqs4", peak=(15656, 15672))
+        self.assertTrue(record["fits"])
+        self.assertEqual(record["probe"]["route"], "C")
+        self.assertEqual(record["unit_environment"] | {"EXTRA": ""}, {
+            "MAX_LEN": "262144", "MAX_SEQS": "4", "KV_BYTES": "5140000000", "EXTRA": "", "SPEC": "1",
+            "INKLING_CONV_TAIL": "1"})
+        self.assertEqual(record["headroom_mib"], {"0": 343, "1": 324})
+        self.assertEqual((record["reading"]["predicted_peak_mib"], record["reading"]["difference_mib"]), (15656, 0))
+        self.assertEqual(record["reading"]["formula"], "exact")
+        cases = {"one worker without it": {"21": {"INKLING_CONV_TAIL": "1"}, "22": {"INKLING_CONV_TAIL": None}},
+                 "no worker seen": {}, "workers gone": "gone"}
+        for label, workers in cases.items():
+            with self.subTest(case=label):
+                self.temporary.cleanup()
+                self.temporary = tempfile.TemporaryDirectory()
+                self.output = Path(self.temporary.name)
+                record = self.launch("c-seqs2", workers=workers)
+                self.assertEqual((record["checks"]["worker_environment"], record["checks"]["process_environment"],
+                                  record["fits"]), (False, True, False))
+                self.assertEqual("worker_environment_error" in record, workers == "gone")
+
+    def test_route_c_choice_is_the_largest_max_seqs_that_fits_or_nothing(self):
+        probes = list(self.route_c.values())
+        cases = (
+            ({"c-seqs4": True, "c-seqs2": None, "c-seqs1": None}, ("C", "dspark-fit-c-seqs4")),
+            ({"c-seqs4": False, "c-seqs2": True, "c-seqs1": None}, ("C", "dspark-fit-c-seqs2")),
+            ({"c-seqs4": False, "c-seqs2": False, "c-seqs1": True}, ("C", "dspark-fit-c-seqs1")),
+            ({"c-seqs4": False, "c-seqs2": False, "c-seqs1": False}, (None, None)),
+        )
+        for fits, expected in cases:
+            with self.subTest(fits=fits), tempfile.TemporaryDirectory() as temporary:
+                self.output = Path(temporary)
+                for name, value in fits.items():
+                    gate.write(self.output / f"{name}.json", {
+                        "probe": self.route_c[name], "status": "skipped" if value is None else "complete",
+                        "fits": value})
+                choice = probe.choose(self.output, probes, gate)
+                self.assertEqual((choice["route"], choice["arm"], choice["complete"]), (*expected, True))
+                self.assertEqual(choice["rule"], probe.ROUTE_C_RULE)
+                self.assertEqual(len(choice["probes"]), 3)
+        with tempfile.TemporaryDirectory() as temporary:
+            self.output = Path(temporary)
+            gate.write(self.output / "c-seqs4.json", {"probe": self.route_c["c-seqs4"], "status": "complete",
+                                                      "fits": False})
+            skipped = probe.skip_probe(self.output, self.route_c["c-seqs2"], gate)
+            self.assertIsNone(skipped)
+            gate.write(self.output / "c-seqs2.json", {"probe": self.route_c["c-seqs2"], "status": "complete",
+                                                      "fits": True})
+            skipped = probe.skip_probe(self.output, self.route_c["c-seqs1"], gate)
+            self.assertEqual((skipped["status"], skipped["skipped_because"]), ("skipped", "c-seqs2 fits"))
+
     def record(self, name, **fields):
         gate.write(self.output / f"{name}.json", {"probe": self.probes[name]} | fields)
 
@@ -542,6 +646,7 @@ class Routes(unittest.TestCase):
                     self.record(name, status="skipped" if value is None else "complete", fits=value)
                 choice = probe.choose(self.output, probes, gate)
                 self.assertEqual((choice["route"], choice["arm"], choice["complete"]), (*expected, True))
+                self.assertEqual(choice["rule"], probe.CHOICE_RULE)
         # A window that stopped before every route was read chooses nothing.
         with tempfile.TemporaryDirectory() as temporary:
             self.output = Path(temporary)

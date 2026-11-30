@@ -5,6 +5,7 @@
   window-d.py probe <dir> --go-ahead <ref>         the no-timing probe window (D plan item 1)
   window-d.py diag <dir> --go-ahead <ref>          the DSpark short-context diagnostic (W56)
   window-d.py fit <dir> --go-ahead <ref>           the RFC-0059 route A and B probes
+  window-d.py fitc <dir> --go-ahead <ref>          the RFC-0059 route C probes (A and B together)
   window-d.py <arm> <dir> --go-ahead <ref>         one arm, or one RFC-0059 route: launch, capacity proof, re-gate
 
 Every window starts from the verified frozen launch, stops it, and ends by restoring and
@@ -28,7 +29,8 @@ JAIL = ROOT / "offline-root"
 W53_PREFLIGHT_SHA = "3a4408beec2aab4d3ddc4e99cd74885de0ee1047957d36f93fc7e398b9095687"
 PROBE_UNIT = "d-probe"
 # Windows made of probes: the mode names the plan in arms/ that probe.py runs.
-PLANS = {"probe": "probe-window", "diag": "dspark-diag-window", "fit": "dspark-fit-window"}
+PLANS = {"probe": "probe-window", "diag": "dspark-diag-window", "fit": "dspark-fit-window",
+         "fitc": "dspark-route-c-window"}
 IDLE = {"running": 0.0, "waiting": 0.0}
 LABEL = ("NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
          "D cleared via Patch 5 op-test + fixture-v2")
@@ -38,7 +40,11 @@ DSPARK_LABEL = "DSpark new system row; greedy check failed (W56)"
 
 def label(mode, arm=None):
     if arm and arm.get("route"):
-        return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route={arm['route']}"
+        # MAX_SEQS is part of the route C launch (RFC-0059 clarification), so its value is in the label.
+        seqs = f"; MAX_SEQS={arm['env']['MAX_SEQS']}" if arm["route"] == "C" else ""
+        return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route={arm['route']}{seqs}"
+    if mode == "fitc":
+        return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route=C"
     return f"{LABEL}; {DSPARK_LABEL}" if mode == "fit" else LABEL
 
 

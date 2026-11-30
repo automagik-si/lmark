@@ -14,6 +14,11 @@ a token-by-token comparison. Its frozen step restores and verifies; it sends no 
 (lower MAX_SEQS, more KV) and route B (conv-tail, less KV). A `route` probe takes the
 readings of RFC-0059 section 1 and says whether the launch fits; the frozen step then
 applies the choice rule (A if it fits, else B) and writes `choice.json`.
+
+`--plan dspark-route-c-window` is the lead's clarification of 2026-11-30: route C, both changes
+at once, at MAX_SEQS 4, then 2, then 1. The first launch that fits is the choice; if none fits,
+RFC-0059 closes. A route probe also reads the route's environment variables from the GPU worker
+processes while they are alive.
 """
 import argparse
 import hashlib
@@ -33,7 +38,8 @@ import runtime
 HERE = Path(__file__).resolve().parent
 PLAN = HERE / "arms" / "probe-window.json"
 # Each plan runs only in a directory staged for its window.
-PLANS = {"probe-window": "d-probe.", "dspark-diag-window": "d-diag.", "dspark-fit-window": "d-fit."}
+PLANS = {"probe-window": "d-probe.", "dspark-diag-window": "d-diag.", "dspark-fit-window": "d-fit.",
+         "dspark-route-c-window": "d-fitc."}
 UNIT = "d-probe"
 KINDS = ("boot", "diagnostic", "route", "frozen")
 LABELS = {"boot": "capacity probe, no timing; not a D result",
@@ -46,6 +52,8 @@ W56_SHA = {"dspark-8448": "ae9292ab8e1286ea3bc492b6e0ee9a25b05d61dd2f24f84e5f7bc
            "nospec-8448": "ef0882e85548fd1edfbac9bb391b3da31200381232e7f80bcf703b1704af1174"}
 CHOICE_RULE = ("RFC-0059 section 1: route A if it fits (the largest MAX_SEQS probed that fits), else route B; "
                "if neither fits, the RFC closes with that result")
+ROUTE_C_RULE = ("RFC-0059 clarification of 2026-11-30: route C at the largest MAX_SEQS probed that fits; "
+                "if none fits, RFC-0059 closes")
 SPEC_COUNTERS = ("vllm:spec_decode_num_drafts", "vllm:spec_decode_num_draft_tokens",
                  "vllm:spec_decode_num_accepted_tokens", "vllm:spec_decode_num_verified_tokens")
 POSITION = re.compile(r'^vllm:spec_decode_num_(accepted|verified)_tokens_per_pos(?:_total)?\{([^}]*)\} ([\d.eE+-]+)$',
@@ -226,6 +234,15 @@ def route_readings(output, record, gate, log):
     checks["unit_environment"] = unit_env is not None and sorted(unit_env) == sorted(
         f"{key}={value}" for key, value in env.items())
     checks["process_environment"] = record["process_environment"] == passthrough
+    # The patched model code runs in the GPU workers, so read the variable there, before any request.
+    try:
+        workers = arm_runtime.worker_environment(UNIT, passthrough)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        workers = {}
+        record["worker_environment_error"] = f"{type(exc).__name__}: {exc}"[:600]
+    record["worker_environment"] = workers
+    checks["worker_environment"] = bool(workers) and all(row == passthrough for row in workers.values())
+    gate.write(output / f"{probe['name']}.json", record)
     name = f"{probe['name']}-capacity"
     try:
         record["admission_exit"] = capacity.run(output, name=name, log=log)
@@ -247,7 +264,10 @@ def route_readings(output, record, gate, log):
 
 
 def choose(output, probes, gate):
-    """Apply the RFC-0059 choice rule to the saved route records. Route A probes run largest MAX_SEQS first."""
+    """Apply the RFC-0059 choice rule to the saved route records. A route's probes run largest MAX_SEQS first.
+
+    A plan probes either routes A and B (A wins if it fits) or route C alone.
+    """
     rows = []
     for probe in probes:
         if probe["kind"] != "route":
@@ -258,14 +278,15 @@ def choose(output, probes, gate):
                      "status": record.get("status"), "fits": record.get("fits"),
                      "checks": record.get("checks"), "headroom_mib": record.get("headroom_mib")})
     complete = all(row["status"] in ("complete", "skipped") for row in rows)
-    chosen = next((row for route in ("A", "B") for row in rows if row["route"] == route and row["fits"] is True),
-                  None) if complete else None
-    return {"rule": CHOICE_RULE, "complete": complete, "probes": rows,
+    chosen = next((row for route in ("A", "B", "C") for row in rows
+                   if row["route"] == route and row["fits"] is True), None) if complete else None
+    rule = ROUTE_C_RULE if {row["route"] for row in rows} == {"C"} else CHOICE_RULE
+    return {"rule": rule, "complete": complete, "probes": rows,
             "route": chosen["route"] if chosen else None, "arm": chosen["arm"] if chosen else None}
 
 
 def skip_probe(output, probe, gate):
-    """A route A launch is not tried once a larger MAX_SEQS has fitted."""
+    """A route launch is not tried once a larger MAX_SEQS of the same route has fitted."""
     fitted = [name for name in probe.get("unless_fit", ())
               if (output / f"{name}.json").exists() and gate.read(output / f"{name}.json").get("fits") is True]
     if not fitted:

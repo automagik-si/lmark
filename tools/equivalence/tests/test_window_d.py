@@ -53,16 +53,31 @@ class Stages(unittest.TestCase):
         self.assertIn("DSpark new system row; greedy check failed (W56)", window_d.label("fit"))
         self.assertEqual(window_d.label("probe"), window_d.LABEL)
 
+    def test_route_c_window_probes_largest_max_seqs_first_then_restores(self):
+        directory = PurePosixPath("/models/results/d-fitc.AbC123")
+        plan = window_d.PLANS["fitc"]
+        names = window_d.probe_names(plan)
+        self.assertEqual(names, ["c-seqs4", "c-seqs2", "c-seqs1", "frozen"])
+        for name, tail in scripts(window_d.probe_stages(directory, names, plan)):
+            self.assertEqual(tail, (f"{directory}/equivalence/probe.py", "--plan", "dspark-route-c-window", name,
+                                    str(directory)))
+        self.assertEqual(window_d.check_directory("fitc", directory), directory)
+        # A route C window never runs in a directory staged for the A and B window, or the reverse.
+        for mode, path in (("fitc", "/models/results/d-fit.AbC123"), ("fit", "/models/results/d-fitc.AbC123")):
+            with self.assertRaises(ValueError):
+                window_d.check_directory(mode, PurePosixPath(path))
+        self.assertEqual(window_d.label("fitc"), f"{window_d.LABEL}; {window_d.DSPARK_LABEL}; rfc0059_route=C")
+
     def test_route_regate_runs_on_its_own_unit_without_the_greedy_check(self):
-        for name, route in (("dspark-fit-a-seqs2", "A"), ("dspark-fit-b", "B")):
+        for name, route in (("dspark-fit-a-seqs2", "A"), ("dspark-fit-b", "B"), ("dspark-fit-c-seqs2", "C")):
             with self.subTest(route=route):
                 directory = PurePosixPath(f"/models/results/d-{name}.AbC123")
                 arm = window_d.arm_file(name)
                 stages = scripts(window_d.arm_stages(directory, arm))
                 expected = ["arm-snapshot", "capacity", "gate3-seed", "gate3-candidate", "gate3-score",
                             "fixture-v2-seed", "fixture-v2-ready", "fixture-v2-nvfp4", "fixture-v2-score"]
-                if route == "B":
-                    # The cheap check runs before the 40 slots.
+                if route in "BC":
+                    # The cheap check runs before the 40 slots. Route C takes route B's gate.
                     expected.insert(5, "prefix-cache")
                 self.assertEqual([stage for stage, _ in stages], expected)
                 by_name = dict(stages)
@@ -70,11 +85,12 @@ class Stages(unittest.TestCase):
                 self.assertEqual(by_name["arm-snapshot"], (f"{tools}/arm_runtime.py", "snapshot", "--arm", name))
                 self.assertEqual(by_name["capacity"],
                                  (f"{tools}/capacity.py", str(directory), "--log", "/models/logs/lmark-dspark.log"))
-                if route == "B":
+                if route in "BC":
                     self.assertEqual(by_name["prefix-cache"], (f"{tools}/prefix_cache.py", str(directory)))
                 self.assertEqual(window_d.unit_of(arm), "lmark-dspark")
+                seqs = "; MAX_SEQS=2" if route == "C" else ""
                 self.assertTrue(window_d.label(name, arm).endswith(
-                    f"DSpark new system row; greedy check failed (W56); rfc0059_route={route}"))
+                    f"DSpark new system row; greedy check failed (W56); rfc0059_route={route}{seqs}"))
                 self.assertTrue(window_d.label(name, arm).startswith(window_d.LABEL))
 
     def test_arm_regate_follows_the_d_plan_order(self):

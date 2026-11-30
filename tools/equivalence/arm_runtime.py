@@ -39,10 +39,13 @@ CLASSES = ("output-identical", "output-changing pending evidence", "own row pend
            "output-changing until shown lossless; new system row")
 MAX_LEN = 262144
 KV_BYTES = 5600000000
-# RFC-0059 section 1: the unit variables each route changes, and nothing else.
-ROUTES = {"A": ("SPEC", "MAX_SEQS", "KV_BYTES"), "B": ("SPEC", "INKLING_CONV_TAIL", "KV_BYTES")}
+# RFC-0059 section 1: the unit variables each route changes, and nothing else. Route C is the lead's
+# clarification of 2026-11-30: A and B together, gated as route B.
+ROUTES = {"A": ("SPEC", "MAX_SEQS", "KV_BYTES"), "B": ("SPEC", "INKLING_CONV_TAIL", "KV_BYTES"),
+          "C": ("SPEC", "INKLING_CONV_TAIL", "MAX_SEQS", "KV_BYTES")}
 ROUTE_FIELD = "rfc0059_route"
-ROUTE_REGATE = {"A": ["gate3a", "fixture-v2"], "B": ["gate3a", "prefix-cache-150k", "fixture-v2"]}
+ROUTE_REGATE = {"A": ["gate3a", "fixture-v2"], "B": ["gate3a", "prefix-cache-150k", "fixture-v2"],
+                "C": ["gate3a", "prefix-cache-150k", "fixture-v2"]}
 READY = "Application startup complete"
 FAILED = ("EngineCore failed to start", "WorkerProc hit an exception")
 REFUSALS = ("To serve at least one request", "No available memory for the cache blocks", "peer access",
@@ -185,6 +188,26 @@ def unit_state(unit):
     return props, argv, unit_env, environment
 
 
+def worker_environment(unit, keys, proc=Path("/proc")):
+    """The named variables in every GPU worker process of a unit, read from /proc/<pid>/environ.
+
+    The API server is the unit's main process; the model runs in worker processes it spawns. A
+    variable the patched model code reads (INKLING_CONV_TAIL) has to be there, in the worker.
+    """
+    group = runtime.shell("systemctl", "show", unit, "-p", "ControlGroup", "--value")
+    pids = sorted(set(runtime.shell("nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader").split()),
+                  key=int)
+    rows = {}
+    for pid in pids:
+        process = proc / pid
+        if not group or f"0::{group}" not in (process / "cgroup").read_text().splitlines():
+            raise ValueError(f"GPU compute process {pid} does not belong to {unit}")
+        environment = dict(item.split("=", 1) for item in
+                           (process / "environ").read_bytes().decode(errors="replace").split("\0") if "=" in item)
+        rows[pid] = {key: environment.get(key) for key in keys}
+    return rows
+
+
 def launch_evidence(text):
     """Read the last launch in a serve log: its config line, startup arguments and KV capacity."""
     found = {"settings": "", "non_default_args": "", "kv_capacity": "", "kv_groups": "", "all_reduce": []}
@@ -252,6 +275,9 @@ def snapshot(arm=None):
     passthrough = {key: value for key, value in arm["env"].items() if key not in SCRIPT_KEYS}
     if any(environment.get(key) != value for key, value in passthrough.items()):
         raise ValueError("the declared environment variable did not reach the engine process")
+    workers = worker_environment(unit, passthrough) if route and passthrough else {}
+    if passthrough and route and (not workers or any(row != passthrough for row in workers.values())):
+        raise ValueError(f"the declared environment variable did not reach every GPU worker: {workers}")
     launch_sha256 = {path: runtime.sha(path) for path in
                      (runtime.SCRIPT, "/models/run/env.sh", "/models/run/try-serve.sh")}
     if launch_sha256[runtime.SCRIPT] != SCRIPT_SHA:
@@ -278,6 +304,7 @@ def snapshot(arm=None):
     return declared | {"arm": arm["arm"], "unit": unit, "field": arm["field"], "baseline": arm["baseline"],
             "candidate": arm["candidate"], "class": arm["class"], "arm_file_sha256": arm["arm_file_sha256"],
             "argv_delta": arm["argv_delta"], "process_environment": passthrough,
+            "worker_environment": workers,
             "invocation": props["InvocationID"], "model": identity, "unit_environment": env,
             "unit_launch": runtime.SCRIPT, "process_argv": argv, "frozen_argv": frozen_argv,
             "effective_config": settings, "effective_config_sha256": hashlib.sha256(settings.encode()).hexdigest(),

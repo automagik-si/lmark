@@ -130,6 +130,21 @@ own unit `lmark-dspark` (log `/models/logs/lmark-dspark.log`), never as `serve-a
 quality gate ran. `predict_memory` now carries what that window read. Report
 `docs/reports/2026-11-30-w57-dspark-fit-report.md`.
 
+**Route C (lead clarification, 2026-11-30): A and B together.** `arms/dspark-fit-c-seqs{4,2,1}.json` set
+`SPEC=1`, `INKLING_CONV_TAIL=1`, `MAX_SEQS` and `KV_BYTES=5140000000`; `arms/dspark-route-c-window.json` probes them
+largest `MAX_SEQS` first and stops at the first that fits (`choice.json`; if none fits, RFC-0059 closes). A route
+probe now also reads the route's pass-through variables from every live GPU worker process
+(`arm_runtime.worker_environment`), and a route snapshot refuses a launch where a worker lacks them. Route C takes
+route B's quality gate.
+
+```bash
+# Route C: probe, then the gate of the launch that fits (here MAX_SEQS 4), each in its own window.
+R=$(python3 -B tools/equivalence/window-d.py stage fitc)
+python3 -B tools/equivalence/window-d.py fitc "$R" --go-ahead <lead message>
+R=$(python3 -B tools/equivalence/window-d.py stage dspark-fit-c-seqs4)
+python3 -B tools/equivalence/window-d.py dspark-fit-c-seqs4 "$R" --go-ahead <lead message>
+```
+
 ```bash
 # Probe both routes. No agent run is timed.
 R=$(python3 -B tools/equivalence/window-d.py stage fit)

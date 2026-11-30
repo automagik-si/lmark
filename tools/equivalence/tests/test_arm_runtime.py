@@ -13,7 +13,8 @@ import runtime
 HERE = Path(__file__).resolve().parent.parent
 ARM_NAMES = ("dspark", "kv-offload-cpu", "async-scheduling", "prefill-chunk-1280", "allreduce-pcie-ipc")
 # RFC-0059 route launches: DSpark at 262,144, each changing only the variables its route names.
-ROUTE_NAMES = ("dspark-fit-a-seqs4", "dspark-fit-a-seqs2", "dspark-fit-a-seqs1", "dspark-fit-b")
+ROUTE_NAMES = ("dspark-fit-a-seqs4", "dspark-fit-a-seqs2", "dspark-fit-a-seqs1", "dspark-fit-b",
+               "dspark-fit-c-seqs4", "dspark-fit-c-seqs2", "dspark-fit-c-seqs1")
 # The argv of the frozen launch, as the live unit and the gate/1 manifest record it.
 FROZEN_ARGV = [
     "/models/engines/vllm/.venv/bin/python", "/models/engines/vllm/.venv/bin/vllm", "serve", "/models/nvfp4",
@@ -85,7 +86,7 @@ class ArmFiles(unittest.TestCase):
     def test_every_committed_arm_changes_exactly_its_declared_field(self):
         self.assertEqual({path.stem for path in arm_runtime.ARMS.glob("*.json")},
                          {*ARM_NAMES, *ROUTE_NAMES, "probe-window", "dspark-diag-window", "dspark-fit-window",
-                          "capacity-prompt"})
+                          "dspark-route-c-window", "capacity-prompt"})
         fields = set()
         for name in ARM_NAMES:
             with self.subTest(arm=name):
@@ -141,7 +142,7 @@ class RouteFiles(unittest.TestCase):
                 self.assertEqual(json.loads(argv["--speculative-config"]),
                                  {"method": "dspark", "num_speculative_tokens": 7,
                                   "draft_sample_method": "probabilistic"})
-                changed = {"--kv-cache-memory-bytes"} | ({"--max-num-seqs"} if arm["route"] == "A" else set())
+                changed = {"--kv-cache-memory-bytes"} | ({"--max-num-seqs"} if arm["route"] in "AC" else set())
                 self.assertEqual(set(arm["argv_delta"]["changed"]), changed)
                 for flag in set(frozen) - changed:
                     self.assertEqual(argv[flag], frozen[flag])
@@ -158,6 +159,38 @@ class RouteFiles(unittest.TestCase):
         self.assertEqual((arm_runtime.unit_of(arm_runtime.load_arm("dspark")),
                           arm_runtime.log_of(arm_runtime.load_arm("dspark"))), (runtime.UNIT, runtime.LOG))
 
+    def test_route_c_is_both_changes_at_once_and_takes_route_b_gate(self):
+        route_b = arm_runtime.load_arm("dspark-fit-b")
+        for name, seqs in zip(ROUTE_NAMES[4:], ("4", "2", "1")):
+            with self.subTest(route=name):
+                arm = arm_runtime.load_arm(name)
+                self.assertEqual(arm["route"], "C")
+                self.assertEqual(arm["env"], {"SPEC": "1", "INKLING_CONV_TAIL": "1", "MAX_SEQS": seqs,
+                                              "KV_BYTES": "5140000000"})
+                # Route B's variables with route A's MAX_SEQS, and nothing else.
+                self.assertEqual({key: value for key, value in arm["env"].items() if key != "MAX_SEQS"},
+                                 route_b["env"])
+                self.assertEqual(arm["argv_delta"]["changed"], {
+                    "--max-num-seqs": ["16", seqs], "--kv-cache-memory-bytes": ["5600000000", "5140000000"]})
+                self.assertEqual(arm["argv_delta"]["added"], route_b["argv_delta"]["added"])
+                self.assertEqual(arm["regate"], route_b["regate"])
+        good = json.loads((arm_runtime.ARMS / "dspark-fit-c-seqs4.json").read_text())
+        env = good["env"]
+        cases = {
+            "no MAX_SEQS": {"env": {key: value for key, value in env.items() if key != "MAX_SEQS"}},
+            "frozen MAX_SEQS": {"env": env | {"MAX_SEQS": "16"}},
+            "conv-tail off": {"env": env | {"INKLING_CONV_TAIL": "0"}},
+            "route A's gate": {"regate": ["gate3a", "fixture-v2"]},
+            "undeclared MAX_SEQS": {"env": env | {"MAX_SEQS": "8"}},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for label, change in cases.items():
+                with self.subTest(case=label):
+                    (directory / "dspark-fit-c-seqs4.json").write_text(json.dumps(good | change))
+                    with self.assertRaises(ValueError):
+                        arm_runtime.load_arm("dspark-fit-c-seqs4", directory)
+
     def test_a_malformed_route_is_refused(self):
         good = json.loads((arm_runtime.ARMS / "dspark-fit-b.json").read_text())
         env = good["env"]
@@ -169,7 +202,8 @@ class RouteFiles(unittest.TestCase):
             "frozen KV budget": {"env": env | {"KV_BYTES": "5600000000"}},
             "undeclared KV budget": {"env": env | {"KV_BYTES": "5150000000"}},
             "route A variables under route B": {"route": "A"},
-            "unknown route": {"route": "C"},
+            "route C variables under route B": {"route": "C"},
+            "unknown route": {"route": "Z"},
             "serve-agent as the unit": {"unit": "serve-agent"},
             "no prefix-cache check": {"regate": ["gate3a", "fixture-v2"]},
             "another class": {"class": "output-identical"},
@@ -254,6 +288,7 @@ class ArmSnapshot(unittest.TestCase):
         self.models = {"data": [{"id": runtime.MODEL, "root": "/models/nvfp4", "max_model_len": 262144}]}
         self.argv = arm_runtime.launch_argv(self.env)
         self.environment = {}
+        self.workers = None
 
     def snapshot(self, arm=None):
         def get(path):
@@ -269,7 +304,12 @@ class ArmSnapshot(unittest.TestCase):
             self.units.append(unit)
             return state
 
+        def workers(unit, keys):
+            self.assertEqual(unit, self.units[-1])
+            return ({"11": dict(keys), "12": dict(keys)} if self.workers is None else self.workers)
+
         with (patch.object(arm_runtime, "unit_state", side_effect=unit_state),
+              patch.object(arm_runtime, "worker_environment", side_effect=workers),
               patch.object(runtime, "get", side_effect=get), patch.object(runtime, "LOG", self.log),
               patch.object(runtime, "sha", return_value=arm_runtime.SCRIPT_SHA)):
             return arm_runtime.snapshot(arm or self.arm)
@@ -339,7 +379,8 @@ class ArmSnapshot(unittest.TestCase):
         arm = arm_runtime.load_arm(name)
         self.env = arm_runtime.merged(arm["env"])
         self.argv = arm_runtime.launch_argv(self.env)
-        self.environment = {"INKLING_CONV_TAIL": "1"} if arm["route"] == "B" else {}
+        self.environment = {"INKLING_CONV_TAIL": "1"} if arm["route"] in "BC" else {}
+        self.workers = None
         self.route_log = self.log.with_name("lmark-dspark.log")
         self.route_log.write_text(serve_log(
             "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
@@ -389,6 +430,46 @@ class ArmSnapshot(unittest.TestCase):
             "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
             speculative="SpeculativeConfig(method='dspark')", kv_bytes=6000000000))
         self.assertEqual(self.snapshot(arm)["argv_delta"]["changed"]["--max-num-seqs"], ["16", "2"])
+
+    def test_route_c_is_read_in_every_gpu_worker(self):
+        arm = self.route("dspark-fit-c-seqs2")
+        state = self.snapshot(arm)
+        self.assertEqual((state["route"], state["unit"]), ("C", "lmark-dspark"))
+        self.assertEqual(state["worker_environment"], {"11": {"INKLING_CONV_TAIL": "1"},
+                                                       "12": {"INKLING_CONV_TAIL": "1"}})
+        self.assertEqual(state["argv_delta"]["changed"]["--max-num-seqs"], ["16", "2"])
+        for workers in ({}, {"11": {"INKLING_CONV_TAIL": "1"}, "12": {"INKLING_CONV_TAIL": None}}):
+            arm = self.route("dspark-fit-c-seqs2")
+            self.workers = workers
+            with self.assertRaisesRegex(ValueError, "did not reach every GPU worker"):
+                self.snapshot(arm)
+        # A route without a pass-through variable reads no worker.
+        arm = self.route("dspark-fit-a-seqs2")
+        self.route_log.write_text(serve_log(
+            "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+            speculative="SpeculativeConfig(method='dspark')", kv_bytes=6000000000))
+        self.workers = {}
+        self.assertEqual(self.snapshot(arm)["worker_environment"], {})
+
+    def test_worker_environment_is_read_from_each_compute_process_of_the_unit(self):
+        proc = Path(self.temporary.name) / "proc"
+        for pid, value, group in (("21", b"1", "d-probe"), ("22", b"1", "d-probe")):
+            (proc / pid).mkdir(parents=True)
+            (proc / pid / "cgroup").write_text(f"0::/system.slice/{group}.service\n")
+            (proc / pid / "environ").write_bytes(b"PATH=/bin\0INKLING_CONV_TAIL=" + value + b"\0KV_BYTES=5\0")
+
+        def shell(*argv):
+            return "/system.slice/d-probe.service" if argv[0] == "systemctl" else "22\n21\n21"
+
+        with patch.object(runtime, "shell", side_effect=shell):
+            self.assertEqual(arm_runtime.worker_environment("d-probe", {"INKLING_CONV_TAIL": "1"}, proc),
+                             {"21": {"INKLING_CONV_TAIL": "1"}, "22": {"INKLING_CONV_TAIL": "1"}})
+            (proc / "22" / "environ").write_bytes(b"PATH=/bin\0")
+            self.assertEqual(arm_runtime.worker_environment("d-probe", ("INKLING_CONV_TAIL",), proc)["22"],
+                             {"INKLING_CONV_TAIL": None})
+            (proc / "22" / "cgroup").write_text("0::/system.slice/serve-agent.service\n")
+            with self.assertRaisesRegex(ValueError, "22 does not belong to d-probe"):
+                arm_runtime.worker_environment("d-probe", ("INKLING_CONV_TAIL",), proc)
 
     def test_a_route_launch_needs_both_units_stopped(self):
         arm = arm_runtime.load_arm("dspark-fit-b")

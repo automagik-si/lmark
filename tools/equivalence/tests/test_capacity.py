@@ -96,7 +96,7 @@ class PageArithmetic(unittest.TestCase):
         self.assertEqual((route_b["startup_mib"], route_b["headroom_mib"]), (16108, -313))
         for row in (*route_a.values(), route_b):
             self.assertFalse(row["boots"] or row["fits"])
-        # Both routes' changes together: conv-tail's smaller pool and route A's fewer graphs. Not probed.
+        # Route C, both routes' changes together: conv-tail's smaller pool and route A's fewer graphs.
         both = {n: capacity.predict_memory(5140000000, n, conv_tail=True) for n in (8, 4, 2, 1)}
         self.assertEqual({n: (row["peak_mib"], row["headroom_mib"], row["fits"]) for n, row in both.items()},
                          {8: (15875, 124, False), 4: (15656, 343, True), 2: (15547, 452, True),
