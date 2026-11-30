@@ -7,6 +7,7 @@
   window-d.py fit <dir> --go-ahead <ref>           the RFC-0059 route A and B probes
   window-d.py fitc <dir> --go-ahead <ref>          the RFC-0059 route C probes (A and B together)
   window-d.py <arm> <dir> --go-ahead <ref>         one arm, or one RFC-0059 route: launch, capacity proof, re-gate
+                                                   (a route with the conv-tail fix first takes its fit readings)
 
 Every window starts from the verified frozen launch, stops it, and ends by restoring and
 verifying it (argv, six patch digests, config digest, 262144). Nothing here times a run.
@@ -44,7 +45,9 @@ def label(mode, arm=None):
     if arm and arm.get("route"):
         # MAX_SEQS is part of the route C launch (RFC-0059 clarification), so its value is in the label.
         seqs = f"; MAX_SEQS={arm['env']['MAX_SEQS']}" if arm["route"] == "C" else ""
-        return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route={arm['route']}{seqs}"
+        # RFC-0059 amendment: the fix's own SHA-256 goes with every probe, gate and series record.
+        fix = f"; conv_tail_fix={arm['overlay']['sha256']}" if arm.get("overlay") else ""
+        return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route={arm['route']}{seqs}{fix}"
     if mode == "fitc":
         return f"{LABEL}; {DSPARK_LABEL}; rfc0059_route=C"
     return f"{LABEL}; {DSPARK_LABEL}" if mode == "fit" else LABEL
@@ -77,6 +80,20 @@ def arm_file(name):
 def probe_stages(directory, names, plan="probe-window"):
     """One in-container command per probe, in the window's order; the last restores the frozen launch."""
     return [(name, tool(directory, "probe.py", "--plan", plan, name, directory)) for name in names]
+
+
+FIT_PLAN = "dspark-route-c-fix-window"
+
+
+def fit_stages(directory, arm):
+    """RFC-0059 section 1 before the gate, in the same window: the fixed launch as d-probe, its fit readings
+    (KV line, the 262,080-token request, peak card memory, the five W56 prompts), then stopped. A launch that
+    does not fit ends the window."""
+    if not arm.get("overlay"):
+        return []
+    (name,) = [probe["name"] for probe in json.loads((HERE / "arms" / f"{FIT_PLAN}.json").read_text())["probes"]
+               if probe.get("arm") == arm["arm"]]
+    return [("fit-readings", tool(directory, "probe.py", "--plan", FIT_PLAN, "--require-fit", name, directory))]
 
 
 def arm_stages(directory, arm):
@@ -174,12 +191,13 @@ def run(mode, directory, go_ahead, dry_run=False):
     arm = None if mode in PLANS else arm_file(mode)
     stages = (probe_stages(directory, probe_names(PLANS[mode]), PLANS[mode]) if arm is None
               else arm_stages(directory, arm))
+    before_launch = fit_stages(directory, arm) if arm else []
     runtime_tool = lambda *args: tool(directory, "arm_runtime.py", *args)  # noqa: E731
     baseline = (tool(directory, "dspark_greedy.py", "baseline", directory)
                 if arm and "greedy-token-match" in arm["regate"] else None)
     if dry_run:
         for name, command in ([("ready", runtime_tool("ready", "--output", directory))]
-                              + ([("greedy-baseline", baseline)] if baseline else [])
+                              + ([("greedy-baseline", baseline)] if baseline else []) + before_launch
                               + ([("arm-launch", runtime_tool("launch", "--arm", arm["arm"]))] if arm else [])
                               + stages + [("restore", runtime_tool("restore"))]):
             print(name, " ".join(command))
@@ -232,6 +250,13 @@ def run(mode, directory, go_ahead, dry_run=False):
         subprocess.run((*INCUS, "systemctl", "stop", "serve-agent"), check=True, timeout=105)
         no_compute_processes()
         boundary(guards)
+        for name, command in before_launch:
+            no_compute_processes()
+            say("stage", name)
+            outcome["stages"][name] = subprocess.run(command).returncode
+            if outcome["stages"][name] != 0:
+                raise ValueError(f"stage {name} exited {outcome['stages'][name]}: the launch does not fit")
+            boundary(guards)
         if arm:
             say("stage arm-launch", arm["arm"], arm["field"], arm["baseline"], "->", arm["candidate"])
             launch = subprocess.run(runtime_tool("launch", "--arm", arm["arm"]), stdout=subprocess.PIPE)

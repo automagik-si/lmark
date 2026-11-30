@@ -19,6 +19,10 @@ applies the choice rule (A if it fits, else B) and writes `choice.json`.
 at once, at MAX_SEQS 4, then 2, then 1. The first launch that fits is the choice; if none fits,
 RFC-0059 closes. A route probe also reads the route's environment variables in the live GPU worker
 processes; where /proc no longer shows a worker's inherited environment, the KV line is the reading.
+
+`--plan dspark-route-c-fix-window` is the RFC-0059 amendment: route C at MAX_SEQS 4 with the conv-tail
+prefix-cache fix. Its one route probe is the first stage of the gate window (`--require-fit`: a
+launch that does not fit ends the window), so it runs in the gate's own directory.
 """
 import argparse
 import hashlib
@@ -39,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 PLAN = HERE / "arms" / "probe-window.json"
 # Each plan runs only in a directory staged for its window.
 PLANS = {"probe-window": "d-probe.", "dspark-diag-window": "d-diag.", "dspark-fit-window": "d-fit.",
-         "dspark-route-c-window": "d-fitc."}
+         "dspark-route-c-window": "d-fitc.", "dspark-route-c-fix-window": "d-dspark-fit-c-fix-seqs4."}
 UNIT = "d-probe"
 KINDS = ("boot", "diagnostic", "route", "frozen")
 LABELS = {"boot": "capacity probe, no timing; not a D result",
@@ -79,7 +83,8 @@ def load_plan(path=PLAN, arms=arm_runtime.ARMS):
         arm = arm_runtime.load_arm(probe["arm"], arms) if "arm" in probe else {"env": probe["env"]}
         if (probe["kind"] == "route") != ("route" in arm):
             raise ValueError(f"{probe.get('name')}: a route probe names an RFC-0059 route launch, and only it does")
-        probes.append(probe | {"env": arm["env"]} | ({"route": arm["route"]} if "route" in arm else {}))
+        probes.append(probe | {"env": arm["env"]} | ({"route": arm["route"]} if "route" in arm else {})
+                      | ({"overlay": arm["overlay"]} if "overlay" in arm else {}))
     names = [probe["name"] for probe in probes]
     if (len(set(names)) != len(names) or probes[-1]["kind"] != "frozen" or probes[-1]["env"]
             or [probe["kind"] for probe in probes].count("frozen") != 1):
@@ -102,7 +107,7 @@ def prediction(probe):
         # A route's arithmetic follows from its own launch values, so the plan cannot drift from them.
         env = arm_runtime.merged(probe["env"])
         formula = {"kv_bytes": int(env["KV_BYTES"]), "dspark": env.get("SPEC") == "1",
-                   "conv_tail": env.get("INKLING_CONV_TAIL") == "1"}
+                   "conv_tail": env.get("INKLING_CONV_TAIL") == "1", "conv_tail_fix": arm_runtime.fixed(env)}
         predicted["memory"] = capacity.predict_memory(formula["kv_bytes"], int(env["MAX_SEQS"]),
                                                       formula["conv_tail"])
     if formula:
@@ -247,6 +252,10 @@ def route_readings(output, record, gate, log):
     if "INKLING_CONV_TAIL" in passthrough:
         record["conv_tail_layout"] = arm_runtime.conv_tail_layout(env, kv)
         checks["conv_tail_layout"] = record["conv_tail_layout"]["proves_conv_tail"]
+    if probe.get("overlay"):
+        # The fix's own lines in this launch's log, from the engine core and both workers, and its KV layout.
+        checks["conv_tail_fix"] = (record["conv_tail_fix"]["proves_fix_loaded"]
+                                   and record["conv_tail_layout"].get("proves_conv_tail_fix") is True)
     gate.write(output / f"{probe['name']}.json", record)
     name = f"{probe['name']}-capacity"
     try:
@@ -368,6 +377,8 @@ def launch_probe(output, probe, gate):
     gate.write(path, record)
     if subprocess.run(("systemctl", "is-active", "--quiet", runtime.UNIT)).returncode == 0:
         raise ValueError("serve-agent is active; the window stops it before a probe launch")
+    if probe.get("overlay"):
+        record["overlay_installed"] = arm_runtime.install_overlay(probe["overlay"])
     try:
         with arm_runtime.CardMemory() as memory:
             offset = arm_runtime.start(UNIT, log, env)
@@ -383,6 +394,9 @@ def launch_probe(output, probe, gate):
                 startup_kv_line=evidence["kv_capacity"] or None, serve_log=str(log))
             kv = arm_runtime.capacity(evidence["kv_capacity"]) if evidence["kv_capacity"] else None
             record["kv_capacity_parsed"] = kv
+            if probe.get("overlay"):
+                record["conv_tail_fix"] = arm_runtime.fix_evidence(text, probe["overlay"]) | {
+                    "pythonpath": probe["overlay"]["pythonpath"], "installed_files": record["overlay_installed"]}
             if booted:
                 (model,) = json.loads(runtime.get("/v1/models"))["data"]
                 record["model"] = {key: model[key] for key in ("id", "root", "max_model_len")}
@@ -468,6 +482,7 @@ def frozen_probe(output, probe, gate):
 
 def summary(record):
     keys = ("label", "status", "skipped_because", "outcome", "booted", "startup_kv_line", "refusal", "memory",
+            "conv_tail_fix",
             "startup_memory", "reading", "checks", "headroom_mib", "fits", "acceptance", "comparison",
             "diagnostic_error", "admission", "admission_error", "choice", "utc_start", "utc_end", "error")
     return {"probe": record["probe"]["name"]} | {key: record[key] for key in keys if key in record}
@@ -479,6 +494,7 @@ def main():
     parser.add_argument("name", help="a probe name from the plan, or `list`")
     parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--plan", choices=sorted(PLANS), default="probe-window", help="plan file in arms/")
+    parser.add_argument("--require-fit", action="store_true", help="exit 4 unless the route launch fits")
     args = parser.parse_args()
     probes = load_plan(HERE / "arms" / f"{args.plan}.json")
     if args.name == "list":
@@ -503,7 +519,7 @@ def main():
             pass
         gate.write(output / "choice.json", record["choice"])
     print(json.dumps(summary(record), indent=2))
-    return 0
+    return 4 if args.require_fit and record.get("fits") is not True else 0
 
 
 if __name__ == "__main__":

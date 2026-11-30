@@ -149,6 +149,27 @@ R=$(python3 -B tools/equivalence/window-d.py stage dspark-fit-c-seqs4)
 python3 -B tools/equivalence/window-d.py dspark-fit-c-seqs4 "$R" --go-ahead <lead message>
 ```
 
+Route C with the conv-tail prefix-cache fix (RFC-0059 amendment) is the launch `dspark-fit-c-fix-seqs4`. Patch 6's
+tail-only conv manager backs only each step's last blocks, so the block a prefix-cache hit needs (the one ending on
+the 64-token hit boundary) exists only when a prompt ends 0 to 2 tokens past a boundary; any other prompt is never
+reused. `overlay/conv-tail-fix/lmark_conv_tail_fix.py` keeps that one block per boundary and uses the plain
+sliding-window hit and retention code. Nothing in the engine's site-packages changes: the launch tool copies the
+overlay to `/models/overlays/lmark-conv-tail-fix.<first 16 hex of its SHA-256>` (never over an existing file) and
+only this unit gets that directory on `PYTHONPATH`; vLLM loads it through the `vllm.general_plugins` entry point.
+The fix costs 17 pages per conv group (4,445 pages per request instead of 4,343), so `KV_BYTES` is 5,250,000,000.
+A launch is accepted only if the engine core and both workers log the fix with the declared SHA-256 and the KV
+line is the fixed layout (262,438 tokens). `arm_runtime.py frozen-proof` shows the frozen launch cannot load it.
+
+`conv_tail_sim.py` and `tests/test_conv_tail_fix.py` drive the engine's own KV managers and block pool on CPU;
+they need the engine's Python, so on the build host those tests skip. `prefix-cache-replay.json` is the
+prefix-cache plan replayed that way on the frozen, unfixed and fixed layouts, committed before the gate window.
+
+```bash
+# Fixed route C: one window. Fit readings first (as d-probe), then the gate on lmark-dspark, then restore.
+R=$(python3 -B tools/equivalence/window-d.py stage dspark-fit-c-fix-seqs4)
+python3 -B tools/equivalence/window-d.py dspark-fit-c-fix-seqs4 "$R" --go-ahead <lead message>
+```
+
 ```bash
 # Probe both routes. No agent run is timed.
 R=$(python3 -B tools/equivalence/window-d.py stage fit)
@@ -162,5 +183,5 @@ python3 -B tools/equivalence/window-d.py dspark-fit-b "$R" --go-ahead <lead mess
 
 Run the tests from this directory with `python3 -B -m unittest tests.test_gate2 tests.test_gate3
 tests.test_arm_runtime tests.test_capacity tests.test_dspark_greedy tests.test_probe tests.test_window_d
-tests.test_prefix_cache`, and from `fixture-v2` with `PYTHONPATH=.. python3 -B -m unittest test_collection
+tests.test_prefix_cache tests.test_series_engine tests.test_conv_tail_fix`, and from `fixture-v2` with `PYTHONPATH=.. python3 -B -m unittest test_collection
 test_confidence test_detector test_arm`.

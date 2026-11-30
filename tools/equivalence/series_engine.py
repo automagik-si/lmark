@@ -13,6 +13,10 @@ frozen launch at the end. `series-d59.sh` on the build host calls these actions 
   series_engine.py restore <dir>               stop the route launch, restore and verify the frozen launch
 
 Nothing here times anything or sends a completion request, so the series starts on a cold prefix cache.
+
+A route launch with the conv-tail fix (RFC-0059 amendment) is also held to the fix: `start` installs and
+verifies the overlay, and every `verify` re-reads the installed files' SHA-256 and the fix's lines in the
+launch log. `restore` then proves the frozen launch cannot load it.
 """
 import argparse
 import json
@@ -31,6 +35,8 @@ RESTORE_FIELDS = ("model", "unit_environment", "unit_launch", "process_argv", "l
                   "effective_config_sha256", "patches")
 LAUNCH_FIELDS = ("process_argv", "unit_environment", "effective_config_sha256", "kv_capacity", "patches",
                  "launch_sha256", "arm_file_sha256")
+# Present only on a launch that declares the conv-tail fix; then they must not change either.
+FIX_FIELDS = ("overlay", "conv_tail_fix")
 
 
 def series_arm(name):
@@ -87,7 +93,12 @@ def verify(directory, arm, tag):
     launch = load(directory, "series-launch")["stack"]
     state = arm_runtime.arm_stack(arm_runtime.frozen_manifest(), arm)
     changed = [field for field in ("invocation", *LAUNCH_FIELDS) if state[field] != launch[field]]
+    changed += [field for field in FIX_FIELDS if state.get(field) != launch.get(field)]
+    if arm.get("overlay") and (state.get("conv_tail_fix") or {}).get("sha256") != arm["overlay"]["sha256"]:
+        changed.append("conv_tail_fix_sha256")
     record = {"tag": tag, "invocation": state["invocation"], "process_argv": state["process_argv"],
+              "conv_tail_fix_sha256": (state.get("conv_tail_fix") or {}).get("sha256"),
+              "conv_tail_fix_files": (state.get("conv_tail_fix") or {}).get("installed_files"),
               "effective_config_sha256": state["effective_config_sha256"], "kv_capacity": state["kv_capacity"],
               "queue": state["queue"], "changed": changed, "ok": not changed and state["queue"] == IDLE}
     save(directory, f"verify-{tag}", record)
@@ -114,7 +125,11 @@ def restore(directory):
         runtime.restore()
         state = arm_runtime.frozen_stack(manifest)
     changed = [field for field in RESTORE_FIELDS if state[field] != entry[field]]
+    proof = arm_runtime.frozen_proof()
+    if not proof["untouched"]:
+        changed.append("frozen_proof")
     record = {"stack": state, "restarted": restarted, "entry_invocation": entry["invocation"], "changed": changed,
+              "frozen_proof": proof,
               "ok": not changed and state["model"]["max_model_len"] == arm_runtime.MAX_LEN}
     name = "series-restore"
     while (directory / f"{name}.json").exists():

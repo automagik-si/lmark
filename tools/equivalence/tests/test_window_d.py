@@ -95,6 +95,30 @@ class Stages(unittest.TestCase):
                     f"DSpark new system row; greedy check failed (W56); rfc0059_route={route}{seqs}"))
                 self.assertTrue(window_d.label(name, arm).startswith(window_d.LABEL))
 
+    def test_the_fixed_launch_takes_its_fit_readings_first_and_carries_the_fix_digest(self):
+        name = "dspark-fit-c-fix-seqs4"
+        directory = PurePosixPath(f"/models/results/d-{name}.AbC123")
+        arm = window_d.arm_file(name)
+        digest = arm["overlay"]["sha256"]
+        self.assertEqual(scripts(window_d.fit_stages(directory, arm)), [("fit-readings", (
+            f"{directory}/equivalence/probe.py", "--plan", "dspark-route-c-fix-window", "--require-fit",
+            "c-fix-seqs4", str(directory)))])
+        # Then the same gate as route C, in the same order: gate/3 (a), the prefix-cache check, fixture-v2.
+        old = window_d.arm_file("dspark-fit-c-seqs4")
+        self.assertEqual([stage for stage, _ in window_d.arm_stages(directory, arm)],
+                         [stage for stage, _ in window_d.arm_stages(directory, old)])
+        self.assertEqual(window_d.fit_stages(directory, old), [])
+        self.assertEqual(window_d.check_directory(name, directory), directory)
+        self.assertTrue(window_d.label(name, arm).endswith(
+            f"DSpark new system row; greedy check failed (W56); rfc0059_route=C; MAX_SEQS=4; "
+            f"conv_tail_fix={digest}"))
+        self.assertNotIn("conv_tail_fix", window_d.label("dspark-fit-c-seqs4", old))
+        output = unittest.mock.Mock()
+        with unittest.mock.patch("builtins.print", output):
+            self.assertEqual(window_d.run(name, directory, "x", dry_run=True), 0)
+        self.assertEqual([call.args[0] for call in output.call_args_list][:4],
+                         ["ready", "fit-readings", "arm-launch", "arm-snapshot"])
+
     def test_arm_regate_follows_the_d_plan_order(self):
         directory = PurePosixPath("/models/results/d-prefill-chunk-1280.AbC123")
         stages = scripts(window_d.arm_stages(directory, window_d.arm_file("prefill-chunk-1280")))

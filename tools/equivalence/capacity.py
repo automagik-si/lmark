@@ -28,6 +28,9 @@ PAGE_BYTES = 1048576
 PAGE_LAYERS = 8
 # DSpark, 7 drafts: the drafts each step verifies and the slots each allocation backs past its target tokens.
 DRAFTS = 7
+# The conv-tail fix (RFC-0059 amendment) backs the conv block that ends on every prefix-cache hit boundary.
+BOUNDARY_TOKENS = 64
+CONV_BLOCK = 8
 # Card memory anchors for RFC-0059, MiB of nvidia-smi memory.used on card 0 (card 1 reads 16 more).
 CARD_MIB = 16380
 # The driver reserves 381 MiB on card 0 and 384 on card 1, so 15,999 and 15,996 MiB are allocatable. Both
@@ -64,16 +67,28 @@ def tail_pages(window, block, drafts, lookahead, steps=1):
     return (steps + 1) * (cdiv(window + drafts * steps + lookahead, block) + 1)
 
 
-def pages(length, flight, dspark=False, conv_tail=False):
+def boundary_pages(window):
+    """Blocks the conv-tail fix adds to a conv group: one per hit boundary inside the blocks a request can
+    hold at once, which span at most the plain sliding-window bound (`ConvTailBoundaryManager`)."""
+    return cdiv(window, BOUNDARY_TOKENS // CONV_BLOCK)
+
+
+def pages(length, flight, dspark=False, conv_tail=False, conv_tail_fix=False):
     """Worst-case KV pages of one request: one global group, five 1,024-token windows, six conv groups.
 
     DSpark adds a thirteenth group, the drafter's own 1,024-token window (a tail-only manager).
     INKLING_CONV_TAIL=1 moves the six conv groups to the same tail-only manager with an 8-token window.
+    The conv-tail fix keeps that and adds the boundary blocks: 17 per group at a 1,024-token chunk.
     """
+    if conv_tail_fix and not conv_tail:
+        raise ValueError("the conv-tail fix only exists with conv-tail on")
     drafts = DRAFTS if dspark else 0
     conv = cdiv(7 + flight, 8) + 1
     if conv_tail:
-        conv = min(cdiv(7 + flight + drafts, 8) + 1, tail_pages(8, 8, drafts, drafts))
+        window = cdiv(7 + flight + drafts, 8) + 1
+        conv = min(window, tail_pages(8, 8, drafts, drafts))
+        if conv_tail_fix:
+            conv = min(window, conv + boundary_pages(window))
     total = cdiv(length, 64) + 5 * (cdiv(1023 + flight, 64) + 1) + 6 * conv
     if dspark:
         total += min(cdiv(1023 + flight + drafts, 64) + 1, tail_pages(1024, 64, drafts, drafts))
@@ -81,11 +96,11 @@ def pages(length, flight, dspark=False, conv_tail=False):
 
 
 def predict(length, batched_tokens=1024, async_scheduling=False, kv_bytes=5600000000, dspark=False,
-            conv_tail=False):
+            conv_tail=False, conv_tail_fix=False):
     """What the startup line should report for a launch."""
     size = page_bytes(dspark)
     pool = kv_bytes // size
-    need = pages(length, in_flight(batched_tokens, async_scheduling), dspark, conv_tail)
+    need = pages(length, in_flight(batched_tokens, async_scheduling), dspark, conv_tail, conv_tail_fix)
     concurrency = pool / need
     return {"pages_needed": need, "pool_pages": pool, "free_pages": pool - need, "concurrency": concurrency,
             "kv_tokens": int(concurrency * length), "boots": need <= pool, "page_bytes": size,
