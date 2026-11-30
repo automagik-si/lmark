@@ -1,0 +1,80 @@
+{
+  "what": "Pre-registered before the W59 GPU window: prefix_cache.PLAN replayed request by request on the engine's own KV cache managers and block pool (CPU only, tests/test_conv_tail_fix.py TheCheck), with each launch's real pool size. Cached tokens the engine reports for each request.",
+  "prompt_tokens": 150000,
+  "layouts": {
+    "frozen": "the frozen serve-agent launch: plain sliding-window conv groups, no drafter, 5,340 pages",
+    "patch6": "W58 route C: patch 6's _ConvTailManager, unfixed, with the drafter, 4,357 pages",
+    "fixed": "this launch: lmark_conv_tail_fix.ConvTailBoundaryManager, with the drafter, 4,450 pages"
+  },
+  "pool_pages": {
+    "frozen": 5340,
+    "patch6": 4357,
+    "fixed": 4450
+  },
+  "criteria": "unchanged from W58 on the three scored cached requests (repeat-cached, shared-prefix-cached, extension-cached): each reports at least 100,000 cached tokens, every cold request reports 0, and the cached outputs match their cold twins to gate/3's tolerance. junction-pin is unscored setup and is expected to report 0.",
+  "plan": {
+    "frozen": {
+      "shared-prefix-cold": 0,
+      "seed": 0,
+      "repeat-cached": 150016,
+      "junction-pin": 0,
+      "shared-prefix-cached": 149952,
+      "generate": 0,
+      "extension-cached": 149952,
+      "extension-cold": 0
+    },
+    "patch6": {
+      "shared-prefix-cold": 0,
+      "seed": 0,
+      "repeat-cached": 0,
+      "junction-pin": 0,
+      "shared-prefix-cached": 0,
+      "generate": 0,
+      "extension-cached": 0,
+      "extension-cold": 0
+    },
+    "fixed": {
+      "shared-prefix-cold": 0,
+      "seed": 0,
+      "repeat-cached": 150016,
+      "junction-pin": 0,
+      "shared-prefix-cached": 149952,
+      "generate": 0,
+      "extension-cached": 149952,
+      "extension-cold": 0
+    }
+  },
+  "w58_order": {
+    "frozen": {
+      "seed": 0,
+      "shared-prefix-cached": 0,
+      "repeat-cached": 149952,
+      "shared-prefix-cold": 0,
+      "generate": 0,
+      "extension-cold": 0,
+      "extension-cached": 0
+    },
+    "patch6": {
+      "seed": 0,
+      "shared-prefix-cached": 0,
+      "repeat-cached": 0,
+      "shared-prefix-cold": 0,
+      "generate": 0,
+      "extension-cold": 0,
+      "extension-cached": 0
+    },
+    "fixed": {
+      "seed": 0,
+      "shared-prefix-cached": 0,
+      "repeat-cached": 149952,
+      "shared-prefix-cold": 0,
+      "generate": 0,
+      "extension-cold": 0,
+      "extension-cached": 0
+    }
+  },
+  "why_w58_order_could_not_pass": [
+    "shared-prefix-cached was the first request to reach the 150,000-token junction inside a longer cached prompt. The engine keeps a sliding-window tail only at a prompt's end and at a junction a second request has already pinned (request.shared_prefix_boundary), so that request reports 0 by design and only pins the junction.",
+    "extension-cold ran between generate and extension-cached. The pool holds about one full-length request (1.00x), so the cold twin's 150,000 tokens evict the turn that extension-cached was meant to extend."
+  ]
+}

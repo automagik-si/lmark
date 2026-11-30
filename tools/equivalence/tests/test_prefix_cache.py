@@ -15,7 +15,8 @@ TURN = [700 + n for n in range(prefix_cache.GENERATED)]
 
 
 class Engine:
-    """Answers like the completions endpoint: a salt's first request is cold, later ones hit the cache."""
+    """Answers like the completions endpoint with sparse retention: a salt's first request is cold, and so
+    is the first request at a junction no earlier prompt ended on; later ones hit the cache."""
 
     def __init__(self, hit=149504, cached=COLD, cached_argmax=None, eos_at=None):
         self.hit, self.cached, self.cached_argmax, self.eos_at = hit, cached, cached_argmax, eos_at
@@ -23,7 +24,8 @@ class Engine:
         self.seen = set()
 
     def __call__(self, ids, salt, max_tokens=1, logprob_ids=None, top=None, min_tokens=0):
-        cold = salt not in self.seen
+        pin = ids[:len(PROMPT)] == PROMPT and len(ids) > len(PROMPT) and ids[len(PROMPT)] == 1
+        cold = salt not in self.seen or pin
         self.seen.add(salt)
         self.calls.append({"ids": ids, "salt": salt, "max_tokens": max_tokens, "logprob_ids": logprob_ids,
                            "min_tokens": min_tokens, "cold": cold})
@@ -59,11 +61,18 @@ class Collection(unittest.TestCase):
         result = self.collect(engine)
         forced = PROMPT + [500 + n for n in range(prefix_cache.FORCED)]
         calls = {name: call for name, call in zip([item["name"] for item in prefix_cache.PLAN], engine.calls)}
-        self.assertEqual(list(calls), ["seed", "shared-prefix-cached", "repeat-cached", "shared-prefix-cold",
-                                       "generate", "extension-cold", "extension-cached"])
-        # The first request runs 33 tokens past the prompt; the second shares exactly the prompt with it.
+        # Lead ruling "plan ok" (W59): no cold twin between a request and its cached twin, and a request
+        # that only pins the shared-prefix junction before the one scored there.
+        self.assertEqual(list(calls), ["shared-prefix-cold", "seed", "repeat-cached", "junction-pin",
+                                       "shared-prefix-cached", "generate", "extension-cached", "extension-cold"])
+        # Two requests run 33 different tokens past the prompt; the third shares exactly the prompt with them.
         self.assertEqual((calls["seed"]["ids"], calls["shared-prefix-cached"]["ids"]), (forced, PROMPT))
-        self.assertEqual(calls["seed"]["salt"], calls["shared-prefix-cached"]["salt"])
+        other = calls["junction-pin"]["ids"]
+        self.assertEqual((len(other), other[:len(PROMPT)], other[len(PROMPT) + 1:]),
+                         (len(forced), PROMPT, forced[len(PROMPT) + 1:]))
+        self.assertNotEqual(other[len(PROMPT)], forced[len(PROMPT)])
+        self.assertEqual({calls[name]["salt"] for name in ("seed", "junction-pin", "shared-prefix-cached")},
+                         {calls["repeat-cached"]["salt"]})
         self.assertEqual(calls["repeat-cached"]["ids"], forced)
         self.assertEqual(calls["shared-prefix-cold"]["ids"], PROMPT)
         self.assertEqual(calls["extension-cold"]["ids"], PROMPT + TURN)
@@ -77,8 +86,9 @@ class Collection(unittest.TestCase):
         # Reference positions are scored on the frozen top-5 IDs; the generated turn on its cold twin's own.
         self.assertEqual(calls["seed"]["logprob_ids"], [500 + prefix_cache.FORCED, 1, 2, 3, 4])
         self.assertEqual(calls["shared-prefix-cached"]["logprob_ids"], [500, 1, 2, 3, 4])
-        self.assertIsNone(calls["extension-cold"]["logprob_ids"])
-        self.assertEqual(calls["extension-cached"]["logprob_ids"], [11, 12, 13, 14, 15])
+        self.assertIsNone(calls["extension-cached"]["logprob_ids"])
+        self.assertEqual(calls["extension-cold"]["logprob_ids"], [11, 12, 13, 14, 15])
+        self.assertIsNone(calls["junction-pin"]["logprob_ids"])
         self.assertEqual([(row["junction"], row["cold"], row["cached"]) for row in result["positions"]],
                          [("shared-prefix", "shared-prefix-cold", "shared-prefix-cached"),
                           ("repeat", "seed", "repeat-cached"),
@@ -86,7 +96,21 @@ class Collection(unittest.TestCase):
         self.assertEqual((result["verdict"], result["top1_matches"], result["mean_kl_nats"]), ("pass", 3, 0.0))
         self.assertTrue(result["cached_path_engaged"])
         self.assertEqual({row["cached_tokens"] for row in result["positions"]}, {149504})
+        self.assertEqual(self.saved["requests"]["junction-pin"]["cached_tokens"], 0)
+        for row in result["positions"]:
+            self.assertGreaterEqual(row["cached_wall_seconds"], 0)
+            self.assertGreaterEqual(row["cold_wall_seconds"], 0)
+        self.assertEqual(result["settings"]["cold_prefill_seconds_w58"], 87)
         self.assertEqual((self.saved["status"], self.saved["verdict"]), ("complete", "pass"))
+
+    def test_a_hit_on_the_request_that_should_only_pin_the_junction_is_not_a_pass(self):
+        engine = Engine()
+        engine.seen = {"rfc0059-prefix:shared:n1"}
+        inner = engine.__call__
+        result = self.collect(lambda ids, salt, **kwargs: (
+            inner(ids, salt, **kwargs)[0],
+            {"prompt_tokens": len(ids), "prompt_tokens_details": {"cached_tokens": 149504}}))
+        self.assertEqual((result["verdict"], result["cached_path_engaged"]), ("inconclusive", False))
 
     def test_small_numerical_differences_pass_and_gate3s_bars_fail_the_rest(self):
         near = self.collect(Engine(cached=[-0.205, -2.45, -4.0, -5.0, -6.0]))

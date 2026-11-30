@@ -9,6 +9,11 @@ the live argv differs from the frozen argv by exactly the declared field.
 An RFC-0059 route is an arm file with `"rfc": "0059"`: a DSpark launch at
 262,144 that changes the variables its route names, and runs as its own unit
 instead of serve-agent. `snapshot --arm` holds it to exactly that delta.
+
+A route may also declare the conv-tail fix (RFC-0059 amendment): the files of
+`overlay/conv-tail-fix`, installed outside the engine's site-packages in a
+directory named after the fix's SHA-256 and put on PYTHONPATH by that unit
+only. The frozen launch has no PYTHONPATH, so it cannot import them.
 """
 import argparse
 import ctypes
@@ -47,6 +52,12 @@ ROUTES = {"A": ("SPEC", "MAX_SEQS", "KV_BYTES"), "B": ("SPEC", "INKLING_CONV_TAI
 ROUTE_FIELD = "rfc0059_route"
 ROUTE_REGATE = {"A": ["gate3a", "fixture-v2"], "B": ["gate3a", "prefix-cache-150k", "fixture-v2"],
                 "C": ["gate3a", "prefix-cache-150k", "fixture-v2"]}
+# The conv-tail fix: one module, loaded through the vllm.general_plugins entry point beside it.
+OVERLAY_SOURCE = HERE / "overlay" / "conv-tail-fix"
+OVERLAY_MODULE = "lmark_conv_tail_fix.py"
+OVERLAY_ROOT = Path("/models/overlays")
+FIX_LINE = re.compile(r"^\((\S+) pid=(\d+)\).*lmark conv-tail fix ([0-9a-f]{64})"
+                      r"(: conv-state layers use | installed in pid|: conv-state KV groups managed by )", re.M)
 READY = "Application startup complete"
 FAILED = ("EngineCore failed to start", "WorkerProc hit an exception")
 REFUSALS = ("To serve at least one request", "No available memory for the cache blocks", "peer access",
@@ -133,14 +144,128 @@ def load_arm(name, directory=ARMS):
     return arm | {"arm_file_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
+def overlay():
+    """The conv-tail fix as committed here: each file's SHA-256, and the directory it is installed in."""
+    files = {str(path.relative_to(OVERLAY_SOURCE)): hashlib.sha256(path.read_bytes()).hexdigest()
+             for path in sorted(OVERLAY_SOURCE.rglob("*")) if path.is_file() and "__pycache__" not in path.parts}
+    digest = files[OVERLAY_MODULE]
+    return {"name": OVERLAY_SOURCE.name, "module": OVERLAY_MODULE, "sha256": digest, "files": files,
+            "pythonpath": str(OVERLAY_ROOT / f"lmark-{OVERLAY_SOURCE.name}.{digest[:16]}")}
+
+
+def fixed(env):
+    """Whether a unit environment loads the conv-tail fix."""
+    return "PYTHONPATH" in env
+
+
+def installed_overlay(declared):
+    """The digests of the installed fix. Anything but the declared files, or other content, is refused."""
+    root = Path(declared["pythonpath"])
+    found = {str(path.relative_to(root)): hashlib.sha256(path.read_bytes()).hexdigest()
+             for path in sorted(root.rglob("*")) if path.is_file() and "__pycache__" not in path.parts}
+    if found != declared["files"]:
+        raise ValueError(f"{root} does not hold exactly the declared conv-tail fix: {found}")
+    return found
+
+
+def install_overlay(declared):
+    """Copy the fix into its own directory, never over an existing file, and verify what is there."""
+    if declared != overlay():
+        raise ValueError("the declared conv-tail fix is not the one staged with this tool")
+    root = Path(declared["pythonpath"])
+    for name in declared["files"]:
+        target = root / name
+        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        if not target.exists():
+            with target.open("xb") as file:
+                file.write((OVERLAY_SOURCE / name).read_bytes())
+            target.chmod(0o444)
+    return installed_overlay(declared)
+
+
+def fix_evidence(text, declared):
+    """What the last launch in a serve log says about the fix: where it was installed and where it acts."""
+    start = text.rfind("non-default args: ")
+    events = {": conv-state layers use ": "layer-config", " installed in pid": "installed",
+              ": conv-state KV groups managed by ": "manager"}
+    rows = [{"process": process, "pid": int(pid), "sha256": digest, "event": events[event]}
+            for process, pid, digest, event in FIX_LINE.findall(text[max(start, 0):])]
+    # Each worker says so when patch 6 asks for its conv-state layer config; the engine core, which
+    # schedules the KV blocks, when it builds the fixed manager.
+    workers = sorted({row["process"] for row in rows if row["event"] == "layer-config"})
+    cores = sorted({row["process"] for row in rows if row["event"] == "manager"
+                    and row["process"].startswith("EngineCore")})
+    return {"sha256": declared["sha256"], "lines": rows, "workers_using_the_fix": workers,
+            "engine_core_managing": cores,
+            "proves_fix_loaded": len(workers) >= 2 and bool(cores)
+            and {row["sha256"] for row in rows} == {declared["sha256"]}}
+
+
+FROZEN_IMPORTS = """
+import importlib.util, json, sys
+from importlib.metadata import entry_points
+from vllm.v1.core.single_type_kv_cache_manager import (
+    DFlashSlidingWindowManager, SingleTypeKVCacheManager, SlidingWindowManager)
+from vllm.models.inkling.nvidia import sconv_swa_attn as patch6
+manager = patch6._ConvTailManager
+print(json.dumps({
+    "fix_module_found": importlib.util.find_spec("lmark_conv_tail_fix") is not None,
+    "general_plugins": sorted(point.name for point in entry_points(group="vllm.general_plugins")),
+    "overlay_on_sys_path": [path for path in sys.path if "overlay" in path],
+    "patch6_file": patch6.__file__,
+    "manager_bases": [base.__qualname__ for base in manager.__bases__],
+    "layer_config": manager.layer_config.__func__.__qualname__,
+    "layer_config_is_the_engines": manager.layer_config.__func__ is SingleTypeKVCacheManager.layer_config.__func__,
+    "dflash_layer_config_wrapped": "layer_config" in vars(DFlashSlidingWindowManager),
+    "retention": manager.reachable_block_mask.__func__.__qualname__,
+    "hit": manager.find_longest_cache_hit.__func__.__qualname__}))
+"""
+
+
+def frozen_proof():
+    """The frozen launch is untouched by the fix: six patch digests, no PYTHONPATH, no fix line in its log,
+    and in its own environment the engine's Python finds no fix and imports patch 6's unfixed manager."""
+    props, argv, unit_env, environment = unit_state(runtime.UNIT)
+    text = runtime.LOG.read_text(errors="replace")
+    lines = FIX_LINE.findall(text[max(text.rfind("non-default args: "), 0):])
+    env = {key: environment[key] for key in ("PATH", "HOME", "LANG") if key in environment} | FROZEN_ENV | {
+        "CUDA_VISIBLE_DEVICES": "", "PYTHONDONTWRITEBYTECODE": "1"}
+    done = subprocess.run((argv[0], "-c", FROZEN_IMPORTS), env=env, cwd="/", capture_output=True, text=True,
+                          timeout=300, check=True)
+    imports = json.loads(done.stdout.strip().splitlines()[-1])
+    proof = {"unit": runtime.UNIT, "invocation": props["InvocationID"], "unit_environment": unit_env,
+             "pythonpath_in_unit_environment": any(item.startswith("PYTHONPATH=") for item in unit_env),
+             "pythonpath_in_process": environment.get("PYTHONPATH"),
+             "inkling_conv_tail_in_process": environment.get("INKLING_CONV_TAIL"),
+             "fix_lines_in_the_launch_log": len(lines), "patches": patches(),
+             "patch_log_sha256": runtime.sha(runtime.PATCH_LOG), "imports": imports}
+    proof["untouched"] = (
+        not proof["pythonpath_in_unit_environment"] and proof["pythonpath_in_process"] is None and not lines
+        and unit_env == [f"{key}={value}" for key, value in FROZEN_ENV.items()]
+        and imports["fix_module_found"] is False and not imports["overlay_on_sys_path"]
+        and not any("lmark" in name for name in imports["general_plugins"])
+        and imports["layer_config_is_the_engines"] is True and imports["dflash_layer_config_wrapped"] is False
+        and imports["manager_bases"] == ["DFlashSlidingWindowManager"]
+        and imports["retention"].startswith("DFlashSlidingWindowManager.")
+        and imports["hit"] == "_ConvTailManager.find_longest_cache_hit")
+    return proof
+
+
 def load_route(path, name, arm):
     """An RFC-0059 route launch: DSpark at 262,144 with the variables its route names."""
     keys = {"arm", "rfc", "route", "unit", "field", "baseline", "candidate", "class", "fields", "env",
             "argv_delta", "regate"}
+    declared = arm.get("overlay")
+    if declared is not None:
+        # RFC-0059 amendment: the fix loads from PYTHONPATH in this unit and nowhere else.
+        if arm.get("route") != "C" or declared != overlay() or arm["env"].get("PYTHONPATH") != declared["pythonpath"]:
+            raise ValueError(f"{path.name}: `overlay` is the committed conv-tail fix, on route C, and "
+                             f"PYTHONPATH is its directory {overlay()['pythonpath']}")
+        keys = keys | {"overlay"}
     if set(arm) != keys or arm["arm"] != name or arm["route"] not in ROUTES:
         raise ValueError(f"{path.name}: expected exactly the fields {sorted(keys)} for route launch {name}")
     env = arm["env"]
-    if (type(env) is not dict or tuple(env) != ROUTES[arm["route"]]
+    if (type(env) is not dict or tuple(env) != ROUTES[arm["route"]] + (("PYTHONPATH",) if declared else ())
             or any(type(value) is not str for value in env.values())
             or env["SPEC"] != "1" or env.get("INKLING_CONV_TAIL", "1") != "1"
             or not all(re.fullmatch(r"[1-9]\d*", env[key]) for key in ("KV_BYTES", "MAX_SEQS") if key in env)):
@@ -230,12 +355,19 @@ def conv_tail_layout(env, kv):
     only if the six conv groups are tail-only; without conv-tail the launch is refused.
     """
     length, budget = int(env["MAX_LEN"]), int(env["KV_BYTES"])
-    with_tail = arithmetic.predict(length, kv_bytes=budget, dspark=env.get("SPEC") == "1", conv_tail=True)
-    without = arithmetic.predict(length, kv_bytes=budget, dspark=env.get("SPEC") == "1", conv_tail=False)
-    return {"kv_tokens": kv["tokens"] if kv else None, "kv_tokens_with_conv_tail": with_tail["kv_tokens"],
-            "boots_without_conv_tail": without["boots"], "kv_tokens_without_conv_tail": without["kv_tokens"],
-            "proves_conv_tail": bool(kv) and kv["tokens"] == with_tail["kv_tokens"]
-            and kv["tokens"] != without["kv_tokens"] and not without["boots"]}
+    drafter = env.get("SPEC") == "1"
+    with_tail = arithmetic.predict(length, kv_bytes=budget, dspark=drafter, conv_tail=True, conv_tail_fix=fixed(env))
+    without = arithmetic.predict(length, kv_bytes=budget, dspark=drafter, conv_tail=False)
+    layout = {"kv_tokens": kv["tokens"] if kv else None, "kv_tokens_with_conv_tail": with_tail["kv_tokens"],
+              "boots_without_conv_tail": without["boots"], "kv_tokens_without_conv_tail": without["kv_tokens"],
+              "proves_conv_tail": bool(kv) and kv["tokens"] == with_tail["kv_tokens"]
+              and kv["tokens"] != without["kv_tokens"] and not without["boots"]}
+    if fixed(env):
+        # The fix keeps 17 more blocks per conv group, so the same byte budget reads as fewer tokens.
+        unfixed = arithmetic.predict(length, kv_bytes=budget, dspark=drafter, conv_tail=True)
+        layout |= {"kv_tokens_without_the_fix": unfixed["kv_tokens"],
+                   "proves_conv_tail_fix": layout["proves_conv_tail"] and kv["tokens"] != unfixed["kv_tokens"]}
+    return layout
 
 
 def launch_evidence(text):
@@ -333,7 +465,14 @@ def snapshot(arm=None):
     layout = conv_tail_layout(env, kv) if route and "INKLING_CONV_TAIL" in passthrough else None
     if layout and not layout["proves_conv_tail"]:
         raise ValueError(f"the KV line is not the conv-tail layout of the declared launch: {layout}")
-    declared = {key: arm[key] for key in ("rfc", "route", "fields") if key in arm}
+    fix = None
+    if arm.get("overlay"):
+        fix = fix_evidence(log_of(arm).read_text(errors="replace"), arm["overlay"]) | {
+            "pythonpath": arm["overlay"]["pythonpath"], "installed_files": installed_overlay(arm["overlay"])}
+        if not (fix["proves_fix_loaded"] and layout and layout.get("proves_conv_tail_fix")):
+            raise ValueError(f"the conv-tail fix is not proven in the engine log and the KV line: {fix} {layout}")
+    declared = {key: arm[key] for key in ("rfc", "route", "fields", "overlay") if key in arm}
+    declared |= {"conv_tail_fix": fix} if fix else {}
     return declared | {"arm": arm["arm"], "unit": unit, "field": arm["field"], "baseline": arm["baseline"],
             "candidate": arm["candidate"], "class": arm["class"], "arm_file_sha256": arm["arm_file_sha256"],
             "argv_delta": arm["argv_delta"], "process_environment": passthrough,
@@ -516,6 +655,8 @@ def launch(arm, manifest):
     for name in {runtime.UNIT, unit}:
         if subprocess.run(("systemctl", "is-active", "--quiet", name)).returncode == 0:
             raise ValueError(f"{name} is active; the window stops it before an arm launch")
+    if arm.get("overlay"):
+        install_overlay(arm["overlay"])
     with CardMemory() as memory:
         offset = start(unit, log, merged(arm["env"]))
         outcome, text = wait_startup(log, offset, unit)
@@ -532,7 +673,7 @@ def launch(arm, manifest):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("launch", "snapshot", "restore", "stop", "show", "ready"))
+    parser.add_argument("action", choices=("launch", "snapshot", "restore", "stop", "show", "ready", "frozen-proof"))
     parser.add_argument("--arm", help="arm name in arms/<name>.json")
     parser.add_argument("--output", type=Path, help="private results directory, for ready")
     args = parser.parse_args()
@@ -551,6 +692,10 @@ def main():
         result = launch(arm, frozen_manifest())
     elif args.action == "snapshot":
         result = arm_stack(frozen_manifest(), arm) if arm else frozen_stack(frozen_manifest())
+    elif args.action == "frozen-proof":
+        result = frozen_proof()
+        print(json.dumps(result, indent=2))
+        return 0 if result["untouched"] else 5
     elif args.action == "ready":
         # Window entry: the frozen stack, idle, with GPU compute owned by serve-agent only.
         import gate

@@ -15,6 +15,26 @@ ARM_NAMES = ("dspark", "kv-offload-cpu", "async-scheduling", "prefill-chunk-1280
 # RFC-0059 route launches: DSpark at 262,144, each changing only the variables its route names.
 ROUTE_NAMES = ("dspark-fit-a-seqs4", "dspark-fit-a-seqs2", "dspark-fit-a-seqs1", "dspark-fit-b",
                "dspark-fit-c-seqs4", "dspark-fit-c-seqs2", "dspark-fit-c-seqs1")
+# RFC-0059 amendment: route C at MAX_SEQS 4 with the conv-tail prefix-cache fix on PYTHONPATH.
+FIXED = "dspark-fit-c-fix-seqs4"
+FIXED_KV = "262,438 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x"
+
+
+def fix_lines(digest, workers=(3, 4), core=2, manager=True):
+    """The fix's own lines in a launch log: installed in each process, used by each worker, built by the core."""
+    rows = [f"(APIServer pid=1) INFO 11-30 04:00:01 [lmark_conv_tail_fix.py:152] lmark conv-tail fix {digest} "
+            "installed in pid 1 from /models/overlays/x/lmark_conv_tail_fix.py",
+            f"(EngineCore pid={core}) INFO 11-30 04:00:08 [lmark_conv_tail_fix.py:152] lmark conv-tail fix {digest} "
+            f"installed in pid {core} from /models/overlays/x/lmark_conv_tail_fix.py"]
+    for index, pid in enumerate(workers):
+        rows.append(f"(Worker_TP{index}_EP{index} pid={pid}) INFO 11-30 04:00:14 [lmark_conv_tail_fix.py:140] lmark "
+                    f"conv-tail fix {digest}: conv-state layers use ConvTailBoundaryManager in place of patch 6's "
+                    "_ConvTailManager (boundary 64 tokens)")
+    if manager:
+        rows.append(f"(EngineCore pid={core}) INFO 11-30 04:00:21 [lmark_conv_tail_fix.py:90] lmark conv-tail fix "
+                    f"{digest}: conv-state KV groups managed by ConvTailBoundaryManager, at most 25 blocks per "
+                    "request (boundary every 64 tokens)")
+    return "\n".join(rows) + "\n"
 # The argv of the frozen launch, as the live unit and the gate/1 manifest record it.
 FROZEN_ARGV = [
     "/models/engines/vllm/.venv/bin/python", "/models/engines/vllm/.venv/bin/vllm", "serve", "/models/nvfp4",
@@ -92,8 +112,9 @@ class LaunchScript(unittest.TestCase):
 class ArmFiles(unittest.TestCase):
     def test_every_committed_arm_changes_exactly_its_declared_field(self):
         self.assertEqual({path.stem for path in arm_runtime.ARMS.glob("*.json")},
-                         {*ARM_NAMES, *ROUTE_NAMES, "probe-window", "dspark-diag-window", "dspark-fit-window",
-                          "dspark-route-c-window", "capacity-prompt"})
+                         {*ARM_NAMES, *ROUTE_NAMES, FIXED, "probe-window", "dspark-diag-window",
+                          "dspark-fit-window", "dspark-route-c-window", "dspark-route-c-fix-window",
+                          "capacity-prompt"})
         fields = set()
         for name in ARM_NAMES:
             with self.subTest(arm=name):
@@ -197,6 +218,98 @@ class RouteFiles(unittest.TestCase):
                     (directory / "dspark-fit-c-seqs4.json").write_text(json.dumps(good | change))
                     with self.assertRaises(ValueError):
                         arm_runtime.load_arm("dspark-fit-c-seqs4", directory)
+
+    def test_the_fixed_launch_is_route_c_plus_the_committed_overlay_and_nothing_else(self):
+        arm, base = arm_runtime.load_arm(FIXED), arm_runtime.load_arm("dspark-fit-c-seqs4")
+        fix = arm_runtime.overlay()
+        module = arm_runtime.OVERLAY_SOURCE / "lmark_conv_tail_fix.py"
+        self.assertEqual(fix["sha256"], hashlib.sha256(module.read_bytes()).hexdigest())
+        self.assertEqual(sorted(fix["files"]), ["lmark_conv_tail_fix-1.dist-info/METADATA",
+                                                "lmark_conv_tail_fix-1.dist-info/entry_points.txt",
+                                                "lmark_conv_tail_fix.py"])
+        # Its own directory, named after its digest, outside the engine's site-packages.
+        self.assertEqual(fix["pythonpath"], f"/models/overlays/lmark-conv-tail-fix.{fix['sha256'][:16]}")
+        self.assertNotIn(str(runtime.PACKAGES), fix["pythonpath"])
+        self.assertEqual(arm["overlay"], fix)
+        self.assertEqual(arm["env"], base["env"] | {"KV_BYTES": "5250000000", "PYTHONPATH": fix["pythonpath"]})
+        self.assertEqual((arm["route"], arm["unit"], arm["regate"]), ("C", "lmark-dspark", base["regate"]))
+        self.assertIn(fix["sha256"], arm["candidate"])
+        # PYTHONPATH is not a launch-script variable: the argv differs from route C only in the KV budget.
+        self.assertEqual(arm["argv_delta"]["changed"], {
+            "--max-num-seqs": ["16", "4"], "--kv-cache-memory-bytes": ["5600000000", "5250000000"]})
+        self.assertEqual(arm["argv_delta"]["added"], base["argv_delta"]["added"])
+        self.assertNotIn("PYTHONPATH", arm_runtime.FROZEN_ENV)
+        self.assertTrue(arm_runtime.fixed(arm["env"]) and not arm_runtime.fixed(base["env"]))
+        good = json.loads((arm_runtime.ARMS / f"{FIXED}.json").read_text())
+        env = good["env"]
+        cases = {
+            "another directory": {"env": env | {"PYTHONPATH": "/models/overlays/other"}},
+            "the engine's site-packages": {"env": env | {"PYTHONPATH": str(runtime.PACKAGES)}},
+            "no PYTHONPATH": {"env": {key: value for key, value in env.items() if key != "PYTHONPATH"}},
+            "another module digest": {"overlay": good["overlay"] | {"sha256": "0" * 64}},
+            "another file": {"overlay": good["overlay"] | {"files": good["overlay"]["files"] | {"x.pth": "0" * 64}}},
+            "on route B": {"route": "B"},
+            "PYTHONPATH without the overlay": {key: value for key, value in good.items() if key != "overlay"},
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for label, change in cases.items():
+                with self.subTest(case=label):
+                    changed = change if "arm" in change else good | change
+                    (directory / f"{FIXED}.json").write_text(json.dumps(changed))
+                    with self.assertRaises(ValueError):
+                        arm_runtime.load_arm(FIXED, directory)
+            (directory / f"{FIXED}.json").write_text(json.dumps(good))
+            self.assertEqual(arm_runtime.load_arm(FIXED, directory)["overlay"], fix)
+
+    def test_the_overlay_is_installed_once_and_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(arm_runtime, "OVERLAY_ROOT", Path(temporary)):
+            declared = arm_runtime.overlay()
+            root = Path(declared["pythonpath"])
+            self.assertEqual(root.parent, Path(temporary))
+            self.assertEqual(arm_runtime.install_overlay(declared), declared["files"])
+            module = root / "lmark_conv_tail_fix.py"
+            self.assertEqual(module.read_bytes(), (arm_runtime.OVERLAY_SOURCE / "lmark_conv_tail_fix.py").read_bytes())
+            self.assertEqual(module.stat().st_mode & 0o777, 0o444)
+            stamp = module.stat().st_mtime_ns
+            # A second launch finds it in place and only verifies it.
+            self.assertEqual(arm_runtime.install_overlay(declared), declared["files"])
+            self.assertEqual(module.stat().st_mtime_ns, stamp)
+            # The engine's own bytecode cache is not part of the fix.
+            (root / "__pycache__").mkdir()
+            (root / "__pycache__" / "lmark_conv_tail_fix.cpython-312.pyc").write_bytes(b"x")
+            self.assertEqual(arm_runtime.installed_overlay(declared), declared["files"])
+            with self.assertRaisesRegex(ValueError, "not the one staged"):
+                arm_runtime.install_overlay(declared | {"sha256": "0" * 64})
+            (root / "sitecustomize.py").write_text("")
+            with self.assertRaisesRegex(ValueError, "does not hold exactly"):
+                arm_runtime.install_overlay(declared)
+            (root / "sitecustomize.py").unlink()
+            module.chmod(0o644)
+            module.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "does not hold exactly"):
+                arm_runtime.install_overlay(declared)
+            self.assertEqual(module.read_text(), "changed")
+
+    def test_the_fix_is_proven_by_its_own_lines_in_the_last_launch(self):
+        declared = arm_runtime.overlay()
+        digest = declared["sha256"]
+        head = serve_log(FIXED_KV, kv_bytes=5250000000)
+        proof = arm_runtime.fix_evidence(head + fix_lines(digest), declared)
+        self.assertTrue(proof["proves_fix_loaded"])
+        self.assertEqual((proof["workers_using_the_fix"], proof["engine_core_managing"]),
+                         (["Worker_TP0_EP0", "Worker_TP1_EP1"], ["EngineCore"]))
+        self.assertEqual([row["event"] for row in proof["lines"]],
+                         ["installed", "installed", "layer-config", "layer-config", "manager"])
+        refused = {"no line at all": head, "one worker only": head + fix_lines(digest, workers=(3,)),
+                   "the engine core never built the manager": head + fix_lines(digest, manager=False),
+                   "another digest": head + fix_lines("0" * 64),
+                   "two digests": head + fix_lines(digest) + fix_lines("0" * 64),
+                   # Lines of an earlier launch in the same log say nothing about this one.
+                   "an earlier launch": head + fix_lines(digest) + head}
+        for label, text in refused.items():
+            with self.subTest(case=label):
+                self.assertFalse(arm_runtime.fix_evidence(text, declared)["proves_fix_loaded"])
 
     def test_a_malformed_route_is_refused(self):
         good = json.loads((arm_runtime.ARMS / "dspark-fit-b.json").read_text())
@@ -474,6 +587,91 @@ class ArmSnapshot(unittest.TestCase):
             speculative="SpeculativeConfig(method='dspark')", kv_bytes=6000000000))
         self.workers = {}
         self.assertEqual(self.snapshot(arm)["worker_environment"], {})
+
+    def fixed_route(self, kv=FIXED_KV, lines=None):
+        arm = arm_runtime.load_arm(FIXED)
+        self.env = arm_runtime.merged(arm["env"])
+        self.argv = arm_runtime.launch_argv(self.env)
+        self.environment = {"INKLING_CONV_TAIL": "1", "PYTHONPATH": arm["overlay"]["pythonpath"]}
+        self.workers = None
+        self.route_log = self.log.with_name("lmark-dspark.log")
+        self.route_log.write_text(serve_log(kv, speculative="SpeculativeConfig(method='dspark')", kv_bytes=5250000000)
+                                  + (fix_lines(arm["overlay"]["sha256"]) if lines is None else lines))
+        return arm
+
+    def test_the_fixed_launch_is_held_to_the_fix_in_the_log_the_kv_line_and_on_disk(self):
+        with patch.object(arm_runtime, "installed_overlay", side_effect=lambda declared: declared["files"]):
+            arm = self.fixed_route()
+            state = self.snapshot(arm)
+            self.assertEqual(state["process_environment"], {"INKLING_CONV_TAIL": "1",
+                                                            "PYTHONPATH": arm["overlay"]["pythonpath"]})
+            self.assertEqual(state["overlay"], arm_runtime.overlay())
+            self.assertEqual((state["conv_tail_fix"]["sha256"], state["conv_tail_fix"]["proves_fix_loaded"],
+                              state["conv_tail_fix"]["installed_files"]),
+                             (arm["overlay"]["sha256"], True, arm["overlay"]["files"]))
+            # 4,450 pages: 262,438 tokens with the fix's 25 blocks per conv group, 268,602 with patch 6's 8.
+            self.assertEqual(state["conv_tail_layout"], {
+                "kv_tokens": 262438, "kv_tokens_with_conv_tail": 262438, "boots_without_conv_tail": False,
+                "kv_tokens_without_conv_tail": 229860, "proves_conv_tail": True,
+                "kv_tokens_without_the_fix": 268602, "proves_conv_tail_fix": True})
+            # Patch 6's unfixed manager at the same budget reads as more tokens: not this launch.
+            arm = self.fixed_route("268,602 tokens, Maximum concurrency for 262,144 tokens per request: 1.02x")
+            with self.assertRaisesRegex(ValueError, "not the conv-tail layout"):
+                self.snapshot(arm)
+            arm = self.fixed_route(lines="")
+            with self.assertRaisesRegex(ValueError, "conv-tail fix is not proven"):
+                self.snapshot(arm)
+            arm = self.fixed_route()
+            self.environment = {"INKLING_CONV_TAIL": "1"}
+            with self.assertRaisesRegex(ValueError, "did not reach the engine"):
+                self.snapshot(arm)
+        arm = self.fixed_route()
+        with (patch.object(arm_runtime, "installed_overlay", side_effect=ValueError("does not hold exactly")),
+              self.assertRaisesRegex(ValueError, "does not hold exactly")):
+            self.snapshot(arm)
+
+    def test_the_frozen_launch_is_proven_untouched_by_the_fix(self):
+        imports = {"fix_module_found": False, "general_plugins": [], "overlay_on_sys_path": [],
+                   "patch6_file": "/x/sconv_swa_attn.py", "manager_bases": ["DFlashSlidingWindowManager"],
+                   "layer_config": "SingleTypeKVCacheManager.layer_config", "layer_config_is_the_engines": True,
+                   "dflash_layer_config_wrapped": False,
+                   "retention": "DFlashSlidingWindowManager.reachable_block_mask",
+                   "hit": "_ConvTailManager.find_longest_cache_hit"}
+        unit_env = [f"{key}={value}" for key, value in arm_runtime.FROZEN_ENV.items()]
+
+        def proof(environment=None, unit=unit_env, log="", found=imports):
+            calls = []
+
+            def run(command, **kwargs):
+                calls.append((command, kwargs))
+                return unittest.mock.Mock(stdout="warning\n" + json.dumps(found) + "\n")
+
+            self.log.write_text(serve_log() + log)
+            state = ({"InvocationID": "frozen-1"}, FROZEN_ARGV, unit, environment or {"PATH": "/bin"})
+            with (patch.object(arm_runtime, "unit_state", return_value=state),
+                  patch.object(arm_runtime, "patches", return_value=[{"path": "x.py", "sha256": "1"}]),
+                  patch.object(runtime, "sha", return_value="2"), patch.object(runtime, "LOG", self.log),
+                  patch.object(arm_runtime.subprocess, "run", side_effect=run)):
+                result = arm_runtime.frozen_proof()
+            (command, kwargs), = calls
+            # The engine's own Python, in the frozen unit's environment, on CPU: no PYTHONPATH, no conv-tail.
+            self.assertEqual(command[0], FROZEN_ARGV[0])
+            self.assertEqual(kwargs["env"]["CUDA_VISIBLE_DEVICES"], "")
+            self.assertFalse({"PYTHONPATH", "INKLING_CONV_TAIL"} & set(kwargs["env"]))
+            return result
+
+        self.assertTrue(proof()["untouched"])
+        digest = arm_runtime.overlay()["sha256"]
+        cases = {"PYTHONPATH in the process": {"environment": {"PYTHONPATH": "/models/overlays/x"}},
+                 "PYTHONPATH on the unit": {"unit": [*unit_env, "PYTHONPATH=/models/overlays/x"]},
+                 "a fix line in the frozen launch log": {"log": fix_lines(digest)},
+                 "the fix is importable": {"found": imports | {"fix_module_found": True}},
+                 "the plugin is registered": {"found": imports | {"general_plugins": ["lmark_conv_tail_fix"]}},
+                 "the layer config is wrapped": {"found": imports | {"dflash_layer_config_wrapped": True}},
+                 "another manager": {"found": imports | {"manager_bases": ["ConvTailBoundaryManager"]}}}
+        for label, change in cases.items():
+            with self.subTest(case=label):
+                self.assertFalse(proof(**change)["untouched"])
 
     def test_worker_environment_is_read_from_each_compute_process_of_the_unit(self):
         proc = Path(self.temporary.name) / "proc"

@@ -8,7 +8,7 @@ import arm_runtime
 import gate
 import probe
 import runtime
-from tests.test_arm_runtime import FROZEN_ARGV, serve_log, worker
+from tests.test_arm_runtime import FIXED, FIXED_KV, FROZEN_ARGV, fix_lines, serve_log, worker
 
 METRICS = """# HELP vllm:spec_decode_num_drafts_total Number of spec decoding drafts.
 vllm:spec_decode_num_drafts_total{engine="0",model_name="m"} %(drafts)s
@@ -30,6 +30,7 @@ vllm:generation_tokens_created{engine="0",model_name="m"} 1.7e+09
 DIAG = Path(probe.__file__).resolve().parent / "arms" / "dspark-diag-window.json"
 FIT = Path(probe.__file__).resolve().parent / "arms" / "dspark-fit-window.json"
 ROUTE_C = Path(probe.__file__).resolve().parent / "arms" / "dspark-route-c-window.json"
+ROUTE_C_FIX = Path(probe.__file__).resolve().parent / "arms" / "dspark-route-c-fix-window.json"
 
 
 def run(name, tokens, rate, wall):
@@ -408,8 +409,33 @@ class RouteCPlan(unittest.TestCase):
         self.assertEqual(predicted["frozen"]["kv_tokens"], 277692)
 
 
+class RouteCFixPlan(unittest.TestCase):
+    def test_the_fixed_launch_takes_the_same_readings_in_the_gate_directory(self):
+        probes = probe.load_plan(ROUTE_C_FIX)
+        self.assertEqual([(item["name"], item["kind"], item.get("route"), item.get("arm")) for item in probes],
+                         [("c-fix-seqs4", "route", "C", FIXED), ("frozen", "frozen", None, None)])
+        fixed, old = probes[0], probe.load_plan(ROUTE_C)[0]
+        fix = arm_runtime.overlay()
+        self.assertEqual(fixed["overlay"], fix)
+        self.assertEqual(fixed["env"], old["env"] | {"KV_BYTES": "5250000000", "PYTHONPATH": fix["pythonpath"]})
+        self.assertEqual(fixed["requests"], old["requests"])
+        self.assertNotIn("unless_fit", fixed)
+        # The readings are the first stage of the gate window, so they are saved in the gate's directory.
+        self.assertEqual(probe.PLANS["dspark-route-c-fix-window"], f"d-{FIXED}.")
+
+    def test_the_prediction_carries_the_fix_pages_and_the_larger_budget(self):
+        row = probe.prediction(probe.load_plan(ROUTE_C_FIX)[0])
+        self.assertEqual((row["pages_needed"], row["pool_pages"], row["kv_tokens"], row["boots"]),
+                         (4445, 4450, 262438, True))
+        self.assertEqual((row["memory"]["startup_mib"], row["memory"]["peak_mib"], row["memory"]["headroom_mib"],
+                          row["memory"]["fits"]), (15557, 15761, 238, True))
+        for text in ("262,438 tokens", "4,445 of 4,450", "15,761 MiB", "238 MiB"):
+            self.assertIn(text, row["text"])
+
+
 class Routes(unittest.TestCase):
-    KV = {"a-seqs4": "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
+    KV = {"c-fix-seqs4": FIXED_KV,
+          "a-seqs4": "262,712 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
           "b": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
           "c-seqs4": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x",
           "c-seqs2": "262,989 tokens, Maximum concurrency for 262,144 tokens per request: 1.00x"}
@@ -420,11 +446,13 @@ class Routes(unittest.TestCase):
         self.output = Path(self.temporary.name)
         self.probes = {item["name"]: item for item in probe.load_plan(FIT)}
         self.route_c = {item["name"]: item for item in probe.load_plan(ROUTE_C)}
+        self.route_fix = {item["name"]: item for item in probe.load_plan(ROUTE_C_FIX) if item["kind"] == "route"}
         self.stopped = []
+        self.fix_log = None
 
     def launch(self, name, peak=(15700, 15716), outcome="ready", admission="pass", environment=None, kv=None,
                alive=True, workers=None):
-        item = (self.probes | self.route_c)[name]
+        item = (self.probes | self.route_c | self.route_fix)[name]
         return self.launch_item(item, peak, outcome, admission, environment, kv, alive, workers)
 
     def launch_item(self, item, peak, outcome, admission, environment, kv, alive, workers):
@@ -432,6 +460,8 @@ class Routes(unittest.TestCase):
         env = arm_runtime.merged(item["env"])
         text = serve_log(kv or self.KV[name], speculative="SpeculativeConfig(method='dspark', num_spec_tokens=7)",
                          kv_bytes=int(env["KV_BYTES"]))
+        if item.get("overlay"):
+            text += fix_lines(item["overlay"]["sha256"]) if self.fix_log is None else self.fix_log
         if outcome != "ready":
             text = "\n".join(text.splitlines()[:2]) + "\ntorch.AcceleratorError: CUDA error: out of memory\n"
         memory = MagicMock()
@@ -474,6 +504,8 @@ class Routes(unittest.TestCase):
         manifest = {"coding": {key: {"ids": [index]} for index, key in enumerate(probe.dspark_greedy.SLOTS)}}
         with (patch.object(arm_runtime, "CardMemory", return_value=memory),
               patch.object(arm_runtime, "start", return_value=0) as start,
+              patch.object(arm_runtime, "install_overlay", side_effect=lambda declared: self.stopped.append(
+                  "install") or declared["files"]) as install,
               patch.object(arm_runtime, "wait_startup", return_value=(outcome, text)),
               patch.object(arm_runtime, "stop", side_effect=self.stopped.append),
               patch.object(arm_runtime, "queue", return_value={"running": 0.0, "waiting": 0.0}),
@@ -495,6 +527,7 @@ class Routes(unittest.TestCase):
                            else next(feed))):
             record = probe.launch_probe(self.output, item, gate)
             self.assertEqual((start.call_args.args[0], start.call_args.args[2]), ("d-probe", env))
+            self.assertEqual(install.call_count, 1 if item.get("overlay") else 0)
         self.assertEqual(self.stopped[-1], "d-probe")
         self.assertEqual(json.loads((self.output / f"{name}.json").read_text())["status"], "complete")
         return record
@@ -528,6 +561,42 @@ class Routes(unittest.TestCase):
         self.assertEqual(record["w56"]["nospec-8448"]["decode_speed_ratio"]["median"], 2.0)
         self.assertEqual(record["acceptance"]["mean_accepted_per_draft"], 2.0)
         self.assertIn("RFC-0059 route probe", record["label"])
+
+    def fresh(self, **change):
+        self.temporary.cleanup()
+        self.temporary = tempfile.TemporaryDirectory()
+        self.output = Path(self.temporary.name)
+        self.fix_log = change.get("fix_log")
+
+    def test_the_fixed_launch_fits_only_with_the_fix_proven_in_its_log_and_kv_line(self):
+        fix = arm_runtime.overlay()
+        record = self.launch("c-fix-seqs4", workers={pid: worker({"INKLING_CONV_TAIL": "1",
+                                                                  "PYTHONPATH": fix["pythonpath"]})
+                                                     for pid in ("21", "22")})
+        self.assertTrue(record["fits"])
+        self.assertTrue(record["checks"]["conv_tail_fix"] and record["checks"]["conv_tail_layout"])
+        # Installed before the launch, then read back from this launch's own log.
+        self.assertEqual(self.stopped[0], "install")
+        self.assertEqual((record["overlay_installed"], record["conv_tail_fix"]["sha256"],
+                          record["conv_tail_fix"]["installed_files"], record["conv_tail_fix"]["pythonpath"]),
+                         (fix["files"], fix["sha256"], fix["files"], fix["pythonpath"]))
+        self.assertEqual(record["conv_tail_layout"]["kv_tokens_without_the_fix"], 268602)
+        self.assertEqual(record["process_environment"], {"INKLING_CONV_TAIL": "1",
+                                                         "PYTHONPATH": fix["pythonpath"]})
+        self.assertEqual(record["unit_environment"]["KV_BYTES"], "5250000000")
+        self.assertEqual((record["reading"]["formula"], record["reading"]["predicted_peak_mib"]), ("exact", 15761))
+        self.assertEqual(probe.summary(record)["conv_tail_fix"]["proves_fix_loaded"], True)
+        for label, text in (("no fix line", ""), ("another digest", fix_lines("0" * 64))):
+            with self.subTest(case=label):
+                self.fresh(fix_log=text)
+                record = self.launch("c-fix-seqs4")
+                self.assertEqual((record["fits"], record["checks"]["conv_tail_fix"]), (False, False))
+        # Patch 6's unfixed layout at the same budget is another KV line: the launch is not the declared one.
+        self.fresh()
+        record = self.launch("c-fix-seqs4",
+                             kv="268,602 tokens, Maximum concurrency for 262,144 tokens per request: 1.02x")
+        self.assertEqual((record["fits"], record["checks"]["conv_tail_layout"], record["checks"]["conv_tail_fix"]),
+                         (False, False, False))
 
     def test_headroom_under_150_mib_on_either_card_does_not_fit(self):
         record = self.launch("a-seqs4", peak=(15819, 15847))

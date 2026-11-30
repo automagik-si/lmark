@@ -61,6 +61,38 @@ class PageArithmetic(unittest.TestCase):
         # The drafter's own group is one 1,024-token window with 7 lookahead slots.
         self.assertEqual(capacity.pages(262144, 1024, True) - capacity.pages(262144, 1024), 34)
 
+    def test_the_conv_tail_fix_keeps_seventeen_more_pages_a_group_and_needs_a_larger_budget(self):
+        # One block per 64-token boundary across the 131-block window a 1,024-token chunk spans.
+        self.assertEqual((capacity.BOUNDARY_TOKENS, capacity.CONV_BLOCK), (64, 8))
+        self.assertEqual(capacity.boundary_pages(131), 17)
+        fixed = capacity.pages(262144, 1024, True, True, True)
+        self.assertEqual((capacity.pages(262144, 1024, True, False), capacity.pages(262144, 1024, True, True), fixed),
+                         (5075, 4343, 4445))
+        self.assertEqual(fixed - 4343, 6 * 17)
+        # Without the drafter: 4 tail blocks, 21 with the fix.
+        self.assertEqual((capacity.pages(262144, 1024, False, False), capacity.pages(262144, 1024, False, True),
+                          capacity.pages(262144, 1024, False, True, True)), (5041, 4285, 4387))
+        # Never more than the plain window itself.
+        self.assertEqual(capacity.pages(8448, 1024, True, True, True), capacity.pages(8448, 1024, True, True) + 6 * 17)
+        with self.assertRaises(ValueError):
+            capacity.pages(262144, 1024, True, False, True)
+        # Route C's 5.14e9 no longer holds one request; the least that does is 4,445 pages of 9/8 MiB.
+        old = capacity.predict(262144, kv_bytes=5140000000, dspark=True, conv_tail=True, conv_tail_fix=True)
+        self.assertEqual((old["pages_needed"], old["pool_pages"], old["boots"]), (4445, 4357, False))
+        self.assertEqual(old["bytes_needed"], 4445 * 1179648)
+        self.assertFalse(capacity.predict(262144, kv_bytes=4445 * 1179648 - 1, dspark=True, conv_tail=True,
+                                          conv_tail_fix=True)["boots"])
+        new = capacity.predict(262144, kv_bytes=5250000000, dspark=True, conv_tail=True, conv_tail_fix=True)
+        self.assertEqual((new["pages_needed"], new["pool_pages"], new["free_pages"], new["kv_tokens"],
+                          new["boots"], f"{new['concurrency']:.2f}"), (4445, 4450, 5, 262438, True, "1.00"))
+        # The larger pool costs 105 MiB per card against W58's route C: 238 MiB predicted to stay free,
+        # over the 150 MiB bar. W58 measured 54 MiB more than its own prediction of 343.
+        memory = capacity.predict_memory(5250000000, 4, conv_tail=True)
+        self.assertEqual((memory["startup_mib"], memory["peak_mib"], memory["headroom_mib"], memory["fits"]),
+                         (15557, 15761, 238, True))
+        self.assertEqual(capacity.predict_memory(5140000000, 4, conv_tail=True)["headroom_mib"] - 238, 105)
+        self.assertGreaterEqual(memory["headroom_mib"], capacity.HEADROOM_MIB)
+
     def test_route_launch_values_fit_one_full_request(self):
         route_a = capacity.predict(262144, kv_bytes=6000000000, dspark=True)
         self.assertEqual((route_a["pages_needed"], route_a["pool_pages"], route_a["free_pages"],

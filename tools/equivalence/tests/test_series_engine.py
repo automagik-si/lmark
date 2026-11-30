@@ -38,6 +38,7 @@ class SeriesEngine(unittest.TestCase):
         self.directory = Path(self.temporary.name)
         self.arm = series_engine.series_arm("dspark-fit-c-seqs4")
         self.events = []
+        self.proof = {"untouched": True, "fix_lines_in_the_launch_log": 0}
 
     def read(self, name):
         return json.loads((self.directory / f"{name}.json").read_text())
@@ -87,7 +88,7 @@ class SeriesEngine(unittest.TestCase):
               patch.object(arm_runtime, "arm_stack", return_value=state)):
             return series_engine.verify(self.directory, self.arm, tag)
 
-    def test_every_run_boundary_checks_invocation_argv_and_an_idle_queue(self):
+    def test_every_run_boundary_checks_invocation_and_argv_and_records_the_queue(self):
         self.start()
         record = self.verify(route(self.arm))
         self.assertEqual((record["ok"], record["changed"], record["invocation"]), (True, [], "route-1"))
@@ -98,8 +99,9 @@ class SeriesEngine(unittest.TestCase):
         other = route(arm_runtime.load_arm("dspark-fit-c-seqs2"))
         with self.assertRaisesRegex(ValueError, "process_argv"):
             self.verify(other | {"invocation": "route-1"}, "before-2")
-        with self.assertRaisesRegex(ValueError, "busy at a run boundary"):
-            self.verify(route(self.arm, queue={"running": 0.0, "waiting": 1.0}), "after-2")
+        # The owner's terminals share the launch during the series: a busy queue is recorded, not a failure.
+        busy = self.verify(route(self.arm, queue={"running": 0.0, "waiting": 1.0}), "after-2")
+        self.assertEqual((busy["ok"], busy["queue_idle"], record["queue_idle"]), (True, False, True))
         # A tag is used once: a verification never overwrites another.
         with self.assertRaises(FileExistsError):
             self.verify(route(self.arm))
@@ -118,9 +120,28 @@ class SeriesEngine(unittest.TestCase):
         with (patch.object(arm_runtime, "frozen_manifest", return_value={}),
               patch.object(arm_runtime, "frozen_stack", side_effect=stack),
               patch.object(series_engine, "active", return_value=is_active),
+              patch.object(arm_runtime, "frozen_proof", side_effect=lambda: dict(self.proof)),
               patch.object(arm_runtime, "stop", side_effect=lambda unit: self.events.append(("stop", unit))),
               patch.object(runtime, "restore", side_effect=lambda: self.events.append(("restore",)))):
             return series_engine.restore(self.directory)
+
+    def test_a_fixed_launch_is_held_to_the_fix_digest_at_every_run_boundary(self):
+        self.arm = series_engine.series_arm("dspark-fit-c-fix-seqs4")
+        fix = self.arm["overlay"]
+        self.assertEqual((self.arm["unit"], self.arm["env"]["PYTHONPATH"], self.arm["env"]["KV_BYTES"]),
+                         ("serve-agent", fix["pythonpath"], "5250000000"))
+        proof = {"sha256": fix["sha256"], "installed_files": fix["files"], "proves_fix_loaded": True}
+        launched = route(self.arm, overlay=fix, conv_tail_fix=proof)
+        self.start(launched=launched)
+        record = self.verify(launched)
+        self.assertEqual((record["ok"], record["conv_tail_fix_sha256"], record["conv_tail_fix_files"]),
+                         (True, fix["sha256"], fix["files"]))
+        self.assertEqual(self.read("verify-before-1")["conv_tail_fix_sha256"], fix["sha256"])
+        changed = proof | {"installed_files": fix["files"] | {"lmark_conv_tail_fix.py": "0" * 64}}
+        with self.assertRaisesRegex(ValueError, r"not the series launch any more: \['conv_tail_fix'\]"):
+            self.verify(route(self.arm, overlay=fix, conv_tail_fix=changed), "after-1")
+        with self.assertRaisesRegex(ValueError, "conv_tail_fix_sha256"):
+            self.verify(route(self.arm, overlay=fix), "before-2")
 
     def test_restore_stops_the_route_launch_and_holds_the_frozen_launch_to_the_entry(self):
         self.start()
@@ -141,6 +162,11 @@ class SeriesEngine(unittest.TestCase):
         self.events = []
         with self.assertRaisesRegex(ValueError, r"differs from the entry baseline: \['kv_capacity'\]"):
             self.restore(frozen("frozen-4", kv_capacity="other"))
+        # The restored launch must also be unable to load the fix.
+        self.assertTrue(again["frozen_proof"]["untouched"])
+        self.proof = {"untouched": False, "fix_lines_in_the_launch_log": 5}
+        with self.assertRaisesRegex(ValueError, r"differs from the entry baseline: \['frozen_proof'\]"):
+            self.restore(frozen("frozen-2"))
 
     def test_the_tool_only_runs_in_the_series_directory(self):
         for path in ("/models/results/d-fitc.AbC123", "/tmp/d-series-d59.x", "/models/results/d-series-d59.x/sub"):
