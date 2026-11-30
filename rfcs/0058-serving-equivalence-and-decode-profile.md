@@ -723,3 +723,14 @@ The lead accepts the plan: capacity, not expected gain, orders D. Rulings on the
 
 Next: one zero-GPU worker builds T1 to T5 and the probe tool, with tests, and asks the lead for the GPU go once
 series B has ended.
+
+### (B) result, provisional (series B, 2026-11-30, runner `e3f4499`)
+
+Three think-high task-1 runs in a row on the frozen launch, app-gated, labelled `rfc0058-A-failed-gate3`; all three
+`done`, gate and app gate passed, foreign load none seen. Wall 12,201.7 s, 9,302.7 s and 10,346.3 s: **median
+10,346.3 s (2 h 52 min), MAD 1,043.6 s (10.1% of the median)**; output tokens 318,310, 270,873 and 279,643 (median
+279,643, MAD 8,770); two compactions each; decode busy 82%, 87% and 83% of wall. Run 1 shared the build host with
+W39's matrix and ran with its jail priority lowered by hand; runs 2 and 3 did not. Series B is the pilot (ruling 3),
+not a D baseline arm. By ruling 4 its MAD exceeds 1% of the median, so the prefill-chunk arm is recorded **feasible,
+not timed**. Log `~/.local/share/lmark/lead/series-b-20261130.log`.
+
