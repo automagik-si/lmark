@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run one RFC-0058 D window from the build host under the W38 owner and compute guards.
 
-  window-d.py stage probe|<arm>                    stage the tools into a new private directory
+  window-d.py stage probe|<arm>|series-d59         stage the tools into a new private directory
   window-d.py probe <dir> --go-ahead <ref>         the no-timing probe window (D plan item 1)
   window-d.py diag <dir> --go-ahead <ref>          the DSpark short-context diagnostic (W56)
   window-d.py fit <dir> --go-ahead <ref>           the RFC-0059 route A and B probes
@@ -31,6 +31,8 @@ PROBE_UNIT = "d-probe"
 # Windows made of probes: the mode names the plan in arms/ that probe.py runs.
 PLANS = {"probe": "probe-window", "diag": "dspark-diag-window", "fit": "dspark-fit-window",
          "fitc": "dspark-route-c-window"}
+# Staged for series-d59.sh, which runs a route launch as serve-agent through series_engine.py. Not a window.
+SERIES = "series-d59"
 IDLE = {"running": 0.0, "waiting": 0.0}
 LABEL = ("NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
          "D cleared via Patch 5 op-test + fixture-v2")
@@ -112,7 +114,7 @@ def check_directory(mode, directory):
 
 def stage(mode):
     """Copy the committed tools into a new mode-700 workbench directory. Requires a clean tools tree."""
-    if mode not in PLANS:
+    if mode not in PLANS and mode != SERIES:
         arm_file(mode)
     repo = subprocess.check_output(("git", "-C", str(HERE), "rev-parse", "--show-toplevel"), text=True).strip()
     dirty = subprocess.check_output(("git", "-C", repo, "status", "--porcelain", "--", "tools/equivalence"),
@@ -292,6 +294,8 @@ def main():
     if args.mode == "stage":
         stage(args.directory)
         return 0
+    if args.mode == SERIES:
+        parser.error("the series is started by series-d59.sh, not as a window")
     if not args.go_ahead and not args.dry_run:
         parser.error("a window needs --go-ahead with the lead's approval")
     try:

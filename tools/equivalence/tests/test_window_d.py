@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path, PurePosixPath
+import sys
 import unittest
+import unittest.mock
 
 HERE = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("window_d", HERE / "window-d.py")
@@ -136,6 +138,16 @@ class Stages(unittest.TestCase):
                 window_d.check_directory(mode, PurePosixPath(path))
         with self.assertRaises(FileNotFoundError):
             window_d.arm_file("no-such-arm")
+
+    def test_the_series_directory_is_staged_but_never_run_as_a_window(self):
+        import series_engine
+        directory = PurePosixPath("/models/results/d-series-d59.AbC123")
+        self.assertEqual(window_d.check_directory(window_d.SERIES, directory), directory)
+        self.assertTrue(directory.name.startswith(series_engine.PREFIX))
+        self.assertNotIn(window_d.SERIES, window_d.PLANS)
+        with unittest.mock.patch.object(sys, "argv", ["window-d.py", "series-d59", str(directory), "--go-ahead", "x"]):
+            with self.assertRaises(SystemExit):
+                window_d.main()
 
     def test_label_is_the_mandatory_d_sentence(self):
         self.assertEqual(window_d.LABEL, "NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
