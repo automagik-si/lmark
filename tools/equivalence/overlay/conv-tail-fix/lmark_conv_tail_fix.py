@@ -87,9 +87,10 @@ class ConvTailBoundaryManager(DFlashSlidingWindowManager):
                              f"and scheduler block size {self.scheduler_block_size}")
         self.boundary_tokens = boundary
         self.blocks_per_boundary = boundary // self.block_size
+        # scope="process": vLLM's default scope logs on the first rank only, and every process must say it.
         logger.info_once("lmark conv-tail fix %s: conv-state KV groups managed by ConvTailBoundaryManager, at most "
                          "%s blocks per request (boundary every %d tokens)", SHA256,
-                         self.max_admission_blocks_per_request, boundary)
+                         self.max_admission_blocks_per_request, boundary, scope="process")
 
     def num_boundary_blocks(self, first, last):
         """Blocks in [first, last) that end on a hit boundary."""
@@ -138,7 +139,8 @@ def _layer_config(cls, spec, **params):
         if found != PATCH6_SHA256 or cls.__bases__ != (DFlashSlidingWindowManager,):
             raise RuntimeError(f"conv-tail fix {SHA256}: {source} is not the patch 6 it was written for ({found})")
         logger.info_once("lmark conv-tail fix %s: conv-state layers use ConvTailBoundaryManager in place of "
-                         "patch 6's %s (boundary %d tokens)", SHA256, PATCH6_MANAGER, BOUNDARY_TOKENS)
+                         "patch 6's %s (boundary %d tokens)", SHA256, PATCH6_MANAGER, BOUNDARY_TOKENS,
+                         scope="process")
         cls = ConvTailBoundaryManager
     return KVCacheLayerConfig(cls.config(**params), spec)
 

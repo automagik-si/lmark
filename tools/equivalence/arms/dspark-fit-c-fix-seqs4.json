@@ -5,7 +5,7 @@
   "unit": "lmark-dspark",
   "field": "rfc0059_route",
   "baseline": "frozen serve-agent launch (no drafter, MAX_SEQS 16, KV_BYTES 5600000000, conv-tail off)",
-  "candidate": "route C (A and B together) with the conv-tail prefix-cache fix (RFC-0059 amendment): DSpark (7 drafts, probabilistic), INKLING_CONV_TAIL=1, MAX_SEQS 4, KV_BYTES 5250000000, lmark_conv_tail_fix.py f62185f56aa5fdbe056b230c67ec8b291765448158cea1b3c5d351e33ca73e57 on PYTHONPATH",
+  "candidate": "route C (A and B together) with the conv-tail prefix-cache fix (RFC-0059 amendment): DSpark (7 drafts, probabilistic), INKLING_CONV_TAIL=1, MAX_SEQS 4, KV_BYTES 5250000000, lmark_conv_tail_fix.py 2129100c370562971ca4f37794e14de15fe875c83cdf575c497069b27e84d33b on PYTHONPATH",
   "class": "output-changing until shown lossless; new system row",
   "fields": [
     {
@@ -36,7 +36,7 @@
       "variable": "PYTHONPATH",
       "field": "conv-tail prefix-cache fix overlay (vllm.general_plugins entry point; nothing in site-packages changes)",
       "baseline": "unset",
-      "candidate": "/models/overlays/lmark-conv-tail-fix.f62185f56aa5fdbe"
+      "candidate": "/models/overlays/lmark-conv-tail-fix.2129100c37056297"
     }
   ],
   "env": {
@@ -44,18 +44,18 @@
     "INKLING_CONV_TAIL": "1",
     "MAX_SEQS": "4",
     "KV_BYTES": "5250000000",
-    "PYTHONPATH": "/models/overlays/lmark-conv-tail-fix.f62185f56aa5fdbe"
+    "PYTHONPATH": "/models/overlays/lmark-conv-tail-fix.2129100c37056297"
   },
   "overlay": {
     "name": "conv-tail-fix",
     "module": "lmark_conv_tail_fix.py",
-    "sha256": "f62185f56aa5fdbe056b230c67ec8b291765448158cea1b3c5d351e33ca73e57",
+    "sha256": "2129100c370562971ca4f37794e14de15fe875c83cdf575c497069b27e84d33b",
     "files": {
       "lmark_conv_tail_fix-1.dist-info/METADATA": "3f7bd8d3d5074cd6975423e9ae7fbabc7f9ea91a57db13e0af0d5cef01e3399b",
       "lmark_conv_tail_fix-1.dist-info/entry_points.txt": "aa6403b8fc79d4a2f6dbef27f7ddfc8875e0532d16631cb7c79f8e6f0ccb36a8",
-      "lmark_conv_tail_fix.py": "f62185f56aa5fdbe056b230c67ec8b291765448158cea1b3c5d351e33ca73e57"
+      "lmark_conv_tail_fix.py": "2129100c370562971ca4f37794e14de15fe875c83cdf575c497069b27e84d33b"
     },
-    "pythonpath": "/models/overlays/lmark-conv-tail-fix.f62185f56aa5fdbe"
+    "pythonpath": "/models/overlays/lmark-conv-tail-fix.2129100c37056297"
   },
   "argv_delta": {
     "removed": {},
