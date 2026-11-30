@@ -30,11 +30,18 @@ PAGE_LAYERS = 8
 DRAFTS = 7
 # Card memory anchors for RFC-0059, MiB of nvidia-smi memory.used on card 0 (card 1 reads 16 more).
 CARD_MIB = 16380
+# The driver reserves 381 MiB on card 0 and 384 on card 1, so 15,999 and 15,996 MiB are allocatable. Both
+# out-of-memory failures seen so far (W55's DSpark at 8,448, W57's route A) stopped at 15,986 to 15,994.
+RESERVED_MIB = 381
 HEADROOM_MIB = 150
 DSPARK_READY_MIB = 12990        # W56: DSpark, MAX_LEN 8448, KV_BYTES 2e9, MAX_SEQS 16, at ready
 DSPARK_READY_KV_BYTES = 2000000000
 DSPARK_GRAPH_MIB = 1003         # W56 engine log: "Graph capturing finished ..., took 0.98 GiB" (67 graphs)
 ADMISSION_MIB = 204             # W55: frozen launch, 15,334 after the 262,080-token request, 15,130 at startup
+# Read in the W57 probe window (2026-11-30), where no route booted:
+SMALL_GRAPH_MIB = 184           # route A at MAX_SEQS 1: "Graph capturing finished ..., took 0.18 GiB" (7 graphs)
+# "Model loading took" at 262,144 with the drafter, over the 9.33 GiB it took at 8,448 (W56).
+LOAD_MIB = {False: 82, True: 123}   # route A 9.41 GiB; with conv-tail 9.45 GiB
 
 
 def cdiv(a, b):
@@ -102,20 +109,24 @@ def dspark_graphs(max_seqs):
             "count": len(sizes) + 2 * max_seqs, "tokens": sum(sizes) + width * requests + requests}
 
 
-def predict_memory(kv_bytes, max_seqs=16):
-    """Peak card memory of a DSpark launch at 262,144, from W56's reading at 8,448 (card 0, MiB).
+def predict_memory(kv_bytes, max_seqs=16, conv_tail=False):
+    """Peak card memory of a DSpark launch at 262,144 (card 0, MiB), and what stays allocatable.
 
-    The KV pool is added byte for byte. Graph memory is 1,003 MiB at MAX_SEQS 16 and is scaled two ways,
-    by graph count (high) and by tokens covered (low), because the per-graph cost was never measured.
-    The 262,080-token request is charged what it added on the frozen launch; with DSpark that is unmeasured.
+    Starts from W56's reading at 8,448 and adds the KV pool byte for byte. Graph memory runs on a line
+    through the two launches that finished capturing: 184 MiB for 7 graphs and 1,003 MiB for 67. The
+    model load costs 82 to 123 MiB more at 262,144. The 262,080-token request is charged what it added
+    on the frozen launch; with DSpark that is unmeasured. Arithmetic, not a measurement of fit.
     """
-    reference, graphs = dspark_graphs(16), dspark_graphs(max_seqs)
-    base = DSPARK_READY_MIB + (kv_bytes - DSPARK_READY_KV_BYTES) / PAGE_BYTES - DSPARK_GRAPH_MIB
-    startup = [round(base + DSPARK_GRAPH_MIB * graphs[key] / reference[key]) for key in ("tokens", "count")]
-    peak = [value + ADMISSION_MIB for value in startup]
-    headroom = [CARD_MIB - value for value in reversed(peak)]
-    return {"startup_mib": startup, "peak_mib": peak, "headroom_mib": headroom, "graphs": graphs,
-            "fits": headroom[0] >= HEADROOM_MIB, "may_fit": headroom[1] >= HEADROOM_MIB}
+    small, large, graphs = dspark_graphs(1), dspark_graphs(16), dspark_graphs(max_seqs)
+    graph_mib = SMALL_GRAPH_MIB + (DSPARK_GRAPH_MIB - SMALL_GRAPH_MIB) * (graphs["count"] - small["count"]) / (
+        large["count"] - small["count"])
+    startup = round(DSPARK_READY_MIB - DSPARK_GRAPH_MIB + (kv_bytes - DSPARK_READY_KV_BYTES) / PAGE_BYTES
+                    + LOAD_MIB[conv_tail] + graph_mib)
+    usable = CARD_MIB - RESERVED_MIB
+    peak = startup + ADMISSION_MIB
+    return {"startup_mib": startup, "peak_mib": peak, "usable_mib": usable, "headroom_mib": usable - peak,
+            "graph_mib": round(graph_mib), "graphs": graphs, "boots": startup <= usable,
+            "fits": usable - peak >= HEADROOM_MIB}
 
 
 def largest_chunk(length, kv_bytes=5600000000, step=64):

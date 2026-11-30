@@ -357,8 +357,10 @@ class FitPlan(unittest.TestCase):
                           for name, row in predicted.items() if name != "frozen"},
                          {"a-seqs4": (5075, 5086, 262712, True), "a-seqs2": (5075, 5086, 262712, True),
                           "a-seqs1": (5075, 5086, 262712, True), "b": (4343, 4357, 262989, True)})
-        self.assertEqual([predicted[name]["memory"]["headroom_mib"] for name in ("a-seqs4", "a-seqs2", "a-seqs1", "b")],
-                         [[90, 304], [210, 353], [270, 367], [191, 191]])
+        # After the window: the arithmetic now carries what it read, and predicts that none of them boots.
+        self.assertEqual([(predicted[name]["memory"]["startup_mib"], predicted[name]["memory"]["boots"])
+                          for name in ("a-seqs4", "a-seqs2", "a-seqs1", "b")],
+                         [(16231, False), (16122, False), (16068, False), (16108, False)])
         self.assertEqual(predicted["frozen"]["kv_tokens"], 277692)
 
     def test_a_route_probe_must_name_a_route_launch_and_an_earlier_probe(self):
@@ -382,7 +384,7 @@ class Routes(unittest.TestCase):
         self.probes = {item["name"]: item for item in probe.load_plan(FIT)}
         self.stopped = []
 
-    def launch(self, name, peak=(16100, 16116), outcome="ready", admission="pass", environment=None, kv=None,
+    def launch(self, name, peak=(15700, 15716), outcome="ready", admission="pass", environment=None, kv=None,
                alive=True):
         item = self.probes[name]
         env = arm_runtime.merged(item["env"])
@@ -426,7 +428,9 @@ class Routes(unittest.TestCase):
               patch.object(arm_runtime, "queue", return_value={"running": 0.0, "waiting": 0.0}),
               patch.object(arm_runtime, "frozen_manifest", return_value=manifest),
               patch.object(arm_runtime, "unit_state", return_value=state),
-              patch.object(arm_runtime, "card_total", return_value={"0": 16380, "1": 16380}),
+              patch.object(arm_runtime, "card_usable", return_value={
+                  "0": {"total_mib": 16380, "reserved_mib": 381, "usable_mib": 15999},
+                  "1": {"total_mib": 16380, "reserved_mib": 384, "usable_mib": 15996}}),
               patch.object(probe, "observed_argv", return_value=state[1] if outcome == "ready" else None),
               patch.object(probe, "w56_record", side_effect=lambda side: run(
                   side, [1, 2, 200006], 8.0 if side == "dspark-8448" else 4.0, 1.0)),
@@ -450,12 +454,14 @@ class Routes(unittest.TestCase):
         self.assertEqual(set(record["checks"]), {"kv_line", "max_model_len", "argv", "drafter_and_bf16_kv",
                                                  "unit_environment", "process_environment", "admission",
                                                  "short_prompts", "booted", "headroom"})
-        self.assertEqual(record["headroom_mib"], {"0": 280, "1": 264})
+        # Counted from what the card can hold, 15,999 and 15,996 MiB, not from its 16,380 MiB total.
+        self.assertEqual(record["headroom_mib"], {"0": 299, "1": 280})
+        self.assertEqual(record["card_memory"]["1"], {"total_mib": 16380, "reserved_mib": 384, "usable_mib": 15996})
         self.assertEqual(record["process_environment"], {"INKLING_CONV_TAIL": "1"})
         self.assertEqual(record["unit_environment"]["KV_BYTES"], "5140000000")
         self.assertEqual(record["reading"]["formula"], "exact")
-        self.assertEqual((record["reading"]["memory_prediction"], record["reading"]["difference_mib"]),
-                         ("below", 16100 - 16189))
+        self.assertEqual((record["reading"]["predicted_peak_mib"], record["reading"]["difference_mib"]),
+                         (16312, 15700 - 16312))
         self.assertEqual(record["admission"]["prompt_tokens"], 262080)
         self.assertEqual(tuple(record["requests"]), probe.dspark_greedy.SLOTS)
         # Read against both W56 launches: the DSpark one for acceptance and speed, the plain one for the gain.
@@ -465,18 +471,25 @@ class Routes(unittest.TestCase):
         self.assertIn("RFC-0059 route probe", record["label"])
 
     def test_headroom_under_150_mib_on_either_card_does_not_fit(self):
-        record = self.launch("a-seqs4", peak=(16200, 16231))
+        record = self.launch("a-seqs4", peak=(15819, 15847))
         self.assertEqual(record["headroom_mib"], {"0": 180, "1": 149})
         self.assertEqual((record["checks"]["headroom"], record["checks"]["admission"], record["fits"]),
                          (False, True, False))
-        self.assertEqual(record["reading"]["memory_prediction"], "within")
-        exact = self.launch("b", peak=(16214, 16230))
+        self.assertEqual(record["reading"]["peak_mib"], 15819)
+        exact = self.launch("b", peak=(15830, 15846))
         self.assertEqual((exact["headroom_mib"]["1"], exact["fits"]), (150, True))
+        # A peak that leaves 300 MiB below memory.total is not headroom: 81 MiB of it is the driver's.
+        self.temporary.cleanup()
+        self.temporary = tempfile.TemporaryDirectory()
+        self.output = Path(self.temporary.name)
+        reserved = self.launch("b", peak=(16080, 16080))
+        self.assertEqual((reserved["headroom_mib"], reserved["fits"]), ({"0": -81, "1": -84}, False))
 
     def test_a_launch_that_does_not_boot_does_not_fit_and_sends_nothing(self):
         record = self.launch("a-seqs4", outcome="failed", peak=(15986, 15994))
         self.assertEqual((record["booted"], record["fits"]), (False, False))
-        self.assertEqual(record["checks"], {"booted": False, "headroom": True})
+        self.assertEqual(record["checks"], {"booted": False, "headroom": False})
+        self.assertEqual(record["headroom_mib"], {"0": 13, "1": 2})
         self.assertIn("out of memory", record["refusal"][0])
         self.assertNotIn("admission", record)
         self.assertNotIn("requests", record)

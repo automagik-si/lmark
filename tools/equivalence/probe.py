@@ -95,7 +95,8 @@ def prediction(probe):
         env = arm_runtime.merged(probe["env"])
         formula = {"kv_bytes": int(env["KV_BYTES"]), "dspark": env.get("SPEC") == "1",
                    "conv_tail": env.get("INKLING_CONV_TAIL") == "1"}
-        predicted["memory"] = capacity.predict_memory(formula["kv_bytes"], int(env["MAX_SEQS"]))
+        predicted["memory"] = capacity.predict_memory(formula["kv_bytes"], int(env["MAX_SEQS"]),
+                                                      formula["conv_tail"])
     if formula:
         # A value the plan states outright wins over the arithmetic (for example an unknown boot).
         predicted = capacity.predict(int(arm_runtime.merged(probe["env"])["MAX_LEN"]), **formula) | predicted
@@ -197,14 +198,10 @@ def w56_record(name):
 
 
 def memory_reading(predicted, peak):
-    """Card 0's peak against the predicted range (MiB)."""
-    low, high = predicted["peak_mib"]
+    """Card 0's peak against the predicted peak (MiB). A launch that dies stops below what it needed."""
     used = peak.get("0")
-    if used is None:
-        return {"predicted_peak_mib": [low, high], "peak_mib": None, "memory_prediction": "no reading"}
-    return {"predicted_peak_mib": [low, high], "peak_mib": used,
-            "memory_prediction": "below" if used < low else "above" if used > high else "within",
-            "difference_mib": used - low if used < low else used - high if used > high else 0}
+    return {"predicted_peak_mib": predicted["peak_mib"], "predicted_headroom_mib": predicted["headroom_mib"],
+            "peak_mib": used, "difference_mib": None if used is None else used - predicted["peak_mib"]}
 
 
 def route_readings(output, record, gate, log):
@@ -378,9 +375,11 @@ def launch_probe(output, probe, gate):
             record["memory"] = memory.close()
         record["reading"] = reading(record["prediction"], booted, kv)
         if probe["kind"] == "route":
-            # Headroom is against memory.total, over the whole launch, requests included.
-            total, peak = arm_runtime.card_total(), record["memory"]["peak_mib_per_card"]
-            record["headroom_mib"] = {card: total[card] - used for card, used in peak.items()}
+            # Headroom is what stays allocatable at the peak, over the whole launch, requests included:
+            # memory.total minus memory.reserved minus the peak memory.used.
+            cards, peak = arm_runtime.card_usable(), record["memory"]["peak_mib_per_card"]
+            record["card_memory"] = cards
+            record["headroom_mib"] = {card: cards[card]["usable_mib"] - used for card, used in peak.items()}
             checks = record.setdefault("checks", {})
             checks["booted"] = booted
             checks["headroom"] = bool(peak) and min(record["headroom_mib"].values()) >= capacity.HEADROOM_MIB

@@ -122,9 +122,13 @@ own unit `lmark-dspark` (log `/models/logs/lmark-dspark.log`), never as `serve-a
 | `arms/dspark-fit-a-seqs{4,2,1}.json` | Route A: `SPEC=1`, a lower `MAX_SEQS`, `KV_BYTES=6000000000`. |
 | `arms/dspark-fit-b.json` | Route B: `SPEC=1`, `INKLING_CONV_TAIL=1`, `KV_BYTES=5140000000`. |
 | `arms/dspark-fit-window.json` | The probe window: route A from the largest `MAX_SEQS` down, stopping at the first that fits, then route B, then the frozen launch restored. |
-| `capacity.py` | `predict(..., dspark, conv_tail)` and `predict_memory` hold the arithmetic behind those values. With DSpark a KV page is 9/8 MiB. |
+| `capacity.py` | `predict(..., dspark, conv_tail)` and `predict_memory` hold the arithmetic behind those values. With DSpark a KV page is 9/8 MiB. Headroom counts from what a card can hold (`memory.total` minus `memory.reserved`, 15,999 and 15,996 MiB), not from its 16,380 MiB total. |
 | `probe.py --plan dspark-fit-window` | A `route` probe reads the KV line, argv and environment, the 262,080-token admission, the five W56 short prompts and peak card memory, and records `fits`. The frozen step writes `choice.json`: A if it fits, else B. |
 | `prefix_cache.py` | Route B only: three cached requests on the frozen 150,000-token prompt, each scored against its cold twin with gate/3's six-bin KL. |
+
+**Result, 2026-11-30 (W57): no route booted.** All four launches ran out of card memory during startup, so no
+quality gate ran. `predict_memory` now carries what that window read. Report
+`docs/reports/2026-11-30-w57-dspark-fit-report.md`.
 
 ```bash
 # Probe both routes. No agent run is timed.

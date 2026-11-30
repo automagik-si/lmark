@@ -1,5 +1,6 @@
 {
   "window": "RFC-0059 probe window (section 1): DSpark at 262,144 on route A and route B",
+  "result": "Window 2026-11-30 12:34:05Z to 12:38:28Z (W57, staged from 9a5258b): no route booted. All four launches ran out of card memory during startup, so the predictions below, written before the window, were wrong on memory: they counted headroom from memory.total (16,380 MiB) while the driver reserves 381 to 384 MiB of it. The page arithmetic held on all four startup lines. Report docs/reports/2026-11-30-w57-dspark-fit-report.md.",
   "rule": "One launch per probe as the unit d-probe, stopped as soon as its readings are saved. No agent run is timed. Route A is tried from the largest MAX_SEQS down and stops at the first that fits; route B is always probed. A route fits when the startup KV line reads at least 262,144 tokens and 1.00x, argv and unit environment are exactly the declared launch, the 262,080-token request is admitted and finishes with 0 preemptions and 0 OOM lines, the five W56 short prompts complete with the drafter active, and every card keeps at least 150 MiB below memory.total at its peak. Acceptance and decode speed are read against W56 and reported; RFC-0059 sets no bar for them. Choice: A if it fits, else B.",
   "arithmetic": "tools/equivalence/capacity.py: predict (pages) and predict_memory (card 0, MiB). With DSpark a KV page is 9/8 MiB, because the drafter's ninth full-attention layer pads every group to 9 layers; that reproduces W55's refusal (5,075 pages, 5.58 GiB) and both DSpark startup lines at 8,448 (12,888 and 36,096 tokens) exactly.",
   "probes": [
@@ -24,7 +25,9 @@
       "name": "a-seqs2",
       "kind": "route",
       "arm": "dspark-fit-a-seqs2",
-      "unless_fit": ["a-seqs4"],
+      "unless_fit": [
+        "a-seqs4"
+      ],
       "requests": {
         "admission": "the pinned 262,080-token prompt, greedy, 32 output tokens, fresh cache salt",
         "prompts": "the five W48 coding prompts (gate/1 manifest coding IDs), as W56",
@@ -42,7 +45,10 @@
       "name": "a-seqs1",
       "kind": "route",
       "arm": "dspark-fit-a-seqs1",
-      "unless_fit": ["a-seqs4", "a-seqs2"],
+      "unless_fit": [
+        "a-seqs4",
+        "a-seqs2"
+      ],
       "requests": {
         "admission": "the pinned 262,080-token prompt, greedy, 32 output tokens, fresh cache salt",
         "prompts": "the five W48 coding prompts (gate/1 manifest coding IDs), as W56",

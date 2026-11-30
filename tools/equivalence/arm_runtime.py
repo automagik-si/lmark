@@ -318,10 +318,20 @@ def idle_arm_stack(manifest, arm):
     return state
 
 
-def card_total():
-    """memory.total per card, MiB."""
-    rows = runtime.shell("nvidia-smi", "--query-gpu=index,memory.total", "--format=csv,noheader,nounits")
-    return {index.strip(): int(total) for index, total in (line.split(",") for line in rows.splitlines())}
+def card_usable():
+    """MiB a card can actually hold: memory.total minus the driver's memory.reserved.
+
+    memory.used + memory.free + memory.reserved is memory.total, and an allocation fails when
+    memory.free reaches zero, so headroom counts from here and not from memory.total.
+    """
+    rows = runtime.shell("nvidia-smi", "--query-gpu=index,memory.total,memory.reserved",
+                         "--format=csv,noheader,nounits")
+    cards = {}
+    for line in rows.splitlines():
+        index, total, reserved = (part.strip() for part in line.split(","))
+        cards[index] = {"total_mib": int(total), "reserved_mib": int(reserved),
+                        "usable_mib": int(total) - int(reserved)}
+    return cards
 
 
 class CardMemory:

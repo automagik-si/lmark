@@ -82,19 +82,25 @@ class PageArithmetic(unittest.TestCase):
         self.assertEqual([capacity.dspark_graphs(n)["count"] for n in (4, 2, 1)], [19, 11, 7])
         self.assertEqual([capacity.dspark_graphs(n)["piecewise"] for n in (4, 2, 1)], [11, 7, 5])
 
-    def test_memory_prediction_starts_from_w56_and_brackets_the_graph_memory(self):
-        frozen_budget = capacity.predict_memory(5600000000)
-        # W56's own arithmetic: about 16,425 MiB at the frozen KV budget, above the card.
-        self.assertEqual(frozen_budget["startup_mib"], [16423, 16423])
-        self.assertFalse(frozen_budget["may_fit"])
-        headroom = {n: capacity.predict_memory(6000000000, n)["headroom_mib"] for n in (16, 8, 4, 2, 1)}
-        self.assertEqual(headroom, {16: [-629, -629], 8: [-150, 113], 4: [90, 304], 2: [210, 353], 1: [270, 367]})
-        self.assertEqual([capacity.predict_memory(6000000000, n)["fits"] for n in (8, 4, 2, 1)],
-                         [False, False, True, True])
-        self.assertTrue(capacity.predict_memory(6000000000, 4)["may_fit"])
-        route_b = capacity.predict_memory(5140000000)
-        self.assertEqual((route_b["peak_mib"], route_b["headroom_mib"], route_b["fits"]),
-                         ([16189, 16189], [191, 191], True))
+    def test_memory_arithmetic_agrees_with_the_w57_probe_window(self):
+        # W56's own arithmetic at the frozen KV budget, before the 262,144 load cost: about 16,425 MiB.
+        self.assertEqual(capacity.predict_memory(5600000000)["startup_mib"] - capacity.LOAD_MIB[False], 16423)
+        self.assertEqual(capacity.predict_memory(6000000000)["usable_mib"], 15999)
+        # Graph memory runs through the two launches that finished capturing.
+        self.assertEqual([capacity.predict_memory(6000000000, n)["graph_mib"] for n in (16, 4, 2, 1)],
+                         [1003, 348, 239, 184])
+        # No route launch booted: each needs more at startup than the 15,999 MiB the card can hold.
+        route_a = {n: capacity.predict_memory(6000000000, n) for n in (4, 2, 1)}
+        self.assertEqual({n: row["startup_mib"] for n, row in route_a.items()}, {4: 16231, 2: 16122, 1: 16068})
+        route_b = capacity.predict_memory(5140000000, conv_tail=True)
+        self.assertEqual((route_b["startup_mib"], route_b["headroom_mib"]), (16108, -313))
+        for row in (*route_a.values(), route_b):
+            self.assertFalse(row["boots"] or row["fits"])
+        # Both routes' changes together: conv-tail's smaller pool and route A's fewer graphs. Not probed.
+        both = {n: capacity.predict_memory(5140000000, n, conv_tail=True) for n in (8, 4, 2, 1)}
+        self.assertEqual({n: (row["peak_mib"], row["headroom_mib"], row["fits"]) for n, row in both.items()},
+                         {8: (15875, 124, False), 4: (15656, 343, True), 2: (15547, 452, True),
+                          1: (15493, 506, True)})
 
     def test_counter_sums_label_sets_and_reports_absence(self):
         text = ('# HELP vllm:num_preemptions_total x\nvllm:num_preemptions_total{engine="0"} 2.0\n'
