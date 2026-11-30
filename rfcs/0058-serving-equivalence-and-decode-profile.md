@@ -425,3 +425,12 @@ restored and verified. Provisional: A failed under gate/3. Report `docs/reports/
   boundary), every element inside the tolerances pre-registered at `f0a9fff`; cache pages byte-identical. Engine
   restored and verified. Reports `docs/reports/2026-11-29-w50-pre-d-audit-optest-report.md`, `...-w50b-optest-report.md`.
 - Gate 3 (fixture-v2) is collecting (W53). D stays stopped until it passes.
+
+### Pre-D gate 3 (W53, 2026-11-29, window 20:46:39-22:46:04 UTC): fixture-v2 PASSES; D is open
+
+Q8 qualified at 40/40 (0 loops, 0 caps, 5/5 on every task). NVFP4 scored 40/40, 0 loops, 0 caps; both adverse
+difference bounds 10.376 pp against 17.5 pp. One attempt per slot, temperature 1.0, top-p 0.95, effort 0.9, cap
+8,192. Engine restored and verified (config `f3c768c1...`, 262144). With gates 1-3 clear, D opens under the
+conditions of "After gate/3": each knob's re-gate (gate/3 (a) plus fixture-v2 against the frozen Q8 baseline, plus
+the greedy token-ID match for D1) is defined before timing, and every D result carries the mandatory label.
+Report `docs/reports/2026-11-29-w53-fixture-v2-run-report.md`.
