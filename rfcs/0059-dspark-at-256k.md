@@ -84,3 +84,29 @@ series B or a recorded reason why DSpark cannot run at 262,144 on this hardware.
 
 A DSpark row is a different system from series B: its output differs from the target's greedy output, and route B
 changes the KV layout. Times compare system against system, never as an RFC-0009 tuning verdict.
+
+## Route probes (W57, 2026-11-30, window 12:34:05-12:38:28 UTC): neither A nor B fits
+
+Every route launch passed the KV check (262,712 tokens on A at `MAX_SEQS` 4, 2 and 1 with `KV_BYTES=6.0e9`;
+262,989 on B with conv-tail and `KV_BYTES=5.14e9`; all exactly as predicted) and every one ran out of card memory
+during CUDA graph capture, before any request. The card holds 15,999 MiB, not 16,380 (the driver reserves 381 to
+384 MiB); model load at 262,144 costs 82 to 123 MiB more than at 8,448; seven graphs cost 184 MiB. With DSpark a KV
+page is 9/8 MiB and the drafter's group needs 34 pages. Short of booting: A 232 / 123 / 69 MiB, B 109 MiB. Engine
+restored and verified (invocation `5a3e06f0...`). Report `docs/reports/2026-11-30-w57-dspark-fit-report.md`;
+evidence `/models/results/d-fit.XGdf3j`.
+
+## Clarification (lead, 2026-11-30): route C, and the series engine unit
+
+**Route C = A and B together**, the two changes the owner approved, made at once: `SPEC=1 INKLING_CONV_TAIL=1
+KV_BYTES=5140000000` with `MAX_SEQS` 4, then 2, then 1 (largest first; 8 is predicted under the 150 MiB bar). Each
+route fixes half of the shortage: A drops most CUDA graphs but adds KV, B shrinks the KV pool but keeps all 67
+graphs. W57's corrected arithmetic (`capacity.predict_memory` at `de03d26`) predicts 343, 452 and 506 MiB below the
+15,999 MiB card with the 262,080-token request; that is arithmetic, not a reading. Route C replaces the closing rule
+of section 1 for this one attempt: probe it with the section 1 readings; if it fits, it takes route B's quality gate
+(gate/3 (a), the 150,000-token prefix-cache check, fixture-v2 with DSpark on); if it does not, RFC-0059 closes.
+`MAX_SEQS` becomes part of the new system row's launch.
+
+**Series engine unit.** The pinned runner `e3f4499` reads the engine's argv, KV line and config only from the unit
+`serve-agent` and `/models/logs/serve-agent.log`. A DSpark series therefore starts its launch **as `serve-agent`**,
+for the whole series on one instance, and the frozen launch is restored and verified at the end. During the series
+the owner's terminals would be served by the DSpark launch; the lead tells the owner before it starts.
