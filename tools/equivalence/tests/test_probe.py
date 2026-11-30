@@ -20,6 +20,21 @@ vllm:spec_decode_num_accepted_tokens_per_pos_total{engine="0",model_name="m",pos
 vllm:num_requests_running{engine="0"} 0.0
 """
 
+TIMING = """vllm:request_decode_time_seconds_sum{engine="0",model_name="m"} %(decode)s
+vllm:request_decode_time_seconds_count{engine="0",model_name="m"} %(count)s
+vllm:request_prefill_time_seconds_sum{engine="0",model_name="m"} %(prefill)s
+vllm:inter_token_latency_seconds_count{engine="0",model_name="m"} %(intervals)s
+vllm:generation_tokens_total{engine="0",model_name="m"} %(tokens)s
+vllm:generation_tokens_created{engine="0",model_name="m"} 1.7e+09
+"""
+DIAG = Path(probe.__file__).resolve().parent / "arms" / "dspark-diag-window.json"
+
+
+def run(name, tokens, rate, wall):
+    rows = {key: {"tokens": list(tokens), "wall_seconds": wall, "timing": {"decode_tokens_per_s": rate}}
+            for key in probe.dspark_greedy.SLOTS}
+    return {"probe": {"name": name}, "requests": rows}
+
 
 class Plan(unittest.TestCase):
     def test_window_order_and_launch_deltas(self):
@@ -54,6 +69,35 @@ class Plan(unittest.TestCase):
         self.assertIsNone(predicted["kv-offload"]["boots"])
         self.assertEqual(predicted["kv-offload"]["kv_tokens"], 277692)
         self.assertIsNone(predicted["dspark-8448"]["boots"])
+
+    def test_diagnostic_plan_changes_only_length_kv_budget_and_the_drafter(self):
+        probes = probe.load_plan(DIAG)
+        self.assertEqual([(item["name"], item["kind"]) for item in probes],
+                         [("nospec-8448", "diagnostic"), ("dspark-8448", "diagnostic"), ("frozen", "frozen")])
+        plain, drafter, frozen = probes
+        self.assertEqual(plain["env"], {"MAX_LEN": "8448", "KV_BYTES": "2000000000"})
+        self.assertEqual(drafter["env"], plain["env"] | {"SPEC": "1"})
+        self.assertEqual((plain["requests"]["max_tokens"], drafter["requests"]["max_tokens"]), (1024, 1024))
+        self.assertEqual(drafter["compare_with"], "nospec-8448")
+        delta = arm_runtime.argv_delta(arm_runtime.launch_argv(arm_runtime.merged(plain["env"])),
+                                       arm_runtime.launch_argv(arm_runtime.merged(drafter["env"])))
+        self.assertEqual(delta, {"removed": {}, "changed": {},
+                                 "added": {"--speculative-config": arm_runtime.SPEC_CONFIG}})
+        against_frozen = arm_runtime.argv_delta(FROZEN_ARGV, arm_runtime.launch_argv(arm_runtime.merged(plain["env"])))
+        self.assertEqual(against_frozen, {"removed": {}, "added": {}, "changed": {
+            "--max-model-len": ["262144", "8448"], "--kv-cache-memory-bytes": ["5600000000", "2000000000"]}})
+        # The exit restores and verifies; it sends no request.
+        self.assertEqual((frozen["env"], frozen["admission"]), ({}, False))
+        self.assertEqual(probe.prediction(frozen)["kv_tokens"], 277692)
+
+    def test_a_comparison_must_name_an_earlier_probe(self):
+        plan = json.loads(DIAG.read_text())
+        plan["probes"][0]["compare_with"] = "dspark-8448"
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.json"
+            path.write_text(json.dumps(plan))
+            with self.assertRaises(ValueError):
+                probe.load_plan(path)
 
     def test_a_plan_that_does_not_end_on_the_frozen_launch_is_refused(self):
         plan = json.loads(probe.PLAN.read_text())
@@ -93,6 +137,38 @@ class Readings(unittest.TestCase):
         empty = probe.spec_metrics("vllm:num_requests_running 0.0\n")
         self.assertIsNone(probe.acceptance(empty, empty)["acceptance_rate"])
 
+    def test_timing_is_the_difference_of_the_engine_sums_around_one_request(self):
+        before = TIMING % dict(decode=10.0, count=3, prefill=1.0, intervals=300, tokens=303)
+        after = TIMING % dict(decode=30.46, count=4, prefill=1.5, intervals=1323, tokens=1327)
+        row = probe.timing(before, after, 1024)
+        self.assertAlmostEqual(row["decode_seconds"], 20.46)
+        self.assertAlmostEqual(row["decode_tokens_per_s"], 50.0)
+        self.assertEqual((row["requests"], row["decode_intervals"], row["generation_tokens"], row["prefill_seconds"]),
+                         (1.0, 1023.0, 1024.0, 0.5))
+        self.assertIsNone(row["first_token_seconds"])
+        self.assertIn("/metrics", row["source"])
+        missing = probe.timing("", "", 1024)
+        self.assertEqual((missing["decode_seconds"], missing["decode_tokens_per_s"]), (None, None))
+
+    def test_two_launches_compare_token_by_token_and_by_decode_speed(self):
+        same = probe.compare_runs(run("nospec-8448", [5, 6, 7], 40.0, 30.0), run("dspark-8448", [5, 6, 7], 100.0, 15.0))
+        self.assertEqual((same["target"], same["emitted"], same["verdict"]), ("nospec-8448", "dspark-8448", "pass"))
+        self.assertEqual(same["decode_speed_ratio"], {"values": [2.5] * 5, "min": 2.5, "max": 2.5, "median": 2.5})
+        self.assertEqual(same["prompts"]["csv"]["wall_ratio"], 2.0)
+        drafter = run("dspark-8448", [5, 6, 7], 100.0, 15.0)
+        drafter["requests"]["csv"]["tokens"] = [5, 9, 7]
+        drafter["requests"]["cents"]["timing"]["decode_tokens_per_s"] = 60.0
+        differs = probe.compare_runs(run("nospec-8448", [5, 6, 7], 40.0, 30.0), drafter)
+        self.assertEqual(differs["verdict"], "fail")
+        self.assertEqual((differs["prompts"]["csv"]["first_difference"], differs["prompts"]["csv"]["target_token"],
+                          differs["prompts"]["csv"]["emitted_token"]), (1, 6, 9))
+        self.assertEqual((differs["decode_speed_ratio"]["min"], differs["decode_speed_ratio"]["median"]), (1.5, 2.5))
+        # A launch that did not answer every prompt leaves the comparison incomplete, with no spread.
+        del drafter["requests"]["cents"]["tokens"]
+        partial = probe.compare_runs(run("nospec-8448", [5, 6, 7], 40.0, 30.0), drafter)
+        self.assertEqual((partial["verdict"], partial["decode_speed_ratio"]), ("incomplete", None))
+        self.assertEqual(probe.compare_runs({"probe": {"name": "nospec-8448"}}, drafter)["prompts"], {})
+
 
 class Launches(unittest.TestCase):
     def setUp(self):
@@ -102,7 +178,9 @@ class Launches(unittest.TestCase):
         self.probes = {item["name"]: item for item in probe.load_plan()}
         self.stopped = []
 
-    def launch(self, name, outcome, text, argv=None, complete=None, metrics=None):
+    def launch(self, name, outcome, text, argv=None, complete=None, metrics=None, plan=None):
+        if plan:
+            self.probes = {item["name"]: item for item in probe.load_plan(plan)}
         memory = MagicMock()
         memory.__enter__.return_value.close.return_value = {"peak_mib_per_card": {"0": 15648, "1": 15664}}
         inactive = MagicMock(returncode=3)
@@ -196,6 +274,64 @@ class Launches(unittest.TestCase):
         self.assertIn("intervals: ValueError", record["diagnostic_error"])
         self.assertEqual(list(record["requests"]), ["intervals"])
         self.assertEqual(self.stopped, ["d-probe"])
+
+    def test_the_w56_diagnostic_times_both_launches_and_compares_them(self):
+        def feed(per_request, spec):
+            texts = []
+            for n in range(6):
+                text = TIMING % dict(decode=n * per_request, count=n, prefill=n * 0.1, intervals=n * 2, tokens=n * 3)
+                if spec:
+                    text += METRICS % dict(drafts=n * 10, draft_tokens=n * 70, accepted=n * 20, first=n * 8,
+                                           second=n * 6)
+                texts.append(text)
+            # One reading for the launch, one before and one after each request, one at the end.
+            return [texts[0]] + [texts[n + step] for n in range(5) for step in (0, 1)] + [texts[5]]
+
+        def complete(ids, cap):
+            return {"token_ids": [1, 2, 200006], "finish_reason": "stop"}
+
+        kv = "100,000 tokens, Maximum concurrency for 8,448 tokens per request: 11.84x"
+        plain = self.launch("nospec-8448", "ready", serve_log(kv, kv_bytes=2000000000), complete=complete,
+                            metrics=feed(0.5, False), plan=DIAG)
+        self.assertEqual(plain["unit_environment"]["KV_BYTES"], "2000000000")
+        self.assertNotIn("--speculative-config", plain["expected_argv"])
+        self.assertNotIn("comparison", plain)
+        self.assertEqual(plain["requests"]["csv"]["timing"]["decode_tokens_per_s"], 4.0)
+        self.assertEqual(plain["requests"]["csv"]["prompt_tokens"], 1)
+        self.assertGreaterEqual(plain["requests"]["csv"]["wall_seconds"], 0.0)
+        self.assertIsNone(plain["acceptance"]["acceptance_rate"])
+        drafter = self.launch("dspark-8448", "ready", serve_log(kv, speculative="SpeculativeConfig(method='dspark')",
+                                                                kv_bytes=2000000000),
+                              complete=complete, metrics=feed(0.25, True), plan=DIAG)
+        self.assertIn("--speculative-config", drafter["expected_argv"])
+        row = drafter["requests"]["splice"]
+        self.assertEqual((row["spec_counters"]["before"]["drafts"], row["spec_counters"]["after"]["drafts"]),
+                         (30.0, 40.0))
+        self.assertEqual(row["acceptance"]["mean_accepted_per_draft"], 2.0)
+        self.assertEqual(drafter["comparison"]["verdict"], "pass")
+        self.assertEqual(drafter["comparison"]["decode_speed_ratio"]["median"], 2.0)
+        self.assertEqual(self.stopped, ["d-probe", "d-probe"])
+
+    def test_the_w56_exit_restores_and_verifies_without_a_request(self):
+        frozen = {item["name"]: item for item in probe.load_plan(DIAG)}["frozen"]
+        kv = "277,692 tokens, Maximum concurrency for 262,144 tokens per request: 1.06x"
+        state = {"kv_capacity": kv, "process_argv": FROZEN_ARGV, "effective_config_sha256": "f3c7"}
+        memory = MagicMock()
+        memory.__enter__.return_value.close.return_value = {"peak_mib_per_card": {"0": 15130, "1": 15146}}
+        with (patch.object(arm_runtime, "CardMemory", return_value=memory),
+              patch.object(arm_runtime, "frozen_manifest", return_value={}),
+              patch.object(arm_runtime, "frozen_stack", return_value=state),
+              patch.object(arm_runtime, "queue", return_value={"running": 0.0, "waiting": 0.0}),
+              patch.object(probe.subprocess, "run", return_value=MagicMock(returncode=3)),
+              patch.object(runtime, "restore") as restore,
+              patch.object(probe.capacity, "run") as admission):
+            record = probe.frozen_probe(self.output, frozen, gate)
+        restore.assert_called_once_with()
+        admission.assert_not_called()
+        self.assertEqual((record["status"], record["restored"], record["startup_kv_line"]), ("complete", True, kv))
+        self.assertEqual(record["reading"]["formula"], "exact")
+        self.assertEqual(record["queue"], {"running": 0.0, "waiting": 0.0})
+        self.assertNotIn("admission", record)
 
 
 if __name__ == "__main__":

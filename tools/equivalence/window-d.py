@@ -3,6 +3,7 @@
 
   window-d.py stage probe|<arm>                    stage the tools into a new private directory
   window-d.py probe <dir> --go-ahead <ref>         the no-timing probe window (D plan item 1)
+  window-d.py diag <dir> --go-ahead <ref>          the DSpark short-context diagnostic (W56)
   window-d.py <arm> <dir> --go-ahead <ref>         one arm: launch, capacity proof, re-gate
 
 Every window starts from the verified frozen launch, stops it, and ends by restoring and
@@ -25,6 +26,8 @@ PREVIOUS = ROOT / "inkling-equivalence-2"
 JAIL = ROOT / "offline-root"
 W53_PREFLIGHT_SHA = "3a4408beec2aab4d3ddc4e99cd74885de0ee1047957d36f93fc7e398b9095687"
 PROBE_UNIT = "d-probe"
+# Windows made of probes: the mode names the plan in arms/ that probe.py runs.
+PLANS = {"probe": "probe-window", "diag": "dspark-diag-window"}
 IDLE = {"running": 0.0, "waiting": 0.0}
 LABEL = ("NVFP4 + SM89 patches; RFC-0058 A failed under gate/3, coding 3/4; "
          "D cleared via Patch 5 op-test + fixture-v2")
@@ -34,8 +37,8 @@ def tool(directory, script, *args):
     return (*WRAPPER, str(directory / "equivalence" / script), *map(str, args))
 
 
-def probe_names(plan=HERE / "arms" / "probe-window.json"):
-    probes = json.loads(Path(plan).read_text())["probes"]
+def probe_names(plan="probe-window"):
+    probes = json.loads((HERE / "arms" / f"{plan}.json").read_text())["probes"]
     names = [probe["name"] for probe in probes]
     if probes[-1]["kind"] != "frozen" or len(set(names)) != len(names):
         raise ValueError("the probe window must end on the frozen launch")
@@ -49,9 +52,9 @@ def arm_file(name):
     return arm
 
 
-def probe_stages(directory, names):
+def probe_stages(directory, names, plan="probe-window"):
     """One in-container command per probe, in the window's order; the last restores the frozen launch."""
-    return [(name, tool(directory, "probe.py", name, directory)) for name in names]
+    return [(name, tool(directory, "probe.py", "--plan", plan, name, directory)) for name in names]
 
 
 def arm_stages(directory, arm):
@@ -85,7 +88,7 @@ def check_directory(mode, directory):
 
 def stage(mode):
     """Copy the committed tools into a new mode-700 workbench directory. Requires a clean tools tree."""
-    if mode != "probe":
+    if mode not in PLANS:
         arm_file(mode)
     repo = subprocess.check_output(("git", "-C", str(HERE), "rev-parse", "--show-toplevel"), text=True).strip()
     dirty = subprocess.check_output(("git", "-C", repo, "status", "--porcelain", "--", "tools/equivalence"),
@@ -142,8 +145,9 @@ def boundary(guards):
 
 
 def run(mode, directory, go_ahead, dry_run=False):
-    arm = None if mode == "probe" else arm_file(mode)
-    stages = probe_stages(directory, probe_names()) if arm is None else arm_stages(directory, arm)
+    arm = None if mode in PLANS else arm_file(mode)
+    stages = (probe_stages(directory, probe_names(PLANS[mode]), PLANS[mode]) if arm is None
+              else arm_stages(directory, arm))
     runtime_tool = lambda *args: tool(directory, "arm_runtime.py", *args)  # noqa: E731
     baseline = (tool(directory, "dspark_greedy.py", "baseline", directory)
                 if arm and "greedy-token-match" in arm["regate"] else None)
@@ -255,7 +259,7 @@ def run(mode, directory, go_ahead, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("mode", help="stage, probe, or an arm name from arms/")
+    parser.add_argument("mode", help="stage, probe, diag, or an arm name from arms/")
     parser.add_argument("directory", help="the staged private directory, or the mode to stage")
     parser.add_argument("--go-ahead", help="reference to the lead's explicit GPU approval")
     parser.add_argument("--dry-run", action="store_true", help="print the stages and run nothing")

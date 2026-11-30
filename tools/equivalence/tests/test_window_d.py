@@ -26,7 +26,20 @@ class Stages(unittest.TestCase):
         stages = scripts(window_d.probe_stages(directory, names))
         self.assertEqual([name for name, _ in stages], names)
         for name, tail in stages:
-            self.assertEqual(tail, (f"{directory}/equivalence/probe.py", name, str(directory)))
+            self.assertEqual(tail, (f"{directory}/equivalence/probe.py", "--plan", "probe-window", name,
+                                    str(directory)))
+
+    def test_diagnostic_window_runs_both_launches_then_restores(self):
+        directory = PurePosixPath("/models/results/d-diag.AbC123")
+        plan = window_d.PLANS["diag"]
+        names = window_d.probe_names(plan)
+        self.assertEqual(names, ["nospec-8448", "dspark-8448", "frozen"])
+        for name, tail in scripts(window_d.probe_stages(directory, names, plan)):
+            self.assertEqual(tail, (f"{directory}/equivalence/probe.py", "--plan", "dspark-diag-window", name,
+                                    str(directory)))
+        self.assertEqual(window_d.check_directory("diag", directory), directory)
+        with self.assertRaises(ValueError):
+            window_d.check_directory("diag", PurePosixPath("/models/results/d-probe.AbC123"))
 
     def test_arm_regate_follows_the_d_plan_order(self):
         directory = PurePosixPath("/models/results/d-prefill-chunk-1280.AbC123")

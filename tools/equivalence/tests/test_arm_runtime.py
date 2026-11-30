@@ -81,7 +81,7 @@ class LaunchScript(unittest.TestCase):
 class ArmFiles(unittest.TestCase):
     def test_every_committed_arm_changes_exactly_its_declared_field(self):
         self.assertEqual({path.stem for path in arm_runtime.ARMS.glob("*.json")},
-                         {*ARM_NAMES, "probe-window", "capacity-prompt"})
+                         {*ARM_NAMES, "probe-window", "dspark-diag-window", "capacity-prompt"})
         fields = set()
         for name in ARM_NAMES:
             with self.subTest(arm=name):
