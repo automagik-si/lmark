@@ -69,3 +69,43 @@ nice -n 15 /models/engines/vllm/.venv/bin/python "$output/equivalence/gate2_run.
 Run `python3 -B tools/equivalence/window2.py <control-path>` from the build host with the owner go-ahead. The window teacher-forces the control on the gate/1 continuation, runs Q8 coding at 8,192 tokens, then restores and verifies the agent-serving unit. It submits NVFP4 coding only if Q8 qualified.
 
 After the window ends, run `python3 -B "$output/equivalence/gate2.py" "$source" "$output"` inside gpu-workbench. The scorer uses nearest-rank p95 and writes `result.json` in the gate/2 directory. Exit codes 0, 1 and 2 mean pass, differs and inconclusive.
+
+## Run an RFC-0058 D window
+
+`runtime.py`, `gate.py` and `window.py` are pinned by the frozen gate/1 manifest, so they are never edited. The arm
+delta lives in `arm_runtime.py`, which reuses `runtime.py` for the frozen launch.
+
+| File | Role |
+| --- | --- |
+| `arms/<name>.json` | One declared arm: field, baseline, candidate, RFC-0009 class, the one unit variable that changes, and the argv delta the pinned launch script builds from it. `arm_runtime.py` refuses a file whose declared delta is not what the script builds. |
+| `arms/probe-window.json` | The ordered probe window with the D plan's prediction for each launch. |
+| `arms/capacity-prompt.json` | Digests of the frozen 262,080-token admission prompt. The prompt itself is in the workbench at `/models/results/d-capacity-prompt/prompt.json`. |
+| `arm_runtime.py` | `launch --arm`, `snapshot --arm` (capacity proof 1 and 2; fails unless argv differs from the frozen argv by exactly the declared field), `restore` (always the frozen launch), `ready`. |
+| `capacity.py` | Capacity proof 3 and 4: one admission request and peak card memory. Also the page arithmetic of the D plan. `capacity.py freeze` renders the prompt (CPU only). |
+| `probe.py` | One launch of the probe window: startup KV line or refusal text, peak card memory, effective config, argv. |
+| `dspark_greedy.py` | DSpark greedy token-ID match, with the baseline-reproduction precondition. |
+| `gate3.py --arm-candidate --arm-snapshot` | Scores rows collected on an arm against the frozen reference and Q4 control. Formula and bars are unchanged. |
+| `fixture-v2/run.py` | In a `<d-ARM.id>/fixture-v2` directory it accepts the arm's declared delta and scores against the frozen Q8 arm. |
+| `window-d.py` | The guarded window on the build host. |
+
+Every window needs the lead's go, starts from the verified frozen launch and ends by restoring and verifying it.
+Nothing here times a run. Every D result carries the label "NVFP4 + SM89 patches; RFC-0058 A failed under gate/3,
+coding 3/4; D cleared via Patch 5 op-test + fixture-v2".
+
+```bash
+# Probe window (D plan item 1 and lead ruling 1): seven boots, one DSpark diagnostic at 8,448, no timing.
+R=$(python3 -B tools/equivalence/window-d.py stage probe)
+python3 -B tools/equivalence/window-d.py probe "$R" --go-ahead <lead message>
+
+# One arm: launch, capacity proof, gate/3 (a), fixture-v2, and for DSpark the greedy token-ID match.
+R=$(python3 -B tools/equivalence/window-d.py stage prefill-chunk-1280)
+python3 -B tools/equivalence/window-d.py prefill-chunk-1280 "$R" --go-ahead <lead message>
+```
+
+`stage` copies the committed tools into a new mode-700 directory `/models/results/d-<mode>.<id>` and refuses a dirty
+`tools/equivalence`. `--dry-run` prints the stages and runs nothing. A probe that is refused at startup is a
+reading and exits 0; its refusal text is in `<probe>.json` and the whole launch log in `<probe>.serve.log`.
+
+Run the tests from this directory with `python3 -B -m unittest tests.test_gate2 tests.test_gate3
+tests.test_arm_runtime tests.test_capacity tests.test_dspark_greedy tests.test_probe tests.test_window_d`, and from
+`fixture-v2` with `PYTHONPATH=.. python3 -B -m unittest test_collection test_confidence test_detector test_arm`.
