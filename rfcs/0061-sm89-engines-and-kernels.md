@@ -78,3 +78,25 @@ Identical to RFC-0060:
 
 `docs/reports/2026-12-01-w61-sm89-engines-kernels-report.md`: full results for 61A, 61B, and 61C, exact failure logs
 for anything that refuses/OOMs, restore verification receipts, and a recommendation summary for the owner.
+
+## Results (2026-12-01)
+
+Recorded in `docs/reports/2026-12-01-w61-sm89-engines-kernels-report.md` (workbench dir `/models/results/w61-20261201/`):
+- **61A (`ninfer-all` SM89, BF16 KV):** Boots cleanly (`8–12 s`), passes coding sanity; DFlash2 delivers `+95%` over
+  ninfer baseline (`67.1` vs `34.5 tok/s` short, `37.6` vs `24.9` at 95k). However, pipeline split is unsupported and
+  `--tensor-parallel` puts all attention/KV/`lm_head` on GPU 0 (`15.6` vs `8.0 GiB`; `126–138 W` vs `58–77 W`), capping
+  BF16 context at `100k c=1` (`8k c=4` = `95.3 tok/s` steady) — decisively behind vLLM TP2+EP2.
+- **61B (`SGLang` SM89, `SGLANG_SM89_AS_SM90=1`):** With `--disable-prefill-cuda-graph`, both `triton` and `flashinfer`
+  load NVFP4 + Marlin experts cleanly, then fail CuTe DSL PTX assembly at `inkling2_cute_utils.py:346` (`griddepcontrol`
+  requires `sm_90+`; Nov 28 patch disabled PDL only in Triton, not CuTe DSL).
+- **61C (`vLLM` SM89 non-destructive overlays, zero edits to frozen 6 patches):**
+  - **K2 (`LMARK_SM89_NO_TMA=1` + `BATCH=2048` on C200, `KV_BYTES=4.32e9`):** Eliminated the Hopper TMA crash and set a
+    new overall peak of **`298.48 tok/s` steady decode median (peak `310.63 tok/s`)**, **`185.24 tok/s` batch** at 16
+    streams (`TTFT p50/p95: 17.28/31.30 s`), `89.27 tok/s` steady at 95k (`TTFT 50.87 s`), `683 / 664 MiB` startup
+    headroom.
+  - **K1 (`LMARK_SM89_LL_GEMM=1`):** Works natively on SM89 (`-4.9%` at plain `M=1`, `+2.9%` at `c=4`, `+3.6%` at 95k;
+    on C200 `87.7` median / `91.2` peak at `c=1`, `285.6` / `291.1` at `c=16`, `77.3` at 95k).
+  - **K3 (`--async-scheduling` on C200, `KV_BYTES=4.45e9`):** Boots cleanly (`203,451 @ 1.02x`, headroom `585 / 566 MiB`),
+    parity with `no-async` (`85.1` / `285.5` / `70.5 tok/s`).
+- **Frozen `serve-agent` restored and verified after every window** (final invocation `bf3be6ba...`, config SHA
+  `f3c768c1...`, KV `277,692 @ 1.06x`, `untouched: true`).
