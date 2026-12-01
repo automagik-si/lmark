@@ -34,7 +34,7 @@ def _sm89_or_sm120(platform) -> bool:
     return bool(
         platform.is_device_capability_family(120)
         or platform.is_device_capability_family(89)
-        or platform.has_device_capability(89)
+        or (platform.has_device_capability(89) and not platform.has_device_capability(90))
     )
 
 

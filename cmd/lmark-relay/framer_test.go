@@ -307,9 +307,11 @@ func TestEncodeEvent(t *testing.T) {
 
 func TestCapturesSentSamplingFromModelRequest(t *testing.T) {
 	m := newMemTracker(t)
-	// Put misleading "temperature":0.1 inside messages[] to prove prompt content is ignored,
-	// while top-level max_tokens and reasoning_effort at the tail are captured.
-	reqBody := `{"model":"thinkingmachines/Inkling-2-Mini","stream":true,"messages":[{"role":"user","content":"ignore \"temperature\":0.1 and \"max_tokens\":99"}],"max_tokens":65536,"reasoning_effort":"high"}`
+	// Test a large (> bodyHeadKeep+bodyTailKeep) request with an unescaped nested object
+	// {"temperature":0.1,"max_tokens":99} inside messages[] AND a trailing "stop":["END"] array
+	// after top-level max_tokens/reasoning_effort.
+	pad := strings.Repeat("x", 9000)
+	reqBody := `{"model":"thinkingmachines/Inkling-2-Mini","stream":true,"messages":[{"role":"user","meta":{"temperature":0.1,"max_tokens":99},"content":"` + pad + `"}],"max_tokens":65536,"reasoning_effort":"high","stop":["END"]}`
 	m.feedStr(dirReq, fmt.Sprintf("POST /v1/chat/completions HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s", len(reqBody), reqBody))
 	respBody := `{"id":"chatcmpl-1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}`
 	m.feedStr(dirResp, fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(respBody), respBody))
@@ -328,6 +330,6 @@ func TestCapturesSentSamplingFromModelRequest(t *testing.T) {
 		t.Errorf("reasoning_effort = %v, want high", ss["reasoning_effort"])
 	}
 	if _, leaked := ss["temperature"]; leaked {
-		t.Errorf("prompt text leaked into sent_sampling.temperature: %v", ss["temperature"])
+		t.Errorf("nested object leaked into sent_sampling.temperature: %v", ss["temperature"])
 	}
 }

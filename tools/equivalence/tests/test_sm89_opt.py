@@ -36,10 +36,12 @@ class SM89OptTests(unittest.TestCase):
         self.assertFalse(changed_90)
         self.assertEqual(linear_mod_90.TMA_MIN_TOKENS, 2048)
 
-    def test_sm89_predicate_accepts_89_and_120_rejects_80(self):
+    def test_sm89_predicate_accepts_89_and_120_rejects_80_90_100(self):
         self.assertTrue(sm89._sm89_or_sm120(_FakePlatform(89)))
         self.assertTrue(sm89._sm89_or_sm120(_FakePlatform(120)))
         self.assertFalse(sm89._sm89_or_sm120(_FakePlatform(80)))
+        self.assertFalse(sm89._sm89_or_sm120(_FakePlatform(90)))
+        self.assertFalse(sm89._sm89_or_sm120(_FakePlatform(100)))
 
 
 if __name__ == "__main__":

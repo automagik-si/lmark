@@ -102,8 +102,10 @@ VLLM_BIN="$VENV_DIR/bin/vllm"
 
 # Check / apply SM89 patches if profile requests them
 if [[ "${NEEDS_SM89_PATCHES:-0}" == "1" ]]; then
-  if [[ "$DRY_RUN" == "1" || "$APPLY_PATCHES" == "0" ]]; then
+  if [[ "$DRY_RUN" == "1" ]]; then
     echo "[check] SM89 patches required (NEEDS_SM89_PATCHES=1)"
+  elif [[ "$APPLY_PATCHES" == "0" ]]; then
+    python3 "$ROOT/patches/vllm-sm89/apply_patches.py" --venv "$VENV_DIR" --check
   else
     python3 "$ROOT/patches/vllm-sm89/apply_patches.py" --venv "$VENV_DIR"
   fi

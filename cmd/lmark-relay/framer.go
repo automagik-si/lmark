@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -111,13 +112,119 @@ type reqRecord struct {
 	SSEDone        bool          `json:"sse_done,omitempty"`
 }
 
+// topLevelTailSlice returns the suffix of a (possibly head-truncated) JSON object
+// starting after any unmatched '[' or '{' from the truncated interior, stripping
+// nested [...] and {...} values so only root-level scalar fields remain.
+func topLevelTailSlice(t []byte) []byte {
+	end := bytes.LastIndexByte(t, '}')
+	if end <= 0 {
+		return nil
+	}
+	// Walk backwards from before the closing '}' keeping bytes at root object depth (0).
+	// Stop as soon as depth drops below 0 (entering an unmatched truncated container).
+	depth := 0
+	inStr := false
+	rev := make([]byte, 0, end)
+	for i := end - 1; i >= 0; i-- {
+		c := t[i]
+		if inStr {
+			if c == '"' {
+				bs := 0
+				for j := i - 1; j >= 0 && t[j] == '\\'; j-- {
+					bs++
+				}
+				if bs%2 == 0 {
+					inStr = false
+				}
+			}
+			if depth == 0 {
+				rev = append(rev, c)
+			}
+			continue
+		}
+		if c == '"' {
+			inStr = true
+			if depth == 0 {
+				rev = append(rev, c)
+			}
+			continue
+		}
+		if c == ']' || c == '}' {
+			depth++
+			continue
+		}
+		if c == '[' || c == '{' {
+			if depth == 0 {
+				break
+			}
+			depth--
+			continue
+		}
+		if depth == 0 {
+			rev = append(rev, c)
+		}
+	}
+	for l, r := 0, len(rev)-1; l < r; l, r = l+1, r-1 {
+		rev[l], rev[r] = rev[r], rev[l]
+	}
+	return rev
+}
+
 func extractSentSampling(head, tail []byte) *sentSampling {
 	if len(head) == 0 && len(tail) == 0 {
 		return nil
 	}
-	// Restrict scans to top-level regions outside "messages" / "tools" arrays so prompt text cannot match.
+	// Fast path: when head is the complete JSON object, unmarshal top-level keys directly.
+	var top map[string]json.RawMessage
+	if len(head) > 0 && json.Unmarshal(head, &top) == nil && top != nil {
+		var s sentSampling
+		found := false
+		readFloat := func(key string) *float64 {
+			raw, ok := top[key]
+			if !ok {
+				return nil
+			}
+			var v float64
+			if json.Unmarshal(raw, &v) == nil {
+				found = true
+				return &v
+			}
+			return nil
+		}
+		s.Temperature = readFloat("temperature")
+		s.TopP = readFloat("top_p")
+		s.TopK = readFloat("top_k")
+		s.MinP = readFloat("min_p")
+		if raw, ok := top["max_tokens"]; ok {
+			var v int64
+			if json.Unmarshal(raw, &v) == nil {
+				s.MaxTokens = &v
+				found = true
+			}
+		}
+		if raw, ok := top["reasoning_effort"]; ok {
+			var sv string
+			if json.Unmarshal(raw, &sv) == nil && sv != "" {
+				s.ReasoningEffort = sv
+				found = true
+			} else {
+				var fv float64
+				if json.Unmarshal(raw, &fv) == nil {
+					s.ReasoningEffort = strconv.FormatFloat(fv, 'f', -1, 64)
+					found = true
+				}
+			}
+		}
+		if !found {
+			return nil
+		}
+		return &s
+	}
+
+	// Truncated large request: scan top-level head before "messages"/"tools"/"prompt",
+	// plus root-level scalar fields in tail (ignoring nested arrays/objects like "stop":[...]).
 	h := head
-	for _, marker := range [][]byte{[]byte(`"messages"`), []byte(`"tools"`)} {
+	for _, marker := range [][]byte{[]byte(`"messages"`), []byte(`"tools"`), []byte(`"prompt"`)} {
 		if idx := bytes.Index(h, marker); idx >= 0 {
 			h = h[:idx]
 		}
@@ -126,9 +233,7 @@ func extractSentSampling(head, tail []byte) *sentSampling {
 	if len(t) > bodyTailKeep {
 		t = t[len(t)-bodyTailKeep:]
 	}
-	if idx := bytes.LastIndexByte(t, ']'); idx >= 0 {
-		t = t[idx+1:]
-	}
+	t = topLevelTailSlice(t)
 	var buf []byte
 	buf = append(buf, h...)
 	buf = append(buf, ' ')

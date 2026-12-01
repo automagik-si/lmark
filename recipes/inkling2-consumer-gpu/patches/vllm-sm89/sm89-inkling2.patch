@@ -59,7 +59,7 @@
  from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheLayerConfig
  
  from .ops.sconv import sconv_seq_metadata
-@@ -203,6 +208,32 @@
+@@ -203,6 +208,29 @@
              head_size_v=0,  # all 4 streams packed into head_size
              dtype=self._dtype,
          )

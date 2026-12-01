@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""RFC-0060 / RFC-0061 combined output throughput and per-card power benchmark.
+"""Combined output throughput and per-card power benchmark for Inkling-2-Mini.
 
 Sends N simultaneous OpenAI-compatible streaming chat-completion requests with
 distinct realistic coding prompts (short ~4,000 tokens and long ~95,000 tokens),
 samples `nvidia-smi` at <= 200 ms per card, scrapes Prometheus speculative-decoding
 and preemption counters when exposed, and inspects the engine log delta.
 
-Stdlib-only so it runs identically on the build host (Python 3.14) and inside
-gpu-workbench (vLLM Python 3.12).
+Stdlib-only so it runs identically on any Linux/macOS host or inside a vLLM venv.
 """
 from __future__ import annotations
 
@@ -31,7 +30,7 @@ import urllib.parse
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parent.parent
+REPO_ROOT = HERE
 FIXTURE_V2_MANIFEST = HERE / "fixture-v2" / "manifest.json"
 DEFAULT_MODEL = "thinkingmachines/Inkling-2-Mini"
 
@@ -104,18 +103,18 @@ def percentile(values: list[float], pct: float) -> float | None:
 
 
 def _collect_source_corpus(repo_root: Path) -> list[tuple[str, str]]:
-    """Collect deterministic realistic Go & Python source files from the repo."""
+    """Collect deterministic realistic source files from `repo_root` (works standalone)."""
     entries: list[tuple[str, str]] = []
-    for rel_dir in ("internal", "cmd", "tools/equivalence"):
-        base = repo_root / rel_dir
-        if not base.exists():
-            continue
+    search_dirs = [repo_root / d for d in ("internal", "cmd", "tools/equivalence") if (repo_root / d).exists()]
+    if not search_dirs:
+        search_dirs = [repo_root]
+    for base in search_dirs:
         for path in sorted(base.rglob("*")):
             if not path.is_file():
                 continue
-            if path.suffix not in (".go", ".py"):
+            if path.suffix not in (".go", ".py", ".sh", ".md"):
                 continue
-            if "__pycache__" in path.parts:
+            if "__pycache__" in path.parts or ".git" in path.parts:
                 continue
             try:
                 text = path.read_text(encoding="utf-8", errors="replace")
@@ -142,7 +141,7 @@ def _slice_corpus(
 ) -> tuple[str, int]:
     """Slice `target_chars` of realistic code starting at `start_char_offset` across corpus."""
     if not corpus:
-        raise ValueError("source corpus is empty; pass --repo-root pointing to lmark")
+        raise ValueError("source corpus is empty; pass --repo-root pointing to a directory with source files")
     blocks: list[str] = []
     for rel, text in corpus:
         blocks.append(f"\n// === FILE: {rel} ===\n{text}\n")

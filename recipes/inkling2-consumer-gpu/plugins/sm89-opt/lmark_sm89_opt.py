@@ -1,7 +1,6 @@
-"""RFC-0061C non-destructive vLLM SM89 kernel optimization plugin overlay.
+"""Non-destructive vLLM SM89 kernel optimization plugin overlay (`vllm.general_plugins`).
 
-Loaded exclusively via PYTHONPATH (`vllm.general_plugins`) by RFC-0061C transient
-units; zero files in vLLM site-packages are modified. Each lever is opt-in via
+Loaded via PYTHONPATH with zero edits to vLLM site-packages. Each lever is opt-in via
 environment variables so it can be benchmarked independently:
 
 - `LMARK_SM89_LL_GEMM=1`: enables `use_qkv_bmm` and `use_sm12x_bf16_ll_gemm`
@@ -34,7 +33,7 @@ def _sm89_or_sm120(platform) -> bool:
     return bool(
         platform.is_device_capability_family(120)
         or platform.is_device_capability_family(89)
-        or platform.has_device_capability(89)
+        or (platform.has_device_capability(89) and not platform.has_device_capability(90))
     )
 
 

@@ -511,13 +511,13 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 				}
 				matched := false
 				for i, a := range aux {
-					if usedAux[i] || x.TStart == nil || x.TEnd == nil || a.Start == nil || a.End == nil {
+					if usedAux[i] || x.TStart == nil || x.TEnd == nil || a.Start == nil || a.End == nil || a.Output == nil {
 						continue
 					}
 					if *x.TStart > *a.End+2 || *x.TEnd < *a.Start-2 {
 						continue
 					}
-					if a.Output != nil && (x.Usage == nil || x.Usage.CompletionTokens == nil || *x.Usage.CompletionTokens != *a.Output) {
+					if x.Usage == nil || x.Usage.CompletionTokens == nil || *x.Usage.CompletionTokens != *a.Output {
 						continue
 					}
 					usedAux[i] = true
