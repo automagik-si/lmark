@@ -21,9 +21,13 @@ frozen daily engine, DSpark route C at 262,144 tokens with 4 sequences, and DSpa
 - **Combined, 2026-11-28 campaign** (`ops-notes/gpu-host-state-20261126.md`, vLLM with the same model and patches but
   `MAX_LEN` 8,448, KV 4.38 GiB per card, async scheduling on, no DSpark): total tok/s at 1/4/8/16/32 streams was
   51.3 / 95.2 / 118.8 / 148.8 / 146.8 at 4k context and 42.6 / 69.6 / 82.0 / 88.5 / 89.5 at 8k. Both were KV-bound
-  (98-100%). In the llama.cpp runs of that campaign the cards drew 50 to 70 W of 165 W. No power reading exists for
-  vLLM or DSpark. Nothing has been measured at 262,144 with more than one stream.
-- **Where one token's time goes** (W52, frozen engine): 18.99 ms at 8,192 and 27.51 ms at 150,000; TP and EP
+  (98-100%). In the llama.cpp runs of that campaign the cards drew 50 to 70 W of 165 W. On vLLM only whole-run
+  averages exist: the timed task-1 runs (0.1, series B, D59 runs 2-5) average 171-184 W for both cards, 84-93 W per
+  card (51-57% of 165 W), prefill, tool and idle time included (card energy / wall time; experiment ledger 7.7). No
+  per-phase or multi-stream power reading exists, and nothing has been measured at 262,144 with more than two
+  requests in flight.
+- **Where one token's time goes** (W52, frozen engine, traced; its unprofiled controls read 18.19 / 27.07 ms): 18.99 ms
+  at 8,192 and 27.51 ms at 150,000; TP and EP
   collectives about 1.3 ms; MoE 3.35 ms; sampling 1.9 ms; attention and other GPU work 7.4 / 16.1 ms; unresolved
   4.9 / 4.7 ms. One DSpark draft-and-verify step costs 38.1 ms against 17.0 ms for a plain step (W56).
 - **Memory arithmetic** (`tools/equivalence/capacity.py`, predictions, not readings): at 262,144 DSpark route C needs
