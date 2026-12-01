@@ -89,5 +89,7 @@ func recordServing(dir string, facts serving.Facts, endIssue string, miss *servi
 	if endIssue != "" {
 		miss.Add("serving.models_endpoint", endIssue)
 	}
-	return serving.Block(facts, models, miss), nil
+	block := serving.Block(facts, models, miss)
+	serving.ApplySentSampling(block, filepath.Join(dir, RelayLogPath), miss)
+	return block, nil
 }

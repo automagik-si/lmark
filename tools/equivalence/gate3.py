@@ -76,22 +76,35 @@ def score_prompt(key, reference, comparison, tau):
     return positions
 
 
+HIGH_RESIDUAL_BAR = 0.25
+
+
 def summarize(positions, tau):
     both_floored = 0
     comparison_only = []
     invalid = []
+    max_ref_residual = 0.0
+    high_residual = 0
     for row in positions:
         if "invalid" in row:
             invalid.append(row)
-        elif row["comparison_residual"] < tau:
-            if row["reference_residual"] < tau:
-                both_floored += 1
-            else:
-                comparison_only.append(row["reference_residual"])
+        else:
+            ref_res = row["reference_residual"]
+            if ref_res > max_ref_residual:
+                max_ref_residual = ref_res
+            if ref_res > HIGH_RESIDUAL_BAR:
+                high_residual += 1
+            if row["comparison_residual"] < tau:
+                if ref_res < tau:
+                    both_floored += 1
+                else:
+                    comparison_only.append(ref_res)
     return gate2.summary(positions) | {
         "both_floored": both_floored,
         "comparison_only_floored": len(comparison_only),
         "largest_reference_residual_comparison_only": max(comparison_only, default=None),
+        "max_reference_residual": max_ref_residual,
+        "high_residual_positions": high_residual,
         "invalid_positions": invalid,
     }
 

@@ -5,6 +5,7 @@
 package serving
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -478,6 +479,100 @@ func Block(f Facts, models map[string]any, miss *Missing) map[string]any {
 		}
 	}
 	return s
+}
+
+// ApplySentSampling populates serving.sampling.sent from the first observed `sent_sampling`
+// object recorded in the run's lmark-relay JSONL log, updating missing reasons accurately.
+func ApplySentSampling(block map[string]any, relayLogPath string, miss *Missing) {
+	if block == nil || relayLogPath == "" {
+		return
+	}
+	f, err := os.Open(relayLogPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	type samplingWire struct {
+		Temperature     *float64 `json:"temperature"`
+		TopP            *float64 `json:"top_p"`
+		TopK            *float64 `json:"top_k"`
+		MinP            *float64 `json:"min_p"`
+		MaxTokens       *int64   `json:"max_tokens"`
+		ReasoningEffort string   `json:"reasoning_effort"`
+	}
+	type relayLine struct {
+		Ev           string        `json:"ev"`
+		Method       string        `json:"method"`
+		SentSampling *samplingWire `json:"sent_sampling"`
+	}
+	var found *samplingWire
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		var rl relayLine
+		if json.Unmarshal(sc.Bytes(), &rl) != nil {
+			continue
+		}
+		if rl.Ev == "req" && rl.Method == "POST" && rl.SentSampling != nil {
+			found = rl.SentSampling
+			break
+		}
+	}
+	if found == nil {
+		return
+	}
+	sampling, ok := block["sampling"].(map[string]any)
+	if !ok {
+		return
+	}
+	sent, ok := sampling["sent"].(map[string]any)
+	if !ok {
+		return
+	}
+	vals := map[string]any{
+		"temperature": nil,
+		"top_p":       nil,
+		"top_k":       nil,
+		"min_p":       nil,
+		"max_tokens":  nil,
+	}
+	if found.Temperature != nil {
+		vals["temperature"] = *found.Temperature
+	}
+	if found.TopP != nil {
+		vals["top_p"] = *found.TopP
+	}
+	if found.TopK != nil {
+		vals["top_k"] = *found.TopK
+	}
+	if found.MinP != nil {
+		vals["min_p"] = *found.MinP
+	}
+	if found.MaxTokens != nil {
+		vals["max_tokens"] = *found.MaxTokens
+	}
+	for k, v := range vals {
+		sent[k] = v
+	}
+	sampling["source"] = "server_default from generation_config.json; sent captured on the wire by lmark-relay"
+	if miss == nil {
+		return
+	}
+	// Replace stale "not captured on the wire" entries for serving.sampling.sent.*
+	kept := miss.Entries[:0]
+	for _, entry := range miss.Entries {
+		field, _ := entry["field"].(string)
+		if strings.HasPrefix(field, "serving.sampling.sent.") {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	miss.Entries = kept
+	for _, k := range []string{"temperature", "top_p", "top_k", "min_p", "max_tokens"} {
+		if sent[k] == nil {
+			miss.Add("serving.sampling.sent."+k, "not sent on the wire by the harness; engine default applies")
+		}
+	}
 }
 
 // UnitState is the systemd state of the engine unit from the facts (for the record's logs).

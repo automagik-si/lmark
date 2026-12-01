@@ -73,6 +73,7 @@ From the synthesis Conditions:
 | [0058](0058-serving-equivalence-and-decode-profile.md) | Serving-stack equivalence and decode profile | Equivalence gate of the NVFP4 stack against a Q8 or BF16 reference before any speed work; where each decoded token's time goes at 8k and 150k context; the knob order for 0.2 | 0006, 0009, 0010 | Accepted |
 | [0059](0059-dspark-at-256k.md) | DSpark at 262,144 tokens as a new system row | Fit the DSpark drafter at 256k on two 16 GB cards (route A: fewer sequences and more KV; route B: conv-tail), gate its quality, time task 1 on it as a new system against series B | 0006, 0009, 0010, 0058 | Accepted |
 | [0060](0060-combined-throughput-and-power.md) | Combined output speed and card power | Total output tok/s and card power by simultaneous streams on the frozen engine, DSpark at 262,144 (4 sequences) and DSpark at 200,000 with more sequences; then levers toward the 165 W limit. Diagnostic, no row | 0058, 0059 | Accepted |
+| [0061](0061-sm89-engines-and-kernels.md) | SM89 alternative engines and vLLM kernel overlays | Benchmark unmeasured `ninfer-all` SM89 (DSpark & DFlash2), SM89-patched `SGLang`, and non-destructive vLLM SM89 overlays (`ll_gemm_sm120`/`qkv_bmm`, TMA guard + `BATCH >= 2048`, async scheduling). Diagnostic, no row | 0058, 0059, 0060 | Accepted |
 | [0011](0011-trace-replay.md) | Trace replay (optional) | Excluded from the first speed loop. Later diagnostic use requires correlation with held-out real runs | 0006 | Draft (stub) |
 
 - **Comparability:** times compare only within the same task version, system row, serving block and omp version.
@@ -301,7 +302,7 @@ Where the evidence did not settle a question, the synthesis made it a ship test 
 - Full RFCs, 0.1: [0001](0001-versioning-and-comparability.md), [0002](0002-run-record-v1.md),
   [0003](0003-clean-room-run-protocol.md), [0004](0004-task-01-starter-kit-v1.md), [0005](0005-run-sandbox.md),
   [0006](0006-process-and-serving-telemetry.md), [0007](0007-owner-preview.md)
-- Full RFCs, 0.2: [0008](0008-app-gate-v1.md), [0009](0009-serving-tuning-protocol.md), [0010](0010-stability-bar.md), [0058](0058-serving-equivalence-and-decode-profile.md), [0059](0059-dspark-at-256k.md), [0060](0060-combined-throughput-and-power.md)
+- Full RFCs, 0.2: [0008](0008-app-gate-v1.md), [0009](0009-serving-tuning-protocol.md), [0010](0010-stability-bar.md), [0058](0058-serving-equivalence-and-decode-profile.md), [0059](0059-dspark-at-256k.md), [0060](0060-combined-throughput-and-power.md), [0061](0061-sm89-engines-and-kernels.md)
 - Full RFCs, 0.3: [0012](0012-probe-framework.md), [0013](0013-task-01-probes-v1.md), [0014](0014-score-contract-v1.md), [0015](0015-integrity-scan-v1.md)
 - Full RFCs, 0.6: [0021](0021-bootstrap-site-and-untrusted-output-serving.md), [0022](0022-arena-protocol-and-backend.md), [0023](0023-arena-rating.md)
 - Full RFCs, 0.7: [0024](0024-m5-pro-protocol.md), [0025](0025-app-efficiency-and-performance-layer.md)

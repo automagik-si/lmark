@@ -262,15 +262,43 @@ func TestSummarizeNotExclusive(t *testing.T) {
 	if !strings.Contains(reasons["telemetry.preemptions"], "not exclusive") || !strings.Contains(reasons["telemetry.energy.card_j"], "another workload") {
 		t.Errorf("reasons %v", reasons)
 	}
-	// tokens fall back to session.jsonl; relay requests only where the response id is in the sessions
+	// tokens fall back to session.jsonl; relay requests keep primary turns (by responseId)
+	// and auxiliary session entries (matched by time + output tokens), while excluding foreign relay traffic.
 	if got := num(t, b, "tokens.input"); got != 2400 {
 		t.Errorf("tokens.input %v", got)
 	}
-	if got := num(t, b, "requests.count"); got != 3 {
-		t.Errorf("requests.count %v (title has no responseId in the session)", got)
+	if got := num(t, b, "requests.count"); got != 4 {
+		t.Errorf("requests.count %v, want 4 (3 primary + 1 auxiliary title)", got)
 	}
 	if !strings.HasPrefix(get(b, "sources").(map[string]any)["tokens.input"].(string), "omp") {
 		t.Error("tokens.input source")
+	}
+}
+
+func TestSummarizeNotExclusiveKeepsCompactionAndDropsForeignRelay(t *testing.T) {
+	f, mainPath := buildRun(t, scenario{relay: true, collectors: true, foreignPOSTs: 2})
+	// Inject a genuinely foreign request into the relay log that is absent from session.jsonl.
+	f.relayEv(map[string]any{"ev": "req", "t": f.t0 + 42.0, "c": 7, "n": 1, "method": "POST",
+		"path": "/v1/chat/completions", "status": 200, "t_start": f.t0 + 40.0, "t_sent": f.t0 + 40.001,
+		"t_resp": f.t0 + 40.01, "t_first_body": f.t0 + 40.5, "t_end": f.t0 + 42.0,
+		"req_body": 1000, "resp_body": 500, "complete": true, "id": "chatcmpl-FOREIGN", "finish_reason": "stop",
+		"sse_done": true, "usage": map[string]any{"prompt_tokens": 500, "completion_tokens": 999, "total_tokens": 1499}})
+	b, _ := summarizeFixture(t, f, []string{mainPath})
+	if get(b, "exclusive") != false {
+		t.Fatalf("exclusive = %v, want false", get(b, "exclusive"))
+	}
+	// Run has 3 primary requests + 1 auxiliary title (20 out); foreign request (999 out) must be dropped.
+	if got := num(t, b, "requests.count"); got != 4 {
+		t.Fatalf("requests.count = %v, want 4", got)
+	}
+	items := get(b, "requests.items").([]any)
+	sumOut := 0.0
+	for _, raw := range items {
+		m := raw.(map[string]any)
+		sumOut += m["output_tokens"].(float64)
+	}
+	if !near(sumOut, 1220, 1e-6) {
+		t.Errorf("sum(requests.items.output_tokens) = %v, want 1220 (foreign 999 dropped, auxiliary 20 kept)", sumOut)
 	}
 }
 

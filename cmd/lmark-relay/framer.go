@@ -43,6 +43,12 @@ const (
 var (
 	idRE     = regexp.MustCompile(`"id"\s*:\s*"([^"]{1,120})"`)
 	finishRE = regexp.MustCompile(`"finish_reason"\s*:\s*"([a-z_]{1,40})"`)
+	maxTokRE = regexp.MustCompile(`"(?:max_tokens|max_completion_tokens)"\s*:\s*(\d{1,12})`)
+	tempRE   = regexp.MustCompile(`"temperature"\s*:\s*(-?\d+(?:\.\d+)?)`)
+	topPRE   = regexp.MustCompile(`"top_p"\s*:\s*(-?\d+(?:\.\d+)?)`)
+	topKRE   = regexp.MustCompile(`"top_k"\s*:\s*(-?\d+(?:\.\d+)?)`)
+	minPRE   = regexp.MustCompile(`"min_p"\s*:\s*(-?\d+(?:\.\d+)?)`)
+	effortRE = regexp.MustCompile(`"reasoning_effort"\s*:\s*(?:"([^"]{1,32})"|(\d+(?:\.\d+)?))`)
 	usageREs = func() (m [5]*regexp.Regexp) {
 		for i, k := range usageKeys {
 			m[i] = regexp.MustCompile(`"` + k + `"\s*:\s*(\d{1,15})`)
@@ -53,6 +59,15 @@ var (
 
 var usageKeys = [5]string{"prompt_tokens", "completion_tokens", "cached_tokens", "reasoning_tokens", "total_tokens"}
 
+type sentSampling struct {
+	Temperature     *float64 `json:"temperature,omitempty"`
+	TopP            *float64 `json:"top_p,omitempty"`
+	TopK            *float64 `json:"top_k,omitempty"`
+	MinP            *float64 `json:"min_p,omitempty"`
+	MaxTokens       *int64   `json:"max_tokens,omitempty"`
+	ReasoningEffort string   `json:"reasoning_effort,omitempty"`
+}
+
 // request is one HTTP request and its response.
 type request struct {
 	n                                 int
@@ -60,6 +75,7 @@ type request struct {
 	status                            int
 	tStart, tSent, tResp, tBody, tEnd epoch
 	reqBody, respBody                 int64
+	reqHead, reqTail                  []byte // request body head/tail kept for top-level sampling params
 	head, tail                        []byte // response body: first bodyHeadKeep bytes, last bodyTailKeep..2x bytes
 	done                              bool
 	auditModel                        bool
@@ -75,23 +91,87 @@ type usage struct {
 }
 
 type reqRecord struct {
-	N              int     `json:"n"`
-	Method         *string `json:"method"`
-	Path           *string `json:"path"`
-	Status         *int    `json:"status"`
-	TStart         epoch   `json:"t_start"`
-	TSent          epoch   `json:"t_sent"`
-	TResp          epoch   `json:"t_resp"`
-	TFirstBody     epoch   `json:"t_first_body"`
-	TEnd           epoch   `json:"t_end"`
-	ReqBody        int64   `json:"req_body"`
-	RespBody       int64   `json:"resp_body"`
-	Complete       bool    `json:"complete"`
-	ID             string  `json:"id,omitempty"`
-	AnsweringModel string  `json:"answering_model,omitempty"`
-	Usage          *usage  `json:"usage,omitempty"`
-	FinishReason   string  `json:"finish_reason,omitempty"`
-	SSEDone        bool    `json:"sse_done,omitempty"`
+	N              int           `json:"n"`
+	Method         *string       `json:"method"`
+	Path           *string       `json:"path"`
+	Status         *int          `json:"status"`
+	TStart         epoch         `json:"t_start"`
+	TSent          epoch         `json:"t_sent"`
+	TResp          epoch         `json:"t_resp"`
+	TFirstBody     epoch         `json:"t_first_body"`
+	TEnd           epoch         `json:"t_end"`
+	ReqBody        int64         `json:"req_body"`
+	RespBody       int64         `json:"resp_body"`
+	Complete       bool          `json:"complete"`
+	ID             string        `json:"id,omitempty"`
+	AnsweringModel string        `json:"answering_model,omitempty"`
+	SentSampling   *sentSampling `json:"sent_sampling,omitempty"`
+	Usage          *usage        `json:"usage,omitempty"`
+	FinishReason   string        `json:"finish_reason,omitempty"`
+	SSEDone        bool          `json:"sse_done,omitempty"`
+}
+
+func extractSentSampling(head, tail []byte) *sentSampling {
+	if len(head) == 0 && len(tail) == 0 {
+		return nil
+	}
+	// Restrict scans to top-level regions outside "messages" / "tools" arrays so prompt text cannot match.
+	h := head
+	for _, marker := range [][]byte{[]byte(`"messages"`), []byte(`"tools"`)} {
+		if idx := bytes.Index(h, marker); idx >= 0 {
+			h = h[:idx]
+		}
+	}
+	t := tail
+	if len(t) > bodyTailKeep {
+		t = t[len(t)-bodyTailKeep:]
+	}
+	if idx := bytes.LastIndexByte(t, ']'); idx >= 0 {
+		t = t[idx+1:]
+	}
+	var buf []byte
+	buf = append(buf, h...)
+	buf = append(buf, ' ')
+	buf = append(buf, t...)
+
+	var s sentSampling
+	found := false
+	parseFloat := func(re *regexp.Regexp) *float64 {
+		ms := re.FindAllSubmatch(buf, -1)
+		if len(ms) == 0 {
+			return nil
+		}
+		v, err := strconv.ParseFloat(string(ms[len(ms)-1][1]), 64)
+		if err != nil {
+			return nil
+		}
+		found = true
+		return &v
+	}
+	s.Temperature = parseFloat(tempRE)
+	s.TopP = parseFloat(topPRE)
+	s.TopK = parseFloat(topKRE)
+	s.MinP = parseFloat(minPRE)
+	if ms := maxTokRE.FindAllSubmatch(buf, -1); len(ms) > 0 {
+		if v, err := strconv.ParseInt(string(ms[len(ms)-1][1]), 10, 64); err == nil {
+			s.MaxTokens = &v
+			found = true
+		}
+	}
+	if ms := effortRE.FindAllSubmatch(buf, -1); len(ms) > 0 {
+		last := ms[len(ms)-1]
+		if len(last[1]) > 0 {
+			s.ReasoningEffort = string(last[1])
+			found = true
+		} else if len(last[2]) > 0 {
+			s.ReasoningEffort = string(last[2])
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	return &s
 }
 
 func strOrNull(s string) *string {
@@ -111,6 +191,9 @@ func (r *request) record() reqRecord {
 	}
 	if r.auditModel && r.status/100 == 2 && r.done {
 		rec.AnsweringModel = answeringModel(r.head, r.respBody)
+	}
+	if r.method == "POST" && modelPath(r.path) {
+		rec.SentSampling = extractSentSampling(r.reqHead, r.reqTail)
 	}
 	if m := idRE.FindSubmatch(r.head); m != nil {
 		rec.ID = string(m[1])
@@ -302,10 +385,24 @@ func (t *tracker) body(d dir, b []byte, now epoch) {
 		return
 	}
 	if d == dirReq {
-		if t.uploading != nil {
-			t.uploading.reqBody += int64(len(b))
-			if c := t.uploading.capture; c != nil {
+		if r := t.uploading; r != nil {
+			r.reqBody += int64(len(b))
+			if c := r.capture; c != nil {
 				c.request.Write(b)
+			}
+			if r.method == "POST" && modelPath(r.path) {
+				if room := bodyHeadKeep - len(r.reqHead); room > 0 {
+					r.reqHead = append(r.reqHead, b[:min(room, len(b))]...)
+				}
+				if len(b) >= bodyTailKeep {
+					r.reqTail = append(r.reqTail[:0], b[len(b)-bodyTailKeep:]...)
+				} else {
+					r.reqTail = append(r.reqTail, b...)
+					if len(r.reqTail) > 2*bodyTailKeep {
+						n := copy(r.reqTail, r.reqTail[len(r.reqTail)-bodyTailKeep:])
+						r.reqTail = r.reqTail[:n]
+					}
+				}
 			}
 		}
 		return

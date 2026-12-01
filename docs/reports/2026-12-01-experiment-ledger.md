@@ -1389,3 +1389,48 @@ TP all-reduces 0.65 / 0.65 ms; EP combine 0.61 / 0.61 ms; CPU scheduler 0.20 / 0
 - D59 run 1 engine-side fields (energy, KV peak, preemptions, cache hit): null because the run was not exclusive.
 - gpu-unlock on real AD106 cards: never tested; the mapping of the six patch digests to files is not in the lines read.
 - DSpark adaptive verification: not checked on the nightly.
+
+## 11. Audit corrections (2026-12-01, Gemini 4 Neon High)
+
+An independent read-only audit (`sandbagging-audit`) against primary SQLite traces, 1 Hz `nvidia-smi.csv` files,
+workbench logs, and live `omp` wire traffic found the following corrections to sections 3–10 above:
+
+1. **Roofline arithmetic (sections 6 S5, 7.1):** The `~340 tok/s (~3 ms)` short-context and `~90 tok/s` 150k non-spec
+   estimates assumed `~3B` active parameters. From `/models/nvfp4/config.json` and `README.md:104`, Inkling-2-Mini runs
+   48 layer visits per token (`5.4B` effective active params) with unquantized BF16 attention (`1,291.7 MB/card`) and
+   BF16 `lm_head` (`463.2 MB/card`), plus EP=2 MoE traffic (`1,171.2 MB/card` at `5.094` expected max experts/card) and
+   KV (`218.1 MB/card` @ 8k; `2,541.5 MB/card` @ 150k). True GDDR6 (288 GB/s) per-card traffic floors are **`10.92 ms`
+   (`91.6 tok/s`) @ 8k** and **`18.98 ms` (`52.7 tok/s`) @ 150k**.
+2. **W52 per-rank kernel breakdown (section 7.5):** Direct SQLite query on
+   `/models/results/w52-decode.ZgWF6M/w46-8192-trace.sqlite` (`CUPTI_ACTIVITY_KIND_KERNEL`, 65 decode tokens × 2 ranks)
+   shows W52's overlap-only attribution hid ~2 ms/tok of collectives in "Unresolved" and hid 5.61 ms/tok of fallback
+   BF16 `cuBLAS gemvx` inside "Attention":
+   - `cuBLAS internal::gemvx::kernel` + `cutlass_80_wmma` (non-`lm_head` BF16 linears): **`5.61 ms/tok/rank`**
+     (`ll_gemm_sm120.py` gates `use_sm12x_bf16_ll_gemm` and `use_qkv_bmm` on CC 120 only, excluding SM89).
+   - `humming` NVFP4/MXFP8 MoE: **`4.21 ms/tok/rank`**.
+   - `ncclDevKernel_AllReduce_Sum_bf16_RING_LL` (`3.05 ms/tok/rank`; `2.99 ms` GPU 0, `3.56 ms` GPU 1 incl. AllGather) +
+     `AllGather` (`0.23 ms/tok/rank`): **`3.28–3.79 ms/tok`** total collectives (2.5–2.9× higher than W52's `1.26 ms`).
+   - `lm_head` BF16->FP32: **`1.69 ms/tok/rank`**; `_rel_attention_kernel` @ 8k: **`1.15 ms/tok/rank`**.
+   - Inter-step GPU idle gaps from `--no-async-scheduling`: **`0.832 ms` mean** (67 gaps > 0.5 ms over 65 decode tokens).
+3. **Asymmetric PCIe links (section "How to read this file"):** `nvidia-smi` inside `gpu-workbench` shows GPU 0
+   (`0000:04:00.0`) runs at **PCIe Gen 3 x4** (~3.9 GB/s theoretical, B550 chipset `PHB`) while GPU 1 (`0000:2B:00.0`)
+   runs at **PCIe Gen 4 x8** (~15.8 GB/s). Persistence mode is `Disabled` on both cards.
+4. **Existing 1 Hz peak-power CSVs (sections 7.7, 10.2):** All 9 timed run directories contain
+   `artifacts/telemetry/nvidia-smi.csv` (1 Hz), recording `p50` power `87.2–92.6 W`, `p95` `102.3–109.7 W`, **peak
+   `110.9–114.3 W`**, and **`p50` GPU utilization `94–100%`** (`max 100%`). Single-stream decode saturates GDDR6
+   bandwidth at ~90–114 W; higher power requires multi-stream batching or larger prefill chunks.
+5. **Existing Phase A `vt03–vt05` logs (sections 3 E15, 10.2):** `/models/logs/exp-vt03-kv62-s64.txt` (OOM at 6.2 GB
+   KV), `/models/logs/exp-vt04-kv56-s64.txt` (**`159.5 tok/s` @ 4k C=32**, **`93.9 tok/s` @ 8k C=32**, 0 errors), and
+   `/models/logs/exp-vt05-tail-kv56.txt` (booted with `140,536` KV tokens) exist on disk inside `gpu-workbench`.
+6. **`D59/1` non-exclusive compaction drop (sections 6 R7/S5):** On `!engUse`, `internal/telemetry/summary.go` dropped
+   `D59/1`'s 3 compaction requests (`31,029` output tokens, `852 s` wall, lacking `responseId`), leaving `350` items vs
+   `353` `relay_post_requests` and inflating `D59/1` decode rate to `92.3 tok/s` vs `84.8–87.8 tok/s` on exclusive runs
+   `D59/2–5` (all-5 weighted `87.2 tok/s`). Fixed in `internal/telemetry/summary.go`.
+7. **Unbenchmarked SM89 engines & latent TMA crash (sections 3 notes, 8):** `SGLang` was patched with
+   `SGLANG_SM89_AS_SM90=1` at 14:03 UTC on 2026-11-28 (8 h *after* its last log at 06:01) and never run post-patch;
+   `ninfer-all` SM89 tarball + `Inkling-2-Mini-UD-Q8_K_XL-ninfer-v3.ninfer` (with `dspark` and `dflash2`) were never
+   extracted or run; `vllm/models/inkling2/nvidia/ops/linear.py:165` invokes Hopper TMA `_k_group_tma_kernel` whenever
+   `tokens >= 2048` without an SM89 capability guard. Addressed in **RFC-0061**.
+8. **Daily profile downgrade (section 4):** `~/.omp/profiles/inkling/agent/models.yml` set `defaultLevel: medium` (0.7
+   vs native 0.9) and `maxTokens: 16384` (truncating long turns in `B/1`, `B/2`, `B/3`, `D59/3`). Fixed to `high` and
+   `65536` on 2026-12-01.

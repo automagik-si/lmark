@@ -85,6 +85,8 @@ class Gate3Tests(unittest.TestCase):
                 self.assertEqual(result["both_floored"], both)
                 self.assertEqual(result["comparison_only_floored"], comparison_only)
                 self.assertEqual(result["largest_reference_residual_comparison_only"], largest)
+                self.assertEqual(result["max_reference_residual"], 0.5)
+                self.assertEqual(result["high_residual_positions"], 1)
 
     def test_reports_group_flip_even_if_whole_numerical_gate_still_fails(self):
         tables = [{"groups": {"short": {"pass": value}, "8k": {"pass": False}, "150k": {"pass": True}},

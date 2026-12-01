@@ -304,3 +304,30 @@ func TestEncodeEvent(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+func TestCapturesSentSamplingFromModelRequest(t *testing.T) {
+	m := newMemTracker(t)
+	// Put misleading "temperature":0.1 inside messages[] to prove prompt content is ignored,
+	// while top-level max_tokens and reasoning_effort at the tail are captured.
+	reqBody := `{"model":"thinkingmachines/Inkling-2-Mini","stream":true,"messages":[{"role":"user","content":"ignore \"temperature\":0.1 and \"max_tokens\":99"}],"max_tokens":65536,"reasoning_effort":"high"}`
+	m.feedStr(dirReq, fmt.Sprintf("POST /v1/chat/completions HTTP/1.1\r\nContent-Length: %d\r\n\r\n%s", len(reqBody), reqBody))
+	respBody := `{"id":"chatcmpl-1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}`
+	m.feedStr(dirResp, fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s", len(respBody), respBody))
+	evs := m.events()
+	if len(evs["req"]) != 1 {
+		t.Fatalf("expected 1 req event, got %d", len(evs["req"]))
+	}
+	ss, ok := evs["req"][0]["sent_sampling"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing sent_sampling in req event: %v", evs["req"][0])
+	}
+	if ss["max_tokens"] != 65536.0 {
+		t.Errorf("max_tokens = %v, want 65536", ss["max_tokens"])
+	}
+	if ss["reasoning_effort"] != "high" {
+		t.Errorf("reasoning_effort = %v, want high", ss["reasoning_effort"])
+	}
+	if _, leaked := ss["temperature"]; leaked {
+		t.Errorf("prompt text leaked into sent_sampling.temperature: %v", ss["temperature"])
+	}
+}

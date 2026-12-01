@@ -492,9 +492,39 @@ func summarize(cx *ctx, t0, tEnd float64, sessionPaths []string) (*Block, []Miss
 	if cx.relay != nil && len(cx.relay.events) > 0 {
 		rel := cx.relay.requests(t0-1, tEnd)
 		if !engUse {
+			// When the engine is not exclusive, keep relay requests matched either by responseId
+			// (primary turns) or by time window and output tokens to an auxiliary session entry
+			// lacking a responseId (e.g. compaction:handoff, title). Unmatched foreign requests
+			// on a shared relay remain excluded.
+			var aux []sessRequest
+			for _, r := range runReqs {
+				if r.ResponseID == "" {
+					aux = append(aux, r)
+				}
+			}
+			usedAux := make([]bool, len(aux))
 			var keep []relayReq
 			for _, x := range rel {
 				if _, ok := byID[x.ID]; ok && x.ID != "" {
+					keep = append(keep, x)
+					continue
+				}
+				matched := false
+				for i, a := range aux {
+					if usedAux[i] || x.TStart == nil || x.TEnd == nil || a.Start == nil || a.End == nil {
+						continue
+					}
+					if *x.TStart > *a.End+2 || *x.TEnd < *a.Start-2 {
+						continue
+					}
+					if a.Output != nil && (x.Usage == nil || x.Usage.CompletionTokens == nil || *x.Usage.CompletionTokens != *a.Output) {
+						continue
+					}
+					usedAux[i] = true
+					matched = true
+					break
+				}
+				if matched {
 					keep = append(keep, x)
 				}
 			}
