@@ -181,3 +181,32 @@ Report `docs/reports/2026-11-30-w59-conv-tail-fix-report.md`; evidence `/models/
 - **Limit**: the pool holds 1.00x of a full request, so only one long context stays cached at a time.
 - **Series**: pinned worktree `series-02-d59` (runner `e3f4499` + `7dfa8f37` adding only the system file), binary
   `cd2b369b...`, script `~/.local/share/lmark/lead/series-d59.sh` (`e968b362...`), dry run passed (worker and lead).
+
+## Series D59 result (2026-11-30 19:10 to 2026-12-01 03:07 UTC): 1.92x faster than series B, 4 of 5 gated
+
+Terminal `seat-8d2ca3` (`series-d59.sh 5`, started by the owner), runner `e3f4499` + `7dfa8f37`, fixed route C launch as
+`serve-agent`, log `~/.local/share/lmark/lead/series-d59-20261130.log`, engine dir `/models/results/d-series-d59.DLwe2g`.
+Runs `01-viewer/omp-19.2.1_inkling-2-mini_nvfp4-dspark_think-high/1..5`. Label as in the W59 section.
+
+| Run | Wall time | End | App gate | Output tokens | Compactions | Decode tok/s |
+|---|---|---|---|---|---|---|
+| 1 (not exclusive: owner's seat-235ed3 worked ~1 min at 19:35Z) | 5,091.7 s | done | pass | 294,574 | 2 | 92.3 |
+| 2 | 7,050.1 s | done | pass | 395,700 | 2 | 84.8 |
+| 3 | 4,997.7 s | done | pass | 299,218 | 2 | 85.9 |
+| 4 | 5,661.6 s | done | pass | 336,064 | 2 | 87.8 |
+| 5 | 4,971.0 s | **blocked** | **fail** (egress 12) | 287,091 | 2 | 86.2 |
+
+- **Completed and gated: 4 of 5. Median 5,376.6 s (1 h 29 min 37 s), MAD 332.0 s**, min 4,997.7, max 7,050.1,
+  output-token median 317,641. Series B: median 10,346.3 s, MAD 1,043.6 s, 3 of 3. **1.92x faster**; the difference
+  (4,969.7 s) is far above the larger MAD. Without the non-exclusive run 1: n=3, median 5,661.6 s, MAD 663.9 s.
+- Decode speed (request telemetry, requests >= 64 output tokens, first token to end): 85-92 tok/s per run against
+  B's 37 tok/s weighted; DSpark holds ~90 tok/s at 150k+ context where B falls to 33.
+- **Run 5**: the app was built, then the agent tried `git commit`, found no git identity in the jail and called omp's
+  `ask` tool for a name and email, so the runner ended it as blocked (waits for human input). Its app gate failed
+  only on egress: each of the two builds made 6 denied connection attempts (2 unix, 4 non-loopback); every other
+  check passed. Runs 1-4 had no egress.
+- **RFC-0010 stability: not met.** The declared block of 5 is broken by run 5; runs 1-4 have CV 0.166 (bar 0.10) and
+  worst-to-best 1.41 (bar 1.25); no soak ran. The spread follows how much the model writes (run 2: 395,700 tokens),
+  not the engine (decode 85-92 tok/s on every run).
+- Comparability: system against system (DSpark output differs from the target's greedy output; route C changes
+  `MAX_SEQS` and the KV layout); not an RFC-0009 tuning verdict. Adopting it for daily use is the owner's decision.
