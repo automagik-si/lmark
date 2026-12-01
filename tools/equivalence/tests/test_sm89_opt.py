@@ -43,6 +43,20 @@ class SM89OptTests(unittest.TestCase):
         self.assertFalse(sm89._sm89_or_sm120(_FakePlatform(90)))
         self.assertFalse(sm89._sm89_or_sm120(_FakePlatform(100)))
 
+    def test_ada_two_stage_applies_on_sm89_only(self):
+        orig = object()
+        mod89 = types.SimpleNamespace(k_group_partials=orig)
+        self.assertTrue(sm89.apply_ada_two_stage(mod89, _FakePlatform(89)))
+        self.assertIsNot(mod89.k_group_partials, orig)
+
+        mod90 = types.SimpleNamespace(k_group_partials=orig)
+        self.assertFalse(sm89.apply_ada_two_stage(mod90, _FakePlatform(90)))
+        self.assertIs(mod90.k_group_partials, orig)
+
+        mod120 = types.SimpleNamespace(k_group_partials=orig)
+        self.assertFalse(sm89.apply_ada_two_stage(mod120, _FakePlatform(120)))
+        self.assertIs(mod120.k_group_partials, orig)
+
 
 if __name__ == "__main__":
     unittest.main()

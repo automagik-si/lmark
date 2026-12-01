@@ -151,6 +151,10 @@ func (j Jail) Env() map[string]string {
 		"TMPDIR":                   HomeIn + "/tmp",
 		"npm_config_cache":         HomeIn + "/.npm",
 		"PLAYWRIGHT_BROWSERS_PATH": PlaywIn,
+		"GIT_AUTHOR_NAME":          "lmark-agent",
+		"GIT_AUTHOR_EMAIL":         "agent@lmark.local",
+		"GIT_COMMITTER_NAME":       "lmark-agent",
+		"GIT_COMMITTER_EMAIL":      "agent@lmark.local",
 	}
 	if j.RegistryPort != 0 {
 		env["npm_config_registry"] = "http://127.0.0.1:" + strconv.Itoa(j.RegistryPort) + "/"
