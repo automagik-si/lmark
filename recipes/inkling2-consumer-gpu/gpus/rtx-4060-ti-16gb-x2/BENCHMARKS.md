@@ -11,6 +11,7 @@
 
 | Profile | `MAX_LEN` | `MAX_SEQS` | `KV_BYTES` | Startup KV Line | Full Admission Request | Peak VRAM (GPU 0 / 1) | Headroom (bar >= 150 MiB) |
 |---|---:|---:|---:|---|---|---:|---:|
+| `200k-dspark-s16-b2048` | 200,000 | 16 | `4,320,000,000` | `200,547 tokens (1.00x)` | `199,936` tokens PASS (6/6) | `15,828 / 15,844 MiB` | **`171 / 152 MiB`** |
 | `200k-dspark-s16` | 200,000 | 16 | `4,110,000,000` | `200,575 tokens (1.00x)` | `199,936` tokens PASS (6/6) | `15,300 / 15,316 MiB` | **`699 / 680 MiB`** |
 | `262k-dspark-s4` | 262,144 | 4 | `5,250,000,000` | `262,438 tokens (1.00x)` | `262,080` tokens PASS | `15,708 / 15,724 MiB` | **`291 / 272 MiB`** |
 | `262k-nospec-s16` | 262,144 | 16 | `5,600,000,000` | `277,692 tokens (1.06x)` | `262,080` tokens PASS | `15,334 / 15,350 MiB` | **`665 / 646 MiB`** |

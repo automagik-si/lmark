@@ -5,7 +5,7 @@ Community-maintained, **one-command deployment** and verified serving recipes fo
 ## Quick Start (1 command)
 
 ```bash
-git clone <repo-url> inkling2-consumer-gpu && cd inkling2-consumer-gpu
+git clone https://github.com/namastex888/inkling-consumer-inference.git && cd inkling-consumer-inference
 ./deploy.sh --model-dir /path/to/Inkling-2-Mini-NVFP4 --venv /path/to/vllm/.venv
 ```
 
@@ -25,7 +25,7 @@ Preview the exact command without launching:
 
 ## Verified Consumer GPU Leaderboard (BF16 KV only)
 
-All rows below are measured on realistic 4k coding prompts (`1,024` output tokens, `temperature=1.0`, `reasoning_effort=high`, 3 repeats for baseline/200k/262k profiles and 2 repeats for `200k-dspark-s16-b2048` startup-verified overlay) and 95k long-context coding prompts, with `<= 200 ms` `nvidia-smi` power telemetry.
+All rows below are measured on realistic 4k coding prompts (`1,024` output tokens, `temperature=1.0`, `reasoning_effort=high`, 3 repeats for baseline/200k/262k profiles and 2 repeats for `200k-dspark-s16-b2048` — all four profiles passed full-context admission proofs) and 95k long-context coding prompts, with `<= 200 ms` `nvidia-smi` power telemetry.
 
 | GPU Rig | Profile | Context | Max Seqs | Spec Decode | 1-stream (4k / 95k) | Peak Steady (Streams) | Peak Batch | Card Power (steady / peak) | Folder |
 |---|---|---:|---:|---|---:|---:|---:|---:|---|
