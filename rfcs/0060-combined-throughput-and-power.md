@@ -104,3 +104,17 @@ line 277,692 at 1.06x). No polling: `hc wait`, background commands with completi
 
 `docs/reports/<date>-w60-throughput-report.md`: the matrix per arm and level, power and clocks, the C200 fit readings,
 restore evidence, and one owner-facing paragraph in Portuguese for `docs/reports/para-o-dono.md`.
+
+## Section 1 Results (2026-12-01)
+
+Recorded in `docs/reports/2026-12-01-w60-throughput-report.md` (workbench dir `/models/results/w60-20261201/`):
+- **Arm C200 (`MAX_LEN=200000`, `MAX_SEQS=16`, `KV_BYTES=4.11e9`)** booted with `200,575` KV tokens (`1.00x`) and
+  passed the `199,936`-token admission proof (`6/6` checks, peak VRAM `15,300 / 15,316 MiB`, headroom `699 / 680 MiB`).
+- **Peak steady decode (short 4k, 16 streams):** Arm F `256.78 tok/s` (`173.52` batch) vs Arm C200 **`284.97 tok/s`**
+  (**`183.46`** batch); at 8 streams Arm C queued behind `MAX_SEQS=4` (`128.38` batch, TTFT p95 `39.95 s`) while Arm
+  C200 reached **`236.60 tok/s`** steady (`157.60` batch, +30% steady over F).
+- **Long context (95k, 1 / 2 streams steady):** Arm F `41.30 / 56.67`, Arm C `73.13 / 106.41`, Arm C200 `71.02 / 98.78`.
+- **Power & clocks (200 ms `nvidia-smi`):** zero thermal or power-cap throttling; cards stay at max boost
+  (`2,775–2,790 / 2,744–2,760 MHz`, 92–100% util) drawing `82–94 W` steady decode and `101–105 W` peak during 95k
+  prefill (`BATCH=1024`). Section 2 levers and alternative SM89 engines proceed under **RFC-0061**.
+- **Restore verified:** invocation `d2c8f695...`, config SHA `f3c768c1...`, KV `277,692 @ 1.06x`, `untouched: true`.
