@@ -1,12 +1,17 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"os"
-	"strconv"
+	"os/signal"
 	"strings"
+	"syscall"
+
+	"github.com/charmbracelet/bubbles/key"
+	"github.com/charmbracelet/huh"
+	"github.com/charmbracelet/huh/spinner"
+	"github.com/charmbracelet/lipgloss"
 
 	"automagik.si/lmark/internal/client"
 	"automagik.si/lmark/internal/config"
@@ -18,8 +23,93 @@ import (
 	"automagik.si/lmark/internal/tasks"
 )
 
+var (
+	styleBrand = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#0B1120")).
+			Background(lipgloss.Color("#F59E0B")).
+			Padding(0, 1)
+
+	styleTitle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#F8FAFC"))
+
+	styleMuted = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#94A3B8"))
+
+	styleAccent = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#38BDF8"))
+
+	stylePass = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#052E16")).
+			Background(lipgloss.Color("#4ADE80")).
+			Padding(0, 1)
+
+	styleFail = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("#450A0A")).
+			Background(lipgloss.Color("#F87171")).
+			Padding(0, 1)
+
+	styleCard = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#334155")).
+			Padding(0, 2).
+			MarginTop(1).
+			MarginBottom(1)
+
+	styleHeaderCard = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#F59E0B")).
+			Padding(0, 2).
+			MarginTop(1).
+			MarginBottom(1)
+)
+
+func lmarkTheme() *huh.Theme {
+	t := huh.ThemeCharm()
+	amber := lipgloss.Color("#F59E0B")
+	cyan := lipgloss.Color("#38BDF8")
+	slate := lipgloss.Color("#94A3B8")
+	white := lipgloss.Color("#F8FAFC")
+
+	t.Focused.Base = t.Focused.Base.BorderForeground(amber)
+	t.Focused.Title = t.Focused.Title.Foreground(amber).Bold(true)
+	t.Focused.Description = t.Focused.Description.Foreground(slate)
+	t.Focused.SelectSelector = lipgloss.NewStyle().Foreground(amber).Bold(true).SetString("▸ ")
+	t.Focused.SelectedOption = t.Focused.SelectedOption.Foreground(white).Bold(true)
+	t.Focused.UnselectedOption = t.Focused.UnselectedOption.Foreground(slate)
+	t.Focused.TextInput.Cursor = t.Focused.TextInput.Cursor.Foreground(cyan)
+	t.Focused.TextInput.Prompt = t.Focused.TextInput.Prompt.Foreground(amber)
+	t.Focused.FocusedButton = t.Focused.FocusedButton.Background(amber).Foreground(lipgloss.Color("#0B1120")).Bold(true)
+	return t
+}
+
+func lmarkKeyMap() *huh.KeyMap {
+	km := huh.NewDefaultKeyMap()
+	km.Quit = key.NewBinding(
+		key.WithKeys("ctrl+c", "esc"),
+		key.WithHelp("esc/ctrl+c", "quit"),
+	)
+	return km
+}
+
+func runForm(ctx context.Context, groups ...*huh.Group) error {
+	return huh.NewForm(groups...).
+		WithTheme(lmarkTheme()).
+		WithKeyMap(lmarkKeyMap()).
+		RunWithContext(ctx)
+}
+
+func renderBanner() {
+	line1 := styleBrand.Render("LMARK") + "  " + styleTitle.Render("Universal AI Coding Agent Benchmark")
+	line2 := styleMuted.Render("↑/↓ navigate · / filter · enter select · esc / ctrl+c cancel")
+	fmt.Println(styleHeaderCard.Render(line1 + "\n" + line2))
+}
+
 func runWizard(ctx context.Context) error {
-	in := bufio.NewReader(os.Stdin)
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -29,181 +119,387 @@ func runWizard(ctx context.Context) error {
 		return err
 	}
 
-	fmt.Println("\n┌───────────────────────────────────────────────┐")
-	fmt.Println("│  lmark — universal AI coding agent benchmark  │")
-	fmt.Println("└───────────────────────────────────────────────┘")
+	renderBanner()
 
-	// 1. Pick task
+	// 1. Pick benchmark task
 	taskList, _ := tasks.List()
-	fmt.Println("\n1) Choose a benchmark task:")
-	for i, t := range taskList {
-		fmt.Printf("   [%d] %-16s  %s\n", i+1, t.ID, t.Summary)
+	taskOpts := make([]huh.Option[string], 0, len(taskList)+1)
+	for _, t := range taskList {
+		summary := t.Summary
+		if len(summary) > 64 {
+			summary = summary[:61] + "..."
+		}
+		label := fmt.Sprintf("%-14s  %s", t.ID, styleMuted.Render(summary))
+		taskOpts = append(taskOpts, huh.NewOption(label, t.ID))
 	}
-	customIdx := len(taskList) + 1
-	fmt.Printf("   [%d] %-16s  Load a custom PROMPT.md file\n", customIdx, "custom")
+	taskOpts = append(taskOpts, huh.NewOption(fmt.Sprintf("%-14s  %s", "custom", styleMuted.Render("Load your own PROMPT.md file")), "__custom__"))
 
-	choice := promptInt(in, fmt.Sprintf("   Select [1-%d] (default 1): ", customIdx), 1, 1, customIdx)
+	selectedTaskID := ""
+	if len(taskList) > 0 {
+		selectedTaskID = taskList[0].ID
+	}
+
+	// 2. Detect installed harnesses
+	detected := harness.Detect()
+	harnessOpts := make([]huh.Option[string], 0, len(detected)+2)
+	defaultHarness := ""
+	for _, h := range detected {
+		if h.Installed {
+			if defaultHarness == "" {
+				defaultHarness = h.ID
+			}
+			meta := h.Path
+			if h.Version != "" {
+				meta = h.Version
+			}
+			label := fmt.Sprintf("%-10s  %s", h.ID, styleMuted.Render(meta))
+			harnessOpts = append(harnessOpts, huh.NewOption(label, h.ID))
+		}
+	}
+	harnessOpts = append(harnessOpts,
+		huh.NewOption(fmt.Sprintf("%-10s  %s", "custom", styleMuted.Render("Run any CLI command template")), "custom"),
+		huh.NewOption(fmt.Sprintf("%-10s  %s", "manual", styleMuted.Render("Create workspace and work in your IDE")), "manual"),
+	)
+	if cfg.DefaultHarness != "" {
+		for _, o := range harnessOpts {
+			if o.Value == cfg.DefaultHarness {
+				defaultHarness = cfg.DefaultHarness
+				break
+			}
+		}
+	}
+	if defaultHarness == "" {
+		defaultHarness = "custom"
+	}
+	selectedHarness := defaultHarness
+
+	if err := runForm(ctx,
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Choose a benchmark task").
+				Options(taskOpts...).
+				Value(&selectedTaskID),
+		),
+		huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("Choose an agent harness").
+				Description("Auto-detected coding agents on your PATH").
+				Options(harnessOpts...).
+				Value(&selectedHarness),
+		),
+	); err != nil {
+		return err
+	}
+
+	// Resolve task (prompt for file if custom)
 	var chosenTask tasks.Task
-	if choice == customIdx {
-		p := promptStr(in, "   Path to PROMPT.md: ", "")
-		chosenTask, err = tasks.Load(p)
+	if selectedTaskID == "__custom__" {
+		var promptPath string
+		if err := runForm(ctx, huh.NewGroup(
+			huh.NewInput().
+				Title("Path to PROMPT.md").
+				Placeholder("./my-task/PROMPT.md").
+				Value(&promptPath),
+		)); err != nil {
+			return err
+		}
+		chosenTask, err = tasks.Load(strings.TrimSpace(promptPath))
 		if err != nil {
 			return err
 		}
 	} else {
-		chosenTask = taskList[choice-1]
-	}
-
-	// 2. Pick harness (auto-detected on PATH)
-	detected := harness.Detect()
-	fmt.Println("\n2) Choose an agent harness:")
-	var options []struct {
-		id    string
-		label string
-	}
-	for _, h := range detected {
-		if h.Installed {
-			ver := ""
-			if h.Version != "" {
-				ver = " · " + h.Version
-			}
-			options = append(options, struct{ id, label string }{h.ID, fmt.Sprintf("%-8s (%s%s)", h.ID, h.Path, ver)})
+		chosenTask, err = tasks.Load(selectedTaskID)
+		if err != nil {
+			return err
 		}
 	}
-	options = append(options,
-		struct{ id, label string }{"custom", "custom   (run any CLI command template)"},
-		struct{ id, label string }{"manual", "manual   (create workspace & run in your IDE)"},
-	)
-	for i, o := range options {
-		fmt.Printf("   [%d] %s\n", i+1, o.label)
-	}
-	hChoice := promptInt(in, fmt.Sprintf("   Select [1-%d] (default 1): ", len(options)), 1, 1, len(options))
-	chosenHarness := options[hChoice-1].id
 
+	// If custom harness, ask for command template
 	var customCmd string
-	if chosenHarness == "custom" {
-		customCmd = promptStr(in, "   Command template (use {prompt} or {prompt_file}): ", "")
+	if selectedHarness == "custom" {
+		if err := runForm(ctx, huh.NewGroup(
+			huh.NewInput().
+				Title("Custom command template").
+				Description("Use {prompt} or {prompt_file} as placeholders").
+				Placeholder("my-agent --prompt {prompt}").
+				Value(&customCmd),
+		)); err != nil {
+			return err
+		}
 	}
 
-	// 3. Model (single clean prompt; handle defaults silently from config/$USER)
-	model := promptStr(in, "\n3) Model (Enter for harness default): ", "")
+	// 3. Pick model & reasoning effort (dropdown pickers for both!)
+	var model string
+	var effort string
+	if selectedHarness != "manual" {
+		var liveModels []harness.ModelOption
+		if selectedHarness == "agy" {
+			_ = spinner.New().
+				Title("Fetching available models from agy…").
+				Context(ctx).
+				Action(func() {
+					liveModels = harness.DetectModels(ctx, selectedHarness)
+				}).
+				Run()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		} else {
+			liveModels = harness.DetectModels(ctx, selectedHarness)
+		}
 
-	cfg.DefaultHarness = chosenHarness
+		modelOpts := make([]huh.Option[string], 0, len(liveModels)+2)
+		modelOpts = append(modelOpts, huh.NewOption("Harness default", ""))
+		for _, m := range liveModels {
+			modelOpts = append(modelOpts, huh.NewOption(m.Label, m.ID))
+		}
+		modelOpts = append(modelOpts, huh.NewOption("Custom model ID…", "__custom_model__"))
+
+		pick := cfg.DefaultModel
+		matched := false
+		for _, o := range modelOpts {
+			if o.Value == pick {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			pick = ""
+		}
+
+		effortOpts := []huh.Option[string]{
+			huh.NewOption("Default (harness / model default)", ""),
+			huh.NewOption("low", "low"),
+			huh.NewOption("medium", "medium"),
+			huh.NewOption("high", "high"),
+			huh.NewOption("xhigh", "xhigh"),
+			huh.NewOption("max", "max"),
+		}
+
+		modelHeight := len(modelOpts) + 2
+		if modelHeight > 12 {
+			modelHeight = 12
+		}
+
+		if err := runForm(ctx,
+			huh.NewGroup(
+				huh.NewSelect[string]().
+					Title("Choose a model").
+					Description("↑/↓ navigate · / to filter").
+					Height(modelHeight).
+					Options(modelOpts...).
+					Value(&pick),
+			),
+			huh.NewGroup(
+				huh.NewSelect[string]().
+					Title("Reasoning effort").
+					Description("↑/↓ navigate · Enter to select").
+					Options(effortOpts...).
+					Value(&effort),
+			),
+		); err != nil {
+			return err
+		}
+		if pick == "__custom_model__" {
+			if err := runForm(ctx, huh.NewGroup(
+				huh.NewInput().
+					Title("Model ID").
+					Placeholder("e.g. gemini-4-neon-high").
+					Value(&model),
+			)); err != nil {
+				return err
+			}
+		} else {
+			model = pick
+		}
+	}
+	model = strings.TrimSpace(model)
+	effort = strings.TrimSpace(effort)
+
+	cfg.DefaultHarness = selectedHarness
 	if model != "" {
 		cfg.DefaultModel = model
 	}
 	_ = config.Save(cfg)
 
-	fmt.Printf("\n▶ Launching %s in ~/.lmark/runs/%s/.../workspace\n", chosenHarness, chosenTask.ID)
+	displayModel := model
+	if displayModel == "" {
+		displayModel = "default"
+	}
+	displayEffort := effort
+	if displayEffort == "" {
+		displayEffort = "default"
+	}
+	summaryLines := []string{
+		fmt.Sprintf("%s  %s", styleMuted.Render("Task     "), styleTitle.Render(chosenTask.ID)),
+		fmt.Sprintf("%s  %s", styleMuted.Render("Harness  "), styleAccent.Render(selectedHarness)),
+		fmt.Sprintf("%s  %s", styleMuted.Render("Model    "), styleTitle.Render(displayModel)),
+		fmt.Sprintf("%s  %s", styleMuted.Render("Effort   "), styleTitle.Render(displayEffort)),
+		fmt.Sprintf("%s  %s", styleMuted.Render("Workspace"), styleMuted.Render(fmt.Sprintf("~/.lmark/runs/%s/.../workspace", chosenTask.ID))),
+	}
+	fmt.Println(styleCard.Render(strings.Join(summaryLines, "\n")))
+
+	// Execute agent inside live PTY HUD
 	bundle, err := runner.Execute(ctx, store, runner.RunRequest{
 		Task:      chosenTask,
 		User:      cfg.User,
-		Harness:   chosenHarness,
+		Harness:   selectedHarness,
 		Model:     model,
-		CustomCmd: customCmd,
+		Effort:    effort,
+		CustomCmd: strings.TrimSpace(customCmd),
 	})
 	if err != nil {
 		return err
 	}
-	fmt.Printf("\n✓ Finished %s in %.1fs (%d files, %d LOC)\n",
-		bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC)
 
-	// 4. Automatic post-run eval + showcase.mp4
-	fmt.Println("\n▶ Running automatic evaluation + full showcase video capture...")
-	ev, err := eval.Run(ctx, store, bundle.Meta.ID, eval.Options{})
-	if err != nil {
-		fmt.Printf("  Eval warning: %v\n", err)
-	} else {
-		printEvalSummary(ev)
-		bundle.Eval = &ev
+	// 4. Automatic evaluation + full showcase video capture
+	evalCtx, evalCancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	var ev runstore.EvalReport
+	var evErr error
+	_ = spinner.New().
+		Title("Evaluating build, tests, Chrome CDP & recording showcase.mp4…").
+		Context(evalCtx).
+		Action(func() {
+			ev, evErr = eval.Run(evalCtx, store, bundle.Meta.ID, eval.Options{})
+		}).
+		Run()
+	evalCancel()
+	if evalCtx.Err() != nil {
+		return evalCtx.Err()
 	}
 
-	// 5. Optional judge harness
-	if promptYesNo(in, "\nRun another agent harness as independent judge now? [y/N]: ", false) {
-		jh, jerr := pickJudgeHarnessInteractive()
-		if jerr == nil {
-			jm := promptStr(in, "   Judge model (Enter for harness default): ", "")
+	if evErr != nil {
+		fmt.Printf("\n%s  Eval error: %v\n", styleFail.Render("WARN"), evErr)
+	} else {
+		bundle.Eval = &ev
+		renderEvalCard(bundle.Meta, ev)
+	}
+
+	// 5. Post-run action menu (arrow keys, no y/N boilerplate)
+	for {
+		action := "view"
+		if err := runForm(ctx, huh.NewGroup(
+			huh.NewSelect[string]().
+				Title("What next?").
+				Options(
+					huh.NewOption("Open Leaderboard & Blind Video Arena  (lmark view)", "view"),
+					huh.NewOption("Run independent agent judge           (lmark judge)", "judge"),
+					huh.NewOption(fmt.Sprintf("Submit run + video to cloud           (%s)", cfg.CloudURL), "submit"),
+					huh.NewOption("Done (exit)", "done"),
+				).
+				Value(&action),
+		)); err != nil {
+			return err
+		}
+
+		switch action {
+		case "view":
+			srvCtx, srvCancel := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+			defer srvCancel()
+			return cmdServe(srvCtx, nil, true)
+		case "judge":
+			jh, jerr := pickJudgeHarnessInteractive(ctx)
+			if jerr != nil {
+				if jerr == huh.ErrUserAborted {
+					continue
+				}
+				fmt.Printf("%s  %v\n", styleFail.Render("WARN"), jerr)
+				continue
+			}
+			var jm string
+			_ = runForm(ctx, huh.NewGroup(
+				huh.NewInput().
+					Title("Judge model").
+					Description("Leave blank for harness default").
+					Placeholder("default").
+					Value(&jm),
+			))
 			jr, err := judge.Run(ctx, store, judge.Request{
 				RunID:        bundle.Meta.ID,
 				JudgeHarness: jh,
-				JudgeModel:   jm,
+				JudgeModel:   strings.TrimSpace(jm),
 				Yolo:         true,
 			})
 			if err != nil {
-				fmt.Printf("  Judge warning: %v\n", err)
+				fmt.Printf("%s  Judge error: %v\n", styleFail.Render("WARN"), err)
 			} else {
-				fmt.Printf("✓ Judge score: %.1f/100 — %s\n", jr.Overall, jr.Summary)
 				bundle.Judge = &jr
+				fmt.Println(styleCard.Render(fmt.Sprintf("%s  Judge score: %s\n%s",
+					stylePass.Render("JUDGED"),
+					styleTitle.Render(fmt.Sprintf("%.1f / 100", jr.Overall)),
+					styleMuted.Render(jr.Summary))))
 			}
+		case "submit":
+			var subRes client.SubmitResult
+			var subErr error
+			_ = spinner.New().
+				Title(fmt.Sprintf("Uploading run + showcase video to %s…", cfg.CloudURL)).
+				Context(ctx).
+				Action(func() {
+					subRes, subErr = client.Submit(cfg.CloudURL, cfg.CloudToken, bundle)
+				}).
+				Run()
+			if subErr != nil {
+				fmt.Printf("%s  Submit failed: %v\n", styleFail.Render("FAIL"), subErr)
+			} else {
+				fmt.Println(styleCard.Render(fmt.Sprintf("%s  Submitted to cloud\n%s",
+					stylePass.Render("LIVE"),
+					styleAccent.Render(subRes.URL))))
+			}
+		case "done":
+			return nil
 		}
 	}
-
-	// 6. Optional cloud submission
-	if promptYesNo(in, fmt.Sprintf("\nSubmit results + video to cloud (%s)? [y/N]: ", cfg.CloudURL), false) {
-		res, err := client.Submit(cfg.CloudURL, cfg.CloudToken, bundle)
-		if err != nil {
-			fmt.Printf("  Submit warning: %v\n", err)
-		} else {
-			fmt.Printf("✓ Submitted to cloud: %s\n", res.URL)
-		}
-	}
-
-	fmt.Println("\nNext: run `lmark view` to browse the leaderboard & vote in the Blind Video Arena.")
-	return nil
 }
 
-func pickJudgeHarnessInteractive() (string, error) {
-	in := bufio.NewReader(os.Stdin)
+func renderEvalCard(meta runstore.RunMeta, ev runstore.EvalReport) {
+	badge := styleFail.Render("FAIL")
+	if ev.Passed {
+		badge = stylePass.Render("PASS")
+	}
+	lines := []string{
+		fmt.Sprintf("%s  %s  %s", badge, styleTitle.Render(meta.ID), styleMuted.Render(fmt.Sprintf("(%.1fs · %d files · %d LOC)", meta.WallSeconds, meta.FilesChanged, meta.SourceLOC))),
+		fmt.Sprintf("  Build %d · Tests %d pass/%d fail · HTTP %d · Non-blank %.1f%% · Console err %d",
+			ev.BuildExit, ev.TestsPassed, ev.TestsFailed, ev.HTTPStatus, ev.NonBlankRatio*100, len(ev.ConsoleErrors)),
+	}
+	if ev.AvgFPS > 0 {
+		lines = append(lines, fmt.Sprintf("  Perf  %s  (p95 %.1f ms/frame)", styleAccent.Render(fmt.Sprintf("%.1f FPS", ev.AvgFPS)), ev.P95FrameMs))
+	}
+	if ev.VideoFile != "" {
+		lines = append(lines, fmt.Sprintf("  Video %s", styleTitle.Render(ev.VideoFile)))
+	}
+	if ev.FailureReason != "" {
+		lines = append(lines, styleMuted.Render("  Reason: "+ev.FailureReason))
+	}
+	fmt.Println(styleCard.Render(strings.Join(lines, "\n")))
+}
+
+func pickJudgeHarnessInteractive(ctx context.Context) (string, error) {
 	detected := harness.Detect()
-	var installed []harness.Info
+	var opts []huh.Option[string]
+	var selected string
 	for _, h := range detected {
 		if h.Installed {
-			installed = append(installed, h)
+			if selected == "" {
+				selected = h.ID
+			}
+			meta := h.Path
+			if h.Version != "" {
+				meta = h.Version
+			}
+			opts = append(opts, huh.NewOption(fmt.Sprintf("%-10s  %s", h.ID, styleMuted.Render(meta)), h.ID))
 		}
 	}
-	if len(installed) == 0 {
+	if len(opts) == 0 {
 		return "", fmt.Errorf("no agent harness found on PATH for judge; pass --cmd")
 	}
-	fmt.Println("\nChoose judge agent harness:")
-	for i, h := range installed {
-		fmt.Printf("   [%d] %-8s (%s)\n", i+1, h.ID, h.Path)
+	if err := runForm(ctx, huh.NewGroup(
+		huh.NewSelect[string]().
+			Title("Choose judge agent harness").
+			Options(opts...).
+			Value(&selected),
+	)); err != nil {
+		return "", err
 	}
-	idx := promptInt(in, fmt.Sprintf("   Select [1-%d] (default 1): ", len(installed)), 1, 1, len(installed))
-	return installed[idx-1].ID, nil
-}
-
-func promptStr(in *bufio.Reader, label, def string) string {
-	fmt.Print(label)
-	line, _ := in.ReadString('\n')
-	v := strings.TrimSpace(line)
-	if v == "" {
-		return def
-	}
-	return v
-}
-
-func promptInt(in *bufio.Reader, label string, def, minV, maxV int) int {
-	for {
-		fmt.Print(label)
-		line, _ := in.ReadString('\n')
-		v := strings.TrimSpace(line)
-		if v == "" {
-			return def
-		}
-		n, err := strconv.Atoi(v)
-		if err == nil && n >= minV && n <= maxV {
-			return n
-		}
-		fmt.Printf("   Please enter a number between %d and %d.\n", minV, maxV)
-	}
-}
-
-func promptYesNo(in *bufio.Reader, label string, def bool) bool {
-	fmt.Print(label)
-	line, _ := in.ReadString('\n')
-	v := strings.ToLower(strings.TrimSpace(line))
-	if v == "" {
-		return def
-	}
-	return v == "y" || v == "yes" || v == "s" || v == "sim"
+	return selected, nil
 }

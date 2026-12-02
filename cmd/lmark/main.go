@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+
+	"github.com/charmbracelet/huh"
 
 	"automagik.si/lmark/internal/client"
 	"automagik.si/lmark/internal/config"
@@ -24,51 +27,33 @@ import (
 )
 
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-
 	if len(os.Args) < 2 {
-		if err := runWizard(ctx); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(runWizard(context.Background()))
 		return
 	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
 
 	switch os.Args[1] {
 	case "-h", "--help", "help":
 		printUsage()
 	case "run":
-		if err := cmdRun(ctx, os.Args[2:]); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdRun(ctx, os.Args[2:]))
 	case "eval":
-		if err := cmdEval(ctx, os.Args[2:]); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdEval(ctx, os.Args[2:]))
 	case "judge":
-		if err := cmdJudge(ctx, os.Args[2:]); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdJudge(ctx, os.Args[2:]))
 	case "view":
-		if err := cmdServe(ctx, os.Args[2:], true); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdServe(ctx, os.Args[2:], true))
 	case "serve":
-		if err := cmdServe(ctx, os.Args[2:], false); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdServe(ctx, os.Args[2:], false))
 	case "submit":
-		if err := cmdSubmit(os.Args[2:]); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdSubmit(os.Args[2:]))
 	case "list", "ls":
-		if err := cmdList(os.Args[2:]); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdList(os.Args[2:]))
 	case "login", "config":
-		if err := cmdLogin(os.Args[2:]); err != nil {
-			fatalf("%v", err)
-		}
+		handleErr(cmdLogin(os.Args[2:]))
 	default:
 		fmt.Fprintf(os.Stderr, "lmark: unknown command %q\n\n", os.Args[1])
 		printUsage()
@@ -270,7 +255,7 @@ func cmdJudge(ctx context.Context, args []string) error {
 		if *customCmd != "" {
 			h = "custom"
 		} else {
-			picked, err := pickJudgeHarnessInteractive()
+			picked, err := pickJudgeHarnessInteractive(ctx)
 			if err != nil {
 				return err
 			}
@@ -483,6 +468,17 @@ func printEvalSummary(ev runstore.EvalReport) {
 	if ev.FailureReason != "" {
 		fmt.Printf("  Reason: %s\n", ev.FailureReason)
 	}
+}
+
+func handleErr(err error) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, context.Canceled) {
+		fmt.Println(styleMuted.Render("\nCancelled."))
+		os.Exit(130)
+	}
+	fatalf("%v", err)
 }
 
 func fatalf(format string, args ...any) {
