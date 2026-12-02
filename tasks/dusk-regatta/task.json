@@ -1,0 +1,17 @@
+{
+  "id": "dusk-regatta",
+  "title": "Dusk Regatta",
+  "kind": "game",
+  "summary": "Build an original WebGPU sailing game at dusk with procedural sea, sky, storm progression, audio, deterministic benchmark mode, and agent step mode.",
+  "prompt_file": "PROMPT.md",
+  "rubric_file": "rubric.md",
+  "video": {
+    "mode": "bench",
+    "query": "?bench=1&seed=42",
+    "duration_s": 24,
+    "fps": 24,
+    "width": 1280,
+    "height": 720
+  },
+  "step_query": "?step=1&seed=42"
+}

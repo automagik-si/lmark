@@ -1,12 +1,9 @@
-# Hidden rebuild set and reference outputs: never in git (RFC-0004 section 7)
-tasks/01-viewer/hidden/
-# Old generator output, moved aside
-tasks/01-viewer/tools/build/aside/
-# Run store lives outside the repo (RFC-0002); guard against accidents
+# Run store lives outside the repo; guard against accidents
 runs/
 # Local agent settings
 .claude/settings.local.json
 __pycache__/
 *.pyc
-# Go build output
+# Build and frontend dependency output
 /bin/
+web/node_modules/

@@ -1,6 +1,0 @@
-{
-  "archive_sha256": "sha256:1cec0f788ca42fff448dc2c3e9f56b6a548e58e888f950f763ff0585b1f6b3b8",
-  "target_probe": "viewer.pareto",
-  "collateral": {},
-  "mutation": "Displays incorrect Pareto frontier membership."
-}

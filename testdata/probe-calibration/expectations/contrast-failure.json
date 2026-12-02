@@ -1,6 +1,0 @@
-{
-  "archive_sha256": "sha256:d5f04ab04566c7b1deed0fb592201e833bec0fc19809ff1c59f157fe51ad7083",
-  "target_probe": "viewer.contrast",
-  "collateral": {},
-  "mutation": "Uses low-contrast text on the leaderboard."
-}

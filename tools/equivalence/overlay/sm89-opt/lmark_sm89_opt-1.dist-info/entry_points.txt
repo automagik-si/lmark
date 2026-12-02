@@ -1,2 +1,0 @@
-[vllm.general_plugins]
-lmark_sm89_opt = lmark_sm89_opt:install

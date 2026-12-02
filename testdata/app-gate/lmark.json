@@ -1,8 +1,0 @@
-{
-  "install": "true",
-  "build": "node build.mjs",
-  "test": "true",
-  "serve": "node serve.mjs",
-  "port": 0,
-  "entry": "/"
-}

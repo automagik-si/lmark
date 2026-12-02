@@ -1,6 +1,0 @@
-{
-  "archive_sha256": "sha256:e1fc14aee7c5b4d98a10a1c9eee20086140705e8306d0f6d8199d80815863863",
-  "target_probe": "viewer.distribution",
-  "collateral": {},
-  "mutation": "Changes the run count on the system detail page."
-}

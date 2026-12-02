@@ -1,4 +1,0 @@
-Metadata-Version: 2.1
-Name: lmark-conv-tail-fix
-Version: 1
-Summary: RFC-0059 amendment: conv-tail prefix-cache fix, loaded only by the DSpark launch

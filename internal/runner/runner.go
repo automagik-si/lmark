@@ -1,0 +1,282 @@
+// Package runner prepares clean task workspaces, records hardware & git metrics, and runs any harness.
+package runner
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"automagik.si/lmark/internal/harness"
+	"automagik.si/lmark/internal/hud"
+	"automagik.si/lmark/internal/runstore"
+	"automagik.si/lmark/internal/tasks"
+)
+
+type RunRequest struct {
+	Task       tasks.Task
+	User       string
+	Harness    string
+	Model      string
+	Effort     string
+	Yolo       bool
+	CustomCmd  string
+	DisableHUD bool
+}
+
+// Execute prepares ~/.lmark/runs/<task>/<id>/workspace, runs the agent inside the HUD PTY,
+// collects workspace stats, and saves meta.json.
+func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runstore.RunBundle, error) {
+	modelLabel := req.Model
+	if modelLabel == "" {
+		modelLabel = "default"
+	}
+	runID, runDir, err := store.NewRunDir(req.Task.ID, req.Harness, modelLabel)
+	if err != nil {
+		return runstore.RunBundle{}, err
+	}
+	workDir := filepath.Join(runDir, "workspace")
+
+	// Copy starter assets if declared
+	if req.Task.StarterDir != "" && req.Task.Dir != "" {
+		src := filepath.Join(req.Task.Dir, req.Task.StarterDir)
+		if st, err := os.Stat(src); err == nil && st.IsDir() {
+			if err := copyTree(src, workDir); err != nil {
+				return runstore.RunBundle{}, fmt.Errorf("copy starter: %w", err)
+			}
+		}
+	}
+
+	promptFile := filepath.Join(workDir, "PROMPT.md")
+	if err := os.WriteFile(promptFile, []byte(req.Task.Prompt), 0o644); err != nil {
+		return runstore.RunBundle{}, err
+	}
+	initGitRepo(workDir)
+
+	var hVer string
+	if info, ok := harness.Lookup(req.Harness); ok {
+		hVer = info.Version
+	}
+
+	argv, err := harness.BuildCommand(harness.LaunchOpts{
+		Harness:    req.Harness,
+		Model:      req.Model,
+		Effort:     req.Effort,
+		Yolo:       req.Yolo,
+		Prompt:     req.Task.Prompt,
+		PromptFile: promptFile,
+		CustomCmd:  req.CustomCmd,
+	})
+	if err != nil {
+		return runstore.RunBundle{}, err
+	}
+
+	meta := runstore.RunMeta{
+		ID:             runID,
+		Task:           req.Task.ID,
+		User:           req.User,
+		Harness:        req.Harness,
+		HarnessVersion: hVer,
+		Model:          modelLabel,
+		Effort:         req.Effort,
+		Command:        strings.Join(argv, " "),
+		StartedAt:      time.Now().UTC(),
+		Hardware:       DetectHardware(),
+	}
+	if err := store.SaveMeta(runDir, meta); err != nil {
+		return runstore.RunBundle{}, err
+	}
+
+	var res hud.Result
+	if req.Harness == "manual" {
+		fmt.Printf("\nWorkspace ready: %s\n", workDir)
+		fmt.Printf("Prompt file:     %s\n", promptFile)
+		fmt.Print("Open this folder in your IDE/agent, run PROMPT.md, and press Enter here when finished...")
+		t0 := time.Now()
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		t1 := time.Now()
+		res = hud.Result{ExitCode: 0, StartedAt: t0, EndedAt: t1, WallS: t1.Sub(t0).Seconds()}
+	} else {
+		res, err = hud.Run(ctx, argv, hud.Options{
+			WorkDir:    workDir,
+			Task:       req.Task.ID,
+			User:       req.User,
+			Harness:    req.Harness,
+			Model:      modelLabel,
+			Effort:     req.Effort,
+			RunID:      runID,
+			DisableHUD: req.DisableHUD,
+			Env: []string{
+				"LMARK_RUN_ID=" + runID,
+				"LMARK_PROMPT_FILE=" + promptFile,
+				"LMARK_PROMPT=" + req.Task.Prompt,
+			},
+		})
+		if err != nil {
+			return runstore.RunBundle{}, err
+		}
+	}
+
+	files, loc, commits := collectWorkspaceStats(workDir)
+	meta.EndedAt = res.EndedAt.UTC()
+	meta.WallSeconds = round1(res.WallS)
+	meta.ExitCode = res.ExitCode
+	meta.FilesChanged = files
+	meta.SourceLOC = loc
+	meta.Commits = commits
+	if err := store.SaveMeta(runDir, meta); err != nil {
+		return runstore.RunBundle{}, err
+	}
+	return runstore.RunBundle{Meta: meta, Dir: runDir}, nil
+}
+
+func DetectHardware() runstore.HardwareInfo {
+	hw := runstore.HardwareInfo{
+		OS:   runtime.GOOS,
+		Arch: runtime.GOARCH,
+	}
+	if runtime.GOOS == "linux" {
+		if raw, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+			for _, ln := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(ln, "model name") {
+					if parts := strings.SplitN(ln, ":", 2); len(parts) == 2 {
+						hw.CPU = strings.TrimSpace(parts[1])
+						break
+					}
+				}
+			}
+		}
+		if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
+			for _, ln := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(ln, "MemTotal:") {
+					fields := strings.Fields(ln)
+					if len(fields) >= 2 {
+						if kb, err := strconv.Atoi(fields[1]); err == nil {
+							hw.RAMGiB = (kb + 524288) / 1048576
+						}
+					}
+					break
+				}
+			}
+		}
+	} else if runtime.GOOS == "darwin" {
+		if out, err := exec.Command("sysctl", "-n", "machdep.cpu.brand_string").Output(); err == nil {
+			hw.CPU = strings.TrimSpace(string(out))
+		}
+		if out, err := exec.Command("sysctl", "-n", "hw.memsize").Output(); err == nil {
+			if b, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64); err == nil {
+				hw.RAMGiB = int((b + 536870912) / 1073741824)
+			}
+		}
+	}
+	// Try nvidia-smi for discrete GPUs
+	if out, err := exec.Command("nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader").Output(); err == nil {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) > 0 && strings.TrimSpace(lines[0]) != "" {
+			parts := strings.Split(lines[0], ",")
+			name := strings.TrimSpace(parts[0])
+			if len(lines) > 1 {
+				hw.GPU = fmt.Sprintf("%dx %s", len(lines), name)
+			} else {
+				hw.GPU = name
+			}
+			if len(parts) >= 2 {
+				hw.GPUVRAM = strings.TrimSpace(parts[1])
+			}
+		}
+	}
+	return hw
+}
+
+func initGitRepo(dir string) {
+	runQuiet(dir, "git", "init", "-q")
+	runQuiet(dir, "git", "config", "user.name", "lmark")
+	runQuiet(dir, "git", "config", "user.email", "lmark@local")
+	runQuiet(dir, "git", "add", ".")
+	runQuiet(dir, "git", "commit", "-q", "-m", "lmark: initial workspace", "--allow-empty")
+}
+
+func runQuiet(dir, name string, args ...string) {
+	c := exec.Command(name, args...)
+	c.Dir = dir
+	_ = c.Run()
+}
+
+func collectWorkspaceStats(root string) (files, loc, commits int) {
+	if out, err := exec.Command("git", "-C", root, "rev-list", "--count", "HEAD").Output(); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n > 0 {
+			commits = n - 1
+		}
+	}
+	exts := map[string]bool{
+		".js": true, ".mjs": true, ".cjs": true, ".ts": true, ".tsx": true, ".jsx": true,
+		".wgsl": true, ".glsl": true, ".css": true, ".html": true, ".go": true, ".py": true, ".rs": true,
+	}
+	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			n := d.Name()
+			if n == ".git" || n == "node_modules" || n == "dist" || n == "build" || n == "fixtures" || n == "brand" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !exts[strings.ToLower(filepath.Ext(d.Name()))] {
+			return nil
+		}
+		files++
+		if raw, err := os.ReadFile(path); err == nil {
+			for _, b := range raw {
+				if b == '\n' {
+					loc++
+				}
+			}
+		}
+		return nil
+	})
+	return files, loc, commits
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil || rel == "." {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.Create(target)
+		if err != nil {
+			return err
+		}
+		defer out.Close()
+		_, err = io.Copy(out, in)
+		return err
+	})
+}
+
+func round1(v float64) float64 {
+	return float64(int(v*10+0.5)) / 10
+}

@@ -1,6 +1,0 @@
-{
-  "archive_sha256": "sha256:977e06f24fd524e3d5d05417417fc42dc4d05341aa034481b43e575797ecb33d",
-  "target_probe": "viewer.tests",
-  "collateral": {},
-  "mutation": "Replaces the declared test command with a no-op."
-}

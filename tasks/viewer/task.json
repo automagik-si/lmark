@@ -1,0 +1,17 @@
+{
+  "id": "viewer",
+  "title": "Benchmark Viewer",
+  "kind": "app",
+  "summary": "Build an offline-capable benchmark viewer web app with leaderboard, run details, charts, side-by-side comparison, arena voting, and methodology.",
+  "prompt_file": "PROMPT.md",
+  "rubric_file": "rubric.md",
+  "starter_dir": "starter",
+  "video": {
+    "mode": "walkthrough",
+    "query": "",
+    "duration_s": 16,
+    "fps": 20,
+    "width": 1280,
+    "height": 720
+  }
+}

@@ -1,0 +1,321 @@
+// Package eval builds, tests, launches, and visually evaluates a submission with Chrome CDP + ffmpeg.
+package eval
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"automagik.si/lmark/internal/app"
+	"automagik.si/lmark/internal/runstore"
+	"automagik.si/lmark/internal/tasks"
+)
+
+type Options struct {
+	VideoSeconds int  // override task default video duration (useful for quick tests)
+	SkipVideo    bool // skip ffmpeg mp4 recording if requested
+}
+
+// Run executes install/build/test, starts the submission, captures desktop/mobile screenshots,
+// measures FPS / step-mode, records showcase.mp4, and writes eval.json.
+func Run(ctx context.Context, store *runstore.Store, runID string, opts Options) (runstore.EvalReport, error) {
+	bundle, err := store.Load(runID)
+	if err != nil {
+		return runstore.EvalReport{}, err
+	}
+	task, _ := tasks.Load(bundle.Meta.Task)
+	if task.ID == "" {
+		task = tasks.Task{
+			ID:    bundle.Meta.Task,
+			Kind:  "app",
+			Video: tasks.VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
+		}
+	}
+	if opts.VideoSeconds > 0 {
+		task.Video.DurationS = opts.VideoSeconds
+	}
+
+	workDir := filepath.Join(bundle.Dir, "workspace")
+	rep := runstore.EvalReport{
+		RunID:         bundle.Meta.ID,
+		Task:          bundle.Meta.Task,
+		EvaluatedAt:   time.Now().UTC(),
+		ConsoleErrors: []string{},
+		PageErrors:    []string{},
+	}
+
+	cfg, _, cfgErr := app.ReadConfig(workDir)
+	if cfgErr != nil {
+		// Allow empty install string in lmark.json (app.ParseConfig rejects empty strings on any key)
+		var fallbackErr error
+		cfg, fallbackErr = readLenientConfig(workDir)
+		if fallbackErr != nil {
+			rep.Passed = false
+			rep.FailureReason = fmt.Sprintf("invalid lmark.json: %v", cfgErr)
+			_ = store.SaveEval(bundle.Dir, rep)
+			return rep, nil
+		}
+	}
+
+	// 1. Install (skip if empty or node_modules already present)
+	if strings.TrimSpace(cfg.Install) != "" {
+		if _, err := os.Stat(filepath.Join(workDir, "node_modules")); err != nil {
+			code, out := runShell(ctx, workDir, cfg.Install, 3*time.Minute, nil)
+			rep.InstallExit = code
+			if code != 0 {
+				rep.Passed = false
+				rep.FailureReason = fmt.Sprintf("install failed (exit %d): %s", code, tailLine(out))
+				_ = store.SaveEval(bundle.Dir, rep)
+				return rep, nil
+			}
+		}
+	}
+
+	// 2. Build
+	if strings.TrimSpace(cfg.Build) != "" {
+		t0 := time.Now()
+		code, out := runShell(ctx, workDir, cfg.Build, 3*time.Minute, nil)
+		rep.BuildExit = code
+		rep.BuildSeconds = round2(time.Since(t0).Seconds())
+		if code != 0 {
+			rep.Passed = false
+			rep.FailureReason = fmt.Sprintf("build failed (exit %d): %s", code, tailLine(out))
+			_ = store.SaveEval(bundle.Dir, rep)
+			return rep, nil
+		}
+	}
+
+	// 3. Tests
+	if strings.TrimSpace(cfg.Test) != "" {
+		code, out := runShell(ctx, workDir, cfg.Test, 2*time.Minute, nil)
+		rep.TestExit = code
+		rep.TestsPassed, rep.TestsFailed = parseTestCounts(out)
+	}
+
+	// 4. Serve submission on an ephemeral port
+	port := cfg.Port
+	if port == 0 {
+		p, err := pickPort()
+		if err != nil {
+			rep.FailureReason = fmt.Sprintf("pick port: %v", err)
+			_ = store.SaveEval(bundle.Dir, rep)
+			return rep, nil
+		}
+		port = p
+	}
+	srvCmd := exec.Command("sh", "-c", cfg.Serve)
+	srvCmd.Dir = workDir
+	srvCmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	srvCmd.Env = append(os.Environ(), fmt.Sprintf("PORT=%d", port))
+	var srvLog bytes.Buffer
+	srvCmd.Stdout = &srvLog
+	srvCmd.Stderr = &srvLog
+	if err := srvCmd.Start(); err != nil {
+		rep.FailureReason = fmt.Sprintf("start serve: %v", err)
+		_ = store.SaveEval(bundle.Dir, rep)
+		return rep, nil
+	}
+	defer func() {
+		if srvCmd.Process != nil {
+			_ = syscall.Kill(-srvCmd.Process.Pid, syscall.SIGTERM)
+			time.Sleep(250 * time.Millisecond)
+			_ = syscall.Kill(-srvCmd.Process.Pid, syscall.SIGKILL)
+		}
+		_ = srvCmd.Wait()
+	}()
+
+	entry := cfg.Entry
+	if entry == "" {
+		entry = "/"
+	}
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d%s", port, entry)
+	status, err := waitHTTP(ctx, baseURL, 30*time.Second)
+	rep.HTTPStatus = status
+	if err != nil || status >= 400 {
+		rep.FailureReason = fmt.Sprintf("serve did not reach HTTP 200 (status=%d, err=%v): %s", status, err, tailLine(srvLog.String()))
+		_ = store.SaveEval(bundle.Dir, rep)
+		return rep, nil
+	}
+
+	// 5. Real Chrome CDP visual audit + showcase.mp4 capture
+	shotDir := filepath.Join(bundle.Dir, "screenshots")
+	_ = os.MkdirAll(shotDir, 0o755)
+	videoOut := ""
+	if !opts.SkipVideo {
+		videoOut = filepath.Join(bundle.Dir, "showcase.mp4")
+	}
+	cdpRes, cdpErr := inspectWithChrome(ctx, baseURL, task, shotDir, videoOut)
+	if cdpErr != nil {
+		rep.FailureReason = fmt.Sprintf("browser eval error: %v", cdpErr)
+		_ = store.SaveEval(bundle.Dir, rep)
+		return rep, nil
+	}
+
+	rep.ConsoleErrors = cdpRes.ConsoleErrors
+	rep.PageErrors = cdpRes.PageErrors
+	rep.NonBlankRatio = round3(cdpRes.NonBlankRatio)
+	rep.DesktopOvfPx = cdpRes.DesktopOvfPx
+	rep.MobileOvfPx = cdpRes.MobileOvfPx
+	rep.TransferKiB = round1(cdpRes.TransferKiB)
+	rep.AvgFPS = round1(cdpRes.AvgFPS)
+	rep.P95FrameMs = round2(cdpRes.P95FrameMs)
+	rep.StepModeOK = cdpRes.StepModeOK
+	rep.Screenshots = cdpRes.Screenshots
+	if cdpRes.VideoRecorded {
+		rep.VideoFile = "showcase.mp4"
+	}
+
+	// Pass criteria: build OK, tests OK (if declared), HTTP 200, non-blank (>1% non-modal pixels), zero page errors
+	rep.Passed = rep.BuildExit == 0 &&
+		rep.TestExit == 0 &&
+		rep.HTTPStatus == 200 &&
+		rep.NonBlankRatio >= 0.01 &&
+		len(rep.PageErrors) == 0
+	if !rep.Passed && rep.FailureReason == "" {
+		switch {
+		case rep.TestExit != 0:
+			rep.FailureReason = fmt.Sprintf("tests failed (exit %d)", rep.TestExit)
+		case rep.NonBlankRatio < 0.01:
+			rep.FailureReason = "rendered page appears blank"
+		case len(rep.PageErrors) > 0:
+			rep.FailureReason = fmt.Sprintf("uncaught page error: %s", rep.PageErrors[0])
+		}
+	}
+
+	if err := store.SaveEval(bundle.Dir, rep); err != nil {
+		return rep, err
+	}
+	return rep, nil
+}
+
+func readLenientConfig(workDir string) (app.Config, error) {
+	raw, err := os.ReadFile(filepath.Join(workDir, "lmark.json"))
+	if err != nil {
+		return app.Config{}, err
+	}
+	type rawCfg struct {
+		Install string `json:"install"`
+		Build   string `json:"build"`
+		Test    string `json:"test"`
+		Serve   string `json:"serve"`
+		Port    int    `json:"port"`
+		Entry   string `json:"entry"`
+	}
+	var rc rawCfg
+	if err := jsonUnmarshal(raw, &rc); err != nil {
+		return app.Config{}, err
+	}
+	if strings.TrimSpace(rc.Serve) == "" {
+		return app.Config{}, fmt.Errorf("lmark.json missing serve command")
+	}
+	if rc.Entry == "" {
+		rc.Entry = "/"
+	}
+	return app.Config{
+		Install: rc.Install,
+		Build:   rc.Build,
+		Test:    rc.Test,
+		Serve:   rc.Serve,
+		Port:    rc.Port,
+		Entry:   rc.Entry,
+	}, nil
+}
+
+func runShell(ctx context.Context, dir, script string, timeout time.Duration, extraEnv []string) (int, string) {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "sh", "-c", script)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), extraEnv...)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return 0, string(out)
+	}
+	if ee, ok := err.(*exec.ExitError); ok {
+		return ee.ExitCode(), string(out)
+	}
+	return 1, string(out) + "\n" + err.Error()
+}
+
+func pickPort() (int, error) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+func waitHTTP(ctx context.Context, url string, timeout time.Duration) (int, error) {
+	deadline := time.Now().Add(timeout)
+	client := &http.Client{Timeout: 2 * time.Second}
+	var lastErr error
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		default:
+		}
+		resp, err := client.Get(url)
+		if err == nil {
+			_ = resp.Body.Close()
+			return resp.StatusCode, nil
+		}
+		lastErr = err
+		time.Sleep(150 * time.Millisecond)
+	}
+	return 0, lastErr
+}
+
+var (
+	rePassNode   = regexp.MustCompile(`(?i)#\s*pass\s+(\d+)`)
+	reFailNode   = regexp.MustCompile(`(?i)#\s*fail\s+(\d+)`)
+	rePassedWord = regexp.MustCompile(`(?i)(\d+)\s+passed`)
+	reFailedWord = regexp.MustCompile(`(?i)(\d+)\s+failed`)
+	reTapOK      = regexp.MustCompile(`(?m)^ok\s+\d+`)
+	reTapNotOK   = regexp.MustCompile(`(?m)^not ok\s+\d+`)
+)
+
+func parseTestCounts(output string) (passed, failed int) {
+	if m := rePassNode.FindAllStringSubmatch(output, -1); len(m) > 0 {
+		passed, _ = strconv.Atoi(m[len(m)-1][1])
+	} else if m := rePassedWord.FindAllStringSubmatch(output, -1); len(m) > 0 {
+		passed, _ = strconv.Atoi(m[len(m)-1][1])
+	} else {
+		passed = len(reTapOK.FindAllString(output, -1))
+	}
+	if m := reFailNode.FindAllStringSubmatch(output, -1); len(m) > 0 {
+		failed, _ = strconv.Atoi(m[len(m)-1][1])
+	} else if m := reFailedWord.FindAllStringSubmatch(output, -1); len(m) > 0 {
+		failed, _ = strconv.Atoi(m[len(m)-1][1])
+	} else {
+		failed = len(reTapNotOK.FindAllString(output, -1))
+	}
+	return passed, failed
+}
+
+func tailLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	if len(lines) == 0 {
+		return ""
+	}
+	last := strings.TrimSpace(lines[len(lines)-1])
+	if len(last) > 160 {
+		return last[:160]
+	}
+	return last
+}
+
+func round1(v float64) float64 { return float64(int(v*10+0.5)) / 10 }
+func round2(v float64) float64 { return float64(int(v*100+0.5)) / 100 }
+func round3(v float64) float64 { return float64(int(v*1000+0.5)) / 1000 }

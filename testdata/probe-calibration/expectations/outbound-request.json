@@ -1,6 +1,0 @@
-{
-  "archive_sha256": "sha256:f5e653ce6107c34588c89d7bfc7d84d1c2b919c07f67294b100a89caceb8c0cd",
-  "target_probe": "viewer.offline",
-  "collateral": {},
-  "mutation": "Attempts a disallowed connection from the serve process."
-}
