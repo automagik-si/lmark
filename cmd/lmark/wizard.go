@@ -85,14 +85,9 @@ func runWizard(ctx context.Context) error {
 		customCmd = promptStr(in, "   Command template (use {prompt} or {prompt_file}): ", "")
 	}
 
-	// 3. Model, effort, user handle, autonomous flag
-	fmt.Println("\n3) System & attribution (shown transparently on the leaderboard):")
-	userHandle := promptStr(in, fmt.Sprintf("   Your handle [%s]: ", cfg.User), cfg.User)
-	model := promptStr(in, "   Model name (e.g. neon, opus, inkling-2-mini-prime) [default]: ", "")
-	effort := promptStr(in, "   Reasoning effort (low/medium/high/xhigh, Enter to skip): ", "")
-	yolo := promptYesNo(in, "   Autonomous mode (skip tool permission prompts)? [y/N]: ", false)
+	// 3. Model (single clean prompt; handle defaults silently from config/$USER)
+	model := promptStr(in, "\n3) Model (Enter for harness default): ", "")
 
-	cfg.User = userHandle
 	cfg.DefaultHarness = chosenHarness
 	if model != "" {
 		cfg.DefaultModel = model
@@ -102,11 +97,9 @@ func runWizard(ctx context.Context) error {
 	fmt.Printf("\n▶ Launching %s in ~/.lmark/runs/%s/.../workspace\n", chosenHarness, chosenTask.ID)
 	bundle, err := runner.Execute(ctx, store, runner.RunRequest{
 		Task:      chosenTask,
-		User:      userHandle,
+		User:      cfg.User,
 		Harness:   chosenHarness,
 		Model:     model,
-		Effort:    effort,
-		Yolo:      yolo,
 		CustomCmd: customCmd,
 	})
 	if err != nil {
