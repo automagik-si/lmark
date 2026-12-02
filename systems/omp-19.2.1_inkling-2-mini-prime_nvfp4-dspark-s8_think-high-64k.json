@@ -1,0 +1,13 @@
+{
+ "id": "omp-19.2.1_inkling-2-mini-prime_nvfp4-dspark-s8_think-high-64k",
+ "kind": "omp",
+ "description": "omp 19.2.1 with profile template inkling-bench-high-64k (maxTokens 65536), nokeepai/Inkling-2-Mini-Prime NVFP4 on 262k-dspark-s8-dynspec, thinking high.",
+ "harness": "omp",
+ "harness_version": "19.2.1",
+ "model": "nokeepai/Inkling-2-Mini-Prime",
+ "model_arg": "gpu-host/thinkingmachines/Inkling-2-Mini",
+ "quantisation": "NVFP4",
+ "thinking": "high",
+ "profile_template": "inkling-bench-high-64k",
+ "serving": {"kind": "local", "relay": "http://127.0.0.1:18000/v1"}
+}

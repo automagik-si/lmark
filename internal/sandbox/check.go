@@ -323,8 +323,12 @@ func Run(o Options) Result {
 	for _, n := range names {
 		u := strings.ToUpper(n)
 		bad := false
-		for _, w := range secretWords {
-			bad = bad || strings.Contains(u, w)
+		// GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL contain the substring "AUTH" but are non-secret
+		// sandbox git identity defaults injected by internal/jail.
+		if u != "GIT_AUTHOR_NAME" && u != "GIT_AUTHOR_EMAIL" {
+			for _, w := range secretWords {
+				bad = bad || strings.Contains(u, w)
+			}
 		}
 		for _, p := range secretPrefixes {
 			bad = bad || strings.HasPrefix(u, p)
