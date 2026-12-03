@@ -1,0 +1,42 @@
+{
+  "id": "r-rain-window",
+  "title": "R1 · Rain on Diner Window",
+  "kind": "scene",
+  "suite_version": "1.0",
+  "task_version": "1.0",
+  "protocol_version": "1.0",
+  "summary": "Tier R1 (10s @ 30fps): Night diner window streaked with gravity-driven rain droplets, switchable red OPEN 'E' reflection, and optical rack focus to distant headlights.",
+  "prompt_file": "PROMPT.md",
+  "rubric_file": "rubric.md",
+  "starter_dir": "../_starter-scene",
+  "video": {
+    "mode": "bench",
+    "query": "?bench=1&seed=42",
+    "duration_s": 10,
+    "fps": 30,
+    "width": 1920,
+    "height": 1080
+  },
+  "scene": {
+    "tier": "anchored",
+    "duration_s": 10,
+    "capture": { "width": 1920, "height": 1080, "fps": 30 },
+    "rail": "rail.json",
+    "checkpoints_s": [2.0, 5.0, 8.0],
+    "arena_segments_s": [[0, 10]],
+    "fps_windows_s": [[3, 7]],
+    "zero_asset": true,
+    "counterfactual": {
+      "control": "openSignE",
+      "flip_time_s": 4.5,
+      "on_value": 1,
+      "off_value": 0
+    },
+    "brief_checklist": [
+      { "id": "droplets", "t": 2.0, "question": "Are there realistic water droplets on a glass surface in the foreground?" },
+      { "id": "trails", "t": 8.0, "question": "Do sliding raindrops leave clear trails across fogged glass?" },
+      { "id": "neon_reflection", "t": 2.0, "question": "Is a glowing red OPEN sign reflected on the interior side of the glass?" },
+      { "id": "bokeh", "t": 5.0, "question": "Are there out-of-focus distant headlight circles in the dark exterior beyond the window?" }
+    ]
+  }
+}

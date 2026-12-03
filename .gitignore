@@ -6,4 +6,7 @@ __pycache__/
 *.pyc
 # Build and frontend dependency output
 /bin/
+/dist/
 web/node_modules/
+tasks/_starter-scene/node_modules/
+tasks/_starter-scene/dist/

@@ -74,8 +74,8 @@ func TestBlindArenaNoLeakAndBradleyTerryRanking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seedRun(t, st, "dusk-regatta", "bob", "agy", "neon", 60.0, 88.0)
-	seedRun(t, st, "dusk-regatta", "alice", "dsh", "inkling-2-mini-prime", 58.0, 84.0)
+	seedRun(t, st, "dusk-regatta", "demo", "agy", "model-alpha", 60.0, 88.0)
+	seedRun(t, st, "dusk-regatta", "alice", "dsh", "model-beta", 58.0, 84.0)
 
 	wfs, err := web.DistFS()
 	if err != nil {
@@ -95,7 +95,7 @@ func TestBlindArenaNoLeakAndBradleyTerryRanking(t *testing.T) {
 	_, _ = rawBuf.ReadFrom(resp.Body)
 	_ = resp.Body.Close()
 	rawStr := strings.ToLower(rawBuf.String())
-	for _, forbidden := range []string{"bob", "alice", "agy", "dsh", "neon", "inkling"} {
+	for _, forbidden := range []string{"demo", "alice", "agy", "dsh", "model-alpha", "model-beta"} {
 		if strings.Contains(rawStr, forbidden) {
 			t.Fatalf("blind arena pair leaked %q in payload: %s", forbidden, rawBuf.String())
 		}
@@ -167,5 +167,357 @@ func TestBlindArenaNoLeakAndBradleyTerryRanking(t *testing.T) {
 	cloudRuns, _ := cloudStore.List("dusk-regatta")
 	if len(cloudRuns) != 1 || cloudRuns[0].Meta.User != reveal.RevealA.Meta.User {
 		t.Fatalf("cloud run not stored cleanly: %+v", cloudRuns)
+	}
+}
+
+func TestRealityTestBlindRevealAndSuiteVersioning(t *testing.T) {
+	st, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed a v1.0 scene run with realtime=true
+	b := seedRun(t, st, "r-rain-window", "demo", "agy", "model-alpha", 95.0, 92.0)
+	b.Meta.SuiteVersion = "1.0"
+	_ = st.SaveMeta(b.Dir, b.Meta)
+	rt := true
+	za := true
+	b.Eval.Realtime = &rt
+	b.Eval.ZeroAssetOK = &za
+	_ = st.SaveEval(b.Dir, *b.Eval)
+
+	// Seed a RealTake camera clip for r-rain-window
+	rtDir := filepath.Join(st.RealTakesDir(), "take-001")
+	_ = os.MkdirAll(rtDir, 0o755)
+	_ = os.WriteFile(filepath.Join(rtDir, "take.mp4"), []byte("real-camera-mp4-bytes"), 0o644)
+	takeMeta, _ := json.Marshal(runstore.RealTake{
+		ID:           "take-001",
+		SuiteVersion: "1.0",
+		Task:         "r-rain-window",
+		Segment:      "seg_0",
+		VideoFile:    "take.mp4",
+		CameraInfo:   "Sony A7S III 50mm f/1.8",
+	})
+	_ = os.WriteFile(filepath.Join(rtDir, "take.json"), takeMeta, 0o644)
+
+	srv := server.New(server.Options{Store: st, AllowSubmit: true})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Request single-clip Reality Test challenge & assert ZERO spoilers!
+	resp, err := http.Get(ts.URL + "/api/v1/reality/next?suite=1.0&task=r-rain-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw bytes.Buffer
+	_, _ = raw.ReadFrom(resp.Body)
+	_ = resp.Body.Close()
+	lower := strings.ToLower(raw.String())
+	for _, leak := range []string{"demo", "model-alpha", "agy", "sony", "take-001", "is_real"} {
+		if strings.Contains(lower, leak) {
+			t.Fatalf("reality challenge leaked %q: %s", leak, raw.String())
+		}
+	}
+	var ch struct {
+		Available    bool   `json:"available"`
+		ChallengeID  string `json:"challenge_id"`
+		VideoURL     string `json:"video_url"`
+		HasRealTakes bool   `json:"has_real_takes"`
+	}
+	if err := json.Unmarshal(raw.Bytes(), &ch); err != nil || !ch.Available || !ch.HasRealTakes {
+		t.Fatalf("unexpected reality challenge: %s", raw.String())
+	}
+
+	// 2. Opaque video stream works
+	vr, err := http.Get(ts.URL + ch.VideoURL)
+	if err != nil || vr.StatusCode != 200 {
+		t.Fatalf("reality video stream failed: err=%v status=%v", err, vr)
+	}
+	_ = vr.Body.Close()
+
+	// 3. Submit Reality Test vote -> reveal works & double-vote blocked (409)
+	body, _ := json.Marshal(map[string]any{
+		"challenge_id":  ch.ChallengeID,
+		"guess":         "real",
+		"watch_ms":      10200,
+		"giveaway_cue":  "lighting",
+		"giveaway_at_s": 3.4,
+	})
+	vResp, err := http.Post(ts.URL+"/api/v1/reality/vote", "application/json", bytes.NewReader(body))
+	if err != nil || vResp.StatusCode != 200 {
+		t.Fatalf("reality vote failed: %v %v", err, vResp)
+	}
+	var rev struct {
+		Recorded bool `json:"recorded"`
+		IsReal   bool `json:"is_real"`
+		Correct  bool `json:"correct"`
+	}
+	_ = json.NewDecoder(vResp.Body).Decode(&rev)
+	_ = vResp.Body.Close()
+	if !rev.Recorded {
+		t.Fatalf("expected recorded=true, got %+v", rev)
+	}
+	dupResp, _ := http.Post(ts.URL+"/api/v1/reality/vote", "application/json", bytes.NewReader(body))
+	if dupResp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 on duplicate reality vote, got %d", dupResp.StatusCode)
+	}
+	_ = dupResp.Body.Close()
+
+	// 4. Leaderboard includes Reality reference row + suite versions + total_reality_votes
+	lbResp, err := http.Get(ts.URL + "/api/v1/leaderboard?suite=1.0&realtime=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lb struct {
+		ActiveSuite       string                  `json:"active_suite"`
+		SuiteVersions     []string                `json:"suite_versions"`
+		HasRealTakes      bool                    `json:"has_real_takes"`
+		TotalRealityVotes int                     `json:"total_reality_votes"`
+		Rows              []server.LeaderboardRow `json:"rows"`
+	}
+	_ = json.NewDecoder(lbResp.Body).Decode(&lb)
+	_ = lbResp.Body.Close()
+	if lb.TotalRealityVotes != 1 || !lb.HasRealTakes || len(lb.Rows) != 2 {
+		t.Fatalf("unexpected leaderboard: %+v", lb)
+	}
+	if !lb.Rows[0].IsReality {
+		t.Fatalf("expected Reality reference row pinned first, got %+v", lb.Rows[0])
+	}
+}
+
+func TestEqualWeightSuiteIndexDeduplicationAndCompleteFilter(t *testing.T) {
+	st, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedScene := func(task, user, h, model string, fps float64) {
+		b := seedRun(t, st, task, user, h, model, fps, 90.0)
+		b.Meta.SuiteVersion = "1.0"
+		_ = st.SaveMeta(b.Dir, b.Meta)
+		rt := fps >= 30
+		za := true
+		b.Eval.Realtime = &rt
+		b.Eval.ZeroAssetOK = &za
+		_ = st.SaveEval(b.Dir, *b.Eval)
+	}
+
+	// System A ran r-glass-counter TWICE (must NOT double-count!)
+	seedScene("r-glass-counter", "demo", "codex", "model-a", 120.0)
+	time.Sleep(15 * time.Millisecond)
+	seedScene("r-glass-counter", "demo", "codex", "model-a", 140.0)
+
+	// System B ran ALL 5 v1.0 scenes cleanly
+	for _, sc := range []string{"r-rain-window", "r-glass-counter", "r-wet-lot", "dusk-regatta", "last-call"} {
+		seedScene(sc, "demo", "agy", "model-b", 60.0)
+	}
+
+	srv := server.New(server.Options{Store: st})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	type lbResp struct {
+		Mode        string                  `json:"mode"`
+		ScenesTotal int                     `json:"scenes_total"`
+		Rows        []server.LeaderboardRow `json:"rows"`
+	}
+	getLB := func(q string) lbResp {
+		resp, err := http.Get(ts.URL + "/api/v1/leaderboard?" + q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out lbResp
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	// 1. All Scenes: equal-weight 5x20% Suite Index
+	all := getLB("suite=1.0")
+	if all.Mode != "suite_index" || all.ScenesTotal != 5 || len(all.Rows) != 2 {
+		t.Fatalf("unexpected All Scenes response: %+v", all)
+	}
+	if all.Rows[0].Model != "model-b" || all.Rows[0].Score != 4000 || all.Rows[0].ScenesCompleted != 5 || all.Rows[0].ScenesTotal != 5 {
+		t.Fatalf("expected 5/5 complete system #1 with 4000, got %+v", all.Rows[0])
+	}
+	if all.Rows[1].Model != "model-a" || all.Rows[1].Score != 800 || all.Rows[1].ScenesCompleted != 1 || all.Rows[1].AvgSceneScore != 4000 || all.Rows[1].RunsCount != 2 {
+		t.Fatalf("expected 1/5 duplicate-run system #2 with Suite Index 800 (avg 4000, 2 runs), got %+v", all.Rows[1])
+	}
+	if len(all.Rows[1].SceneScores) != 5 || all.Rows[1].SceneScores[1].Label != "R2" || all.Rows[1].SceneScores[1].Runs != 2 || all.Rows[1].SceneScores[1].Score != 4000 {
+		t.Fatalf("expected R2 chip deduplicated with runs=2 score=4000, got %+v", all.Rows[1].SceneScores)
+	}
+
+	// 2. Single-scene head-to-head: both get full 4,000 pts
+	single := getLB("suite=1.0&task=r-glass-counter")
+	if single.Mode != "single_scene" || single.ScenesTotal != 1 || len(single.Rows) != 2 {
+		t.Fatalf("unexpected single-scene response: %+v", single)
+	}
+	for _, r := range single.Rows {
+		if r.Score != 4000 || r.ScenesCompleted != 1 || r.ScenesTotal != 1 {
+			t.Fatalf("expected full 4000 head-to-head score on single scene, got %+v", r)
+		}
+	}
+
+	// 3. Complete Only filter (5/5)
+	comp := getLB("suite=1.0&complete=1")
+	if len(comp.Rows) != 1 || comp.Rows[0].Model != "model-b" {
+		t.Fatalf("expected only complete 5/5 system, got %+v", comp.Rows)
+	}
+
+	// 4. Tier R (3 anchored scenes)
+	tierR := getLB("suite=1.0&tier=anchored")
+	if tierR.Mode != "tier_index" || tierR.ScenesTotal != 3 || len(tierR.Rows) != 2 {
+		t.Fatalf("unexpected Tier R response: %+v", tierR)
+	}
+	if tierR.Rows[0].Score != 4000 || tierR.Rows[1].Score != 1333 {
+		t.Fatalf("expected Tier R scores 4000 vs 1333 (1/3 of 4000), got %d vs %d", tierR.Rows[0].Score, tierR.Rows[1].Score)
+	}
+}
+
+func TestChunkedSubmissionAndSegmentDeduplication(t *testing.T) {
+	srcStore, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := seedRun(t, srcStore, "r-glass-counter", "demo", "claude", "model-c", 0.6, 95.0)
+	videoPayload := bytes.Repeat([]byte("chunked-mp4-frame-data-"), 50) // 1,150 bytes -> forces many tiny chunks
+	if err := os.WriteFile(filepath.Join(b.Dir, "showcase.mp4"), videoPayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.Dir, "segments", "seg_0.mp4"), videoPayload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.Dir, "screenshots", "cp_0.png"), []byte("png-shot-0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.Eval.SegmentVideos = []string{"segments/seg_0.mp4"}
+	b.Eval.Screenshots = []string{"screenshots/cp_0.png"}
+	_ = srcStore.SaveEval(b.Dir, *b.Eval)
+
+	dstStore, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(server.Options{Store: dstStore, AllowSubmit: true, SubmitToken: "secret-chunk-tok"})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	prevChunk := client.ChunkSize
+	client.ChunkSize = 128 // force 9 chunks for showcase.mp4
+	defer func() { client.ChunkSize = prevChunk }()
+
+	// Wrong token must fail with 401
+	if _, err := client.Submit(ts.URL, "wrong-tok", b); err == nil {
+		t.Fatalf("expected 401 on wrong token")
+	}
+
+	res, err := client.Submit(ts.URL, "secret-chunk-tok", b)
+	if err != nil || !res.OK || res.RunID == "" {
+		t.Fatalf("chunked submit failed: err=%v res=%+v", err, res)
+	}
+	dstDir, err := dstStore.RunDir(res.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotVid, err := os.ReadFile(filepath.Join(dstDir, "showcase.mp4"))
+	if err != nil || !bytes.Equal(gotVid, videoPayload) {
+		t.Fatalf("reassembled showcase.mp4 mismatch: err=%v len=%d want=%d", err, len(gotVid), len(videoPayload))
+	}
+	gotSeg, err := os.ReadFile(filepath.Join(dstDir, "segments", "seg_0.mp4"))
+	if err != nil || !bytes.Equal(gotSeg, videoPayload) {
+		t.Fatalf("deduplicated seg_0.mp4 mismatch: err=%v len=%d want=%d", err, len(gotSeg), len(videoPayload))
+	}
+	gotShot, err := os.ReadFile(filepath.Join(dstDir, "screenshots", "cp_0.png"))
+	if err != nil || string(gotShot) != "png-shot-0" {
+		t.Fatalf("screenshot mismatch: err=%v got=%q", err, string(gotShot))
+	}
+}
+
+func TestVoterDeduplicationStopsRepeatingAndMarksAllDone(t *testing.T) {
+	st, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Seed 2 distinct systems on r-glass-counter (plus a duplicate run of system 1 to verify dedup!)
+	seedRun(t, st, "r-glass-counter", "demo", "codex", "model-a", 190.0, 90.0)
+	seedRun(t, st, "r-glass-counter", "demo", "codex", "model-a", 195.0, 91.0)
+	seedRun(t, st, "r-glass-counter", "demo", "claude", "model-c", 230.0, 92.0)
+
+	srv := server.New(server.Options{Store: st})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Reality Test: 2 unique clips total (deduplicated from 3 runs). Judge both as voter-1 -> 3rd returns all_done!
+	for step := 0; step < 2; step++ {
+		resp, err := http.Get(ts.URL + "/api/v1/reality/next?voter=voter-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ch struct {
+			Available     bool   `json:"available"`
+			AllDone       bool   `json:"all_done"`
+			ChallengeID   string `json:"challenge_id"`
+			TotalClips    int    `json:"total_clips"`
+			JudgedByVoter int    `json:"judged_by_voter"`
+			Remaining     int    `json:"remaining"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&ch)
+		_ = resp.Body.Close()
+		if !ch.Available || ch.TotalClips != 2 || ch.JudgedByVoter != step || ch.Remaining != 2-step {
+			t.Fatalf("step %d unexpected reality next: %+v", step, ch)
+		}
+		vb, _ := json.Marshal(map[string]any{"challenge_id": ch.ChallengeID, "guess": "ai", "voter": "voter-1"})
+		vr, err := http.Post(ts.URL+"/api/v1/reality/vote", "application/json", bytes.NewReader(vb))
+		if err != nil || vr.StatusCode != 200 {
+			t.Fatalf("reality vote %d failed: %v %v", step, err, vr)
+		}
+		_ = vr.Body.Close()
+	}
+	doneResp, _ := http.Get(ts.URL + "/api/v1/reality/next?voter=voter-1")
+	var doneR struct {
+		Available bool `json:"available"`
+		AllDone   bool `json:"all_done"`
+		Remaining int  `json:"remaining"`
+	}
+	_ = json.NewDecoder(doneResp.Body).Decode(&doneR)
+	_ = doneResp.Body.Close()
+	if doneR.Available || !doneR.AllDone || doneR.Remaining != 0 {
+		t.Fatalf("expected all_done=true after judging all clips, got %+v", doneR)
+	}
+
+	// 2. Blind A/B Arena: exactly 1 unique matchup (codex vs claude). Vote once -> 2nd returns all_done!
+	pResp, _ := http.Get(ts.URL + "/api/v1/arena/pair?voter=voter-1")
+	var p struct {
+		Available  bool   `json:"available"`
+		PairID     string `json:"pair_id"`
+		TotalPairs int    `json:"total_pairs"`
+		Remaining  int    `json:"remaining"`
+	}
+	_ = json.NewDecoder(pResp.Body).Decode(&p)
+	_ = pResp.Body.Close()
+	if !p.Available || p.TotalPairs != 1 || p.Remaining != 1 {
+		t.Fatalf("expected 1 unique arena pair, got %+v", p)
+	}
+	ab, _ := json.Marshal(map[string]any{"pair_id": p.PairID, "outcome": "A", "voter": "voter-1"})
+	avr, err := http.Post(ts.URL+"/api/v1/arena/vote", "application/json", bytes.NewReader(ab))
+	if err != nil || avr.StatusCode != 200 {
+		t.Fatalf("arena vote failed: %v %v", err, avr)
+	}
+	_ = avr.Body.Close()
+
+	pDoneResp, _ := http.Get(ts.URL + "/api/v1/arena/pair?voter=voter-1")
+	var pDone struct {
+		Available bool `json:"available"`
+		AllDone   bool `json:"all_done"`
+		Remaining int  `json:"remaining"`
+	}
+	_ = json.NewDecoder(pDoneResp.Body).Decode(&pDone)
+	_ = pDoneResp.Body.Close()
+	if pDone.Available || !pDone.AllDone || pDone.Remaining != 0 {
+		t.Fatalf("expected arena all_done=true after voting on all matchups, got %+v", pDone)
 	}
 }

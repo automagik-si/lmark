@@ -1,4 +1,4 @@
-// Package runstore manages runs, evaluations, judge reports, media, and votes under ~/.lmark.
+// Package runstore manages runs, evaluations, judge reports, real camera takes, media, and votes under ~/.realism-bench.
 package runstore
 
 import (
@@ -25,23 +25,29 @@ type HardwareInfo struct {
 }
 
 type RunMeta struct {
-	ID             string       `json:"id"`
-	Task           string       `json:"task"`
-	User           string       `json:"user"`
-	Harness        string       `json:"harness"`
-	HarnessVersion string       `json:"harness_version,omitempty"`
-	Model          string       `json:"model"`
-	Effort         string       `json:"effort,omitempty"`
-	Command        string       `json:"command,omitempty"`
-	StartedAt      time.Time    `json:"started_at"`
-	EndedAt        time.Time    `json:"ended_at"`
-	WallSeconds    float64      `json:"wall_s"`
-	ExitCode       int          `json:"exit_code"`
-	FilesChanged   int          `json:"files_changed"`
-	SourceLOC      int          `json:"source_loc"`
-	Commits        int          `json:"commits"`
-	Hardware       HardwareInfo `json:"hardware"`
-	SubmittedURL   string       `json:"submitted_url,omitempty"`
+	ID               string       `json:"id"`
+	Task             string       `json:"task"`
+	SuiteVersion     string       `json:"suite_version,omitempty"`
+	TaskVersion      string       `json:"task_version,omitempty"`
+	ProtocolVersion  string       `json:"protocol_version,omitempty"`
+	User             string       `json:"user"`
+	Harness          string       `json:"harness"`
+	HarnessVersion   string       `json:"harness_version,omitempty"`
+	Model            string       `json:"model"`
+	Effort           string       `json:"effort,omitempty"`
+	TrialIndex       int          `json:"trial_index,omitempty"`
+	ShotsUsed        int          `json:"shots_used,omitempty"`
+	AuthoringNetwork bool         `json:"authoring_network,omitempty"`
+	Command          string       `json:"command,omitempty"`
+	StartedAt        time.Time    `json:"started_at"`
+	EndedAt          time.Time    `json:"ended_at"`
+	WallSeconds      float64      `json:"wall_s"`
+	ExitCode         int          `json:"exit_code"`
+	FilesChanged     int          `json:"files_changed"`
+	SourceLOC        int          `json:"source_loc"`
+	Commits          int          `json:"commits"`
+	Hardware         HardwareInfo `json:"hardware"`
+	SubmittedURL     string       `json:"submitted_url,omitempty"`
 }
 
 // SystemKey uniquely identifies the evaluated configuration for leaderboard grouping.
@@ -53,30 +59,102 @@ func (m RunMeta) SystemKey() string {
 	return strings.Join(parts, " / ")
 }
 
+type FPSWindow struct {
+	StartS         float64 `json:"start_s"`
+	EndS           float64 `json:"end_s"`
+	AvgFPS         float64 `json:"avg_fps"`
+	P95FrameMs     float64 `json:"p95_frame_ms"`
+	Delivered      int     `json:"delivered_frames"`
+	Stalls         int     `json:"stalls"`
+	SimPerWall     float64 `json:"sim_s_per_wall_s"`
+}
+
+type BriefItemResult struct {
+	ID      string `json:"id"`
+	Present bool   `json:"present"`
+}
+
+type TemporalSpike struct {
+	Frame    int     `json:"frame"`
+	TimeS    float64 `json:"time_s"`
+	TileMAE  float64 `json:"tile_mae"`
+}
+
 type EvalReport struct {
-	RunID          string   `json:"run_id"`
-	Task           string   `json:"task"`
-	EvaluatedAt    time.Time `json:"evaluated_at"`
-	Passed         bool     `json:"passed"`
-	FailureReason  string   `json:"failure_reason,omitempty"`
-	InstallExit    int      `json:"install_exit"`
-	BuildExit      int      `json:"build_exit"`
-	BuildSeconds   float64  `json:"build_s"`
-	TestExit       int      `json:"test_exit"`
-	TestsPassed    int      `json:"tests_passed"`
-	TestsFailed    int      `json:"tests_failed"`
-	HTTPStatus     int      `json:"http_status"`
-	ConsoleErrors  []string `json:"console_errors"`
-	PageErrors     []string `json:"page_errors"`
-	NonBlankRatio  float64  `json:"non_blank_ratio"`
-	DesktopOvfPx   int      `json:"desktop_overflow_px"`
-	MobileOvfPx    int      `json:"mobile_overflow_px"`
-	TransferKiB    float64  `json:"transfer_kib"`
-	AvgFPS         float64  `json:"avg_fps,omitempty"`
-	P95FrameMs     float64  `json:"p95_frame_ms,omitempty"`
-	StepModeOK     *bool    `json:"step_mode_ok,omitempty"`
-	VideoFile      string   `json:"video_file,omitempty"`
-	Screenshots    []string `json:"screenshots,omitempty"`
+	RunID           string    `json:"run_id"`
+	Task            string    `json:"task"`
+	SuiteVersion    string    `json:"suite_version,omitempty"`
+	ProtocolVersion string    `json:"protocol_version,omitempty"`
+	EvaluatedAt     time.Time `json:"evaluated_at"`
+	Passed          bool      `json:"passed"`
+	FailureReason   string    `json:"failure_reason,omitempty"`
+	BuildSHA256     string    `json:"build_sha256,omitempty"`
+	EvalSeed        uint32    `json:"eval_seed,omitempty"`
+	ThreeVersion    string    `json:"three_version,omitempty"`
+
+	// Build & process
+	InstallExit  int     `json:"install_exit"`
+	BuildExit    int     `json:"build_exit"`
+	BuildSeconds float64 `json:"build_s"`
+	TestExit     int     `json:"test_exit"`
+	TestsPassed  int     `json:"tests_passed"`
+	TestsFailed  int     `json:"tests_failed"`
+	HTTPStatus   int     `json:"http_status"`
+
+	// Zero-asset & provenance audit
+	ZeroAssetOK           *bool    `json:"zero_asset_ok,omitempty"`
+	ZeroAssetViolations   []string `json:"zero_asset_violations,omitempty"`
+	DepViolations         []string `json:"dep_violations,omitempty"`
+	ImportViolations      []string `json:"import_violations,omitempty"`
+	RuntimeHookHits       []string `json:"runtime_hook_hits,omitempty"`
+	DisallowedRequests    []string `json:"disallowed_requests,omitempty"`
+	LiteralOpaqueBytes    int      `json:"literal_opaque_bytes,omitempty"`
+	LiteralArrayElements  int      `json:"literal_array_elements,omitempty"`
+	FirstPartySourceBytes int      `json:"first_party_source_bytes,omitempty"`
+
+	// Runtime errors & page metrics
+	ConsoleErrors []string `json:"console_errors"`
+	PageErrors    []string `json:"page_errors"`
+	NonBlankRatio float64  `json:"non_blank_ratio"`
+	DesktopOvfPx  int      `json:"desktop_overflow_px"`
+	MobileOvfPx   int      `json:"mobile_overflow_px"`
+	TransferKiB   float64  `json:"transfer_kib"`
+
+	// Scene contract & tile-based probes (Axis 1)
+	RailOK           *bool   `json:"rail_ok,omitempty"`
+	DeterminismOK    *bool   `json:"determinism_ok,omitempty"`
+	ReloadOK         *bool   `json:"reload_ok,omitempty"`
+	SeedSensitiveOK  *bool   `json:"seed_sensitive_ok,omitempty"`
+	ParityOK         *bool   `json:"parity_ok,omitempty"`
+	CounterfactualOK *bool   `json:"counterfactual_ok,omitempty"`
+	MotionOK         *bool   `json:"motion_ok,omitempty"`
+	OffRailOK        *bool   `json:"offrail_ok,omitempty"`
+	ParallaxFlag     bool    `json:"parallax_flag,omitempty"`
+	MaxTileError     float64 `json:"max_tile_error,omitempty"`
+	StepModeOK       *bool   `json:"step_mode_ok,omitempty"`
+
+	// Real-time performance (Axis 2)
+	GPUAdapter    string      `json:"gpu_adapter,omitempty"`
+	Renderer      string      `json:"renderer,omitempty"`
+	SoftwareGL    bool        `json:"software_gl,omitempty"`
+	AvgFPS        float64     `json:"avg_fps,omitempty"`
+	P95FrameMs    float64     `json:"p95_frame_ms,omitempty"`
+	FPSWindows    []FPSWindow `json:"fps_windows,omitempty"`
+	Realtime      *bool       `json:"realtime,omitempty"`
+	SeekStepMsP95 float64     `json:"seek_step_ms_p95,omitempty"`
+
+	// Content & temporal telemetry
+	BriefCoverage  *float64          `json:"brief_coverage,omitempty"`
+	BriefItems     []BriefItemResult `json:"brief_items,omitempty"`
+	JudgeModel     string            `json:"judge_model,omitempty"`
+	TemporalSpikes []TemporalSpike   `json:"temporal_spikes,omitempty"`
+
+	// Media artifacts
+	VideoFile       string   `json:"video_file,omitempty"`
+	SegmentVideos   []string `json:"segment_videos,omitempty"`
+	Screenshots     []string `json:"screenshots,omitempty"`
+	CheckpointShots []string `json:"checkpoint_shots,omitempty"`
+	OffRailShots    []string `json:"offrail_shots,omitempty"`
 }
 
 type CriterionScore struct {
@@ -99,14 +177,49 @@ type JudgeReport struct {
 	Criteria     []CriterionScore `json:"criteria"`
 }
 
+// VoteRecord stores a blind pairwise Arena vote (Model A vs Model B or Model vs Reality).
 type VoteRecord struct {
-	ID        string    `json:"id"`
-	Task      string    `json:"task"`
-	RunA      string    `json:"run_a"`
-	RunB      string    `json:"run_b"`
-	Outcome   string    `json:"outcome"` // "A" | "B" | "tie" | "both_bad"
-	Voter     string    `json:"voter"`
-	CreatedAt time.Time `json:"created_at"`
+	ID           string    `json:"id"`
+	SuiteVersion string    `json:"suite_version,omitempty"`
+	Task         string    `json:"task"`
+	Segment      string    `json:"segment,omitempty"`
+	RunA         string    `json:"run_a"`
+	RunB         string    `json:"run_b"`
+	IsRealA      bool      `json:"is_real_a,omitempty"`
+	IsRealB      bool      `json:"is_real_b,omitempty"`
+	Outcome      string    `json:"outcome"` // "A" | "B" | "tie" | "both_bad"
+	Voter        string    `json:"voter"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// RealityVote stores a single-clip Reality Test judgment from the homepage (/).
+type RealityVote struct {
+	ID           string    `json:"id"`
+	SuiteVersion string    `json:"suite_version"`
+	Task         string    `json:"task"`
+	Segment      string    `json:"segment,omitempty"`
+	ClipID       string    `json:"clip_id"` // run ID or real_take ID
+	IsReal       bool      `json:"is_real"`
+	Guess        string    `json:"guess"` // "real" | "ai"
+	WatchMs      int64     `json:"watch_ms"`
+	GiveawayCue  string    `json:"giveaway_cue,omitempty"`
+	GiveawayAtS  float64   `json:"giveaway_at_s,omitempty"`
+	Voter        string    `json:"voter"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// RealTake represents an authentic real-camera take stored in arena storage (never embedded in CLI).
+type RealTake struct {
+	ID           string    `json:"id"`
+	SuiteVersion string    `json:"suite_version"`
+	Task         string    `json:"task"`
+	Segment      string    `json:"segment,omitempty"`
+	VideoFile    string    `json:"video_file"` // relative to real_takes/<id>/
+	CameraInfo   string    `json:"camera_info,omitempty"`
+	License      string    `json:"license,omitempty"`
+	SHA256       string    `json:"sha256,omitempty"`
+	AddedAt      time.Time `json:"added_at"`
+	Dir          string    `json:"-"`
 }
 
 type RunBundle struct {
@@ -129,8 +242,10 @@ func OpenDefault() (*Store, error) {
 }
 
 func Open(root string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Join(root, "runs"), 0o755); err != nil {
-		return nil, err
+	for _, sub := range []string{"runs", "real_takes"} {
+		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
+			return nil, err
+		}
 	}
 	return &Store{Root: root}, nil
 }
@@ -139,20 +254,35 @@ func (s *Store) RunsDir() string {
 	return filepath.Join(s.Root, "runs")
 }
 
+func (s *Store) RealTakesDir() string {
+	return filepath.Join(s.Root, "real_takes")
+}
+
 func (s *Store) VotesPath() string {
 	return filepath.Join(s.Root, "votes.jsonl")
 }
 
+func (s *Store) RealityVotesPath() string {
+	return filepath.Join(s.Root, "votes_reality.jsonl")
+}
+
 func (s *Store) NewRunDir(taskID, harnessID, model string) (string, string, error) {
 	ts := time.Now().Format("20060102-150405")
-	slug := fmt.Sprintf("%s_%s_%s", ts, cleanSlug(harnessID), cleanSlug(model))
-	runID := taskID + "/" + slug
+	baseSlug := fmt.Sprintf("%s_%s_%s", ts, cleanSlug(harnessID), cleanSlug(model))
+	slug := baseSlug
 	dir := filepath.Join(s.RunsDir(), taskID, slug)
-	if err := os.MkdirAll(filepath.Join(dir, "workspace"), 0o755); err != nil {
-		return "", "", err
+	for i := 2; ; i++ {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			break
+		}
+		slug = fmt.Sprintf("%s-%d", baseSlug, i)
+		dir = filepath.Join(s.RunsDir(), taskID, slug)
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "screenshots"), 0o755); err != nil {
-		return "", "", err
+	runID := taskID + "/" + slug
+	for _, sub := range []string{"workspace", "screenshots", "offrail", "segments"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			return "", "", err
+		}
 	}
 	return runID, dir, nil
 }
@@ -162,12 +292,10 @@ func (s *Store) RunDir(runID string) (string, error) {
 	if runID == "" || strings.Contains(runID, "..") {
 		return "", fmt.Errorf("invalid run ID %q", runID)
 	}
-	// Exact path <task>/<slug>
 	cand := filepath.Join(s.RunsDir(), filepath.FromSlash(runID))
 	if st, err := os.Stat(cand); err == nil && st.IsDir() {
 		return cand, nil
 	}
-	// Allow passing just <slug> or a suffix match
 	runs, err := s.List("")
 	if err != nil {
 		return "", err
@@ -212,6 +340,9 @@ func (s *Store) loadDir(dir string) (RunBundle, error) {
 	b.Dir = dir
 	if err := readJSON(filepath.Join(dir, "meta.json"), &b.Meta); err != nil {
 		return RunBundle{}, err
+	}
+	if b.Meta.SuiteVersion == "" {
+		b.Meta.SuiteVersion = "legacy-0.1"
 	}
 	var ev EvalReport
 	if err := readJSON(filepath.Join(dir, "eval.json"), &ev); err == nil {
@@ -262,8 +393,69 @@ func (s *Store) List(taskFilter string) ([]RunBundle, error) {
 	return out, nil
 }
 
+func (s *Store) ListRealTakes(taskFilter string) ([]RealTake, error) {
+	entries, err := os.ReadDir(s.RealTakesDir())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []RealTake
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		dir := filepath.Join(s.RealTakesDir(), e.Name())
+		var rt RealTake
+		if err := readJSON(filepath.Join(dir, "take.json"), &rt); err != nil {
+			continue
+		}
+		rt.Dir = dir
+		if taskFilter != "" && rt.Task != taskFilter {
+			continue
+		}
+		out = append(out, rt)
+	}
+	return out, nil
+}
+
 func (s *Store) AppendVote(v VoteRecord) error {
-	f, err := os.OpenFile(s.VotesPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	return appendJSONL(s.VotesPath(), v)
+}
+
+func (s *Store) ListVotes(taskFilter string) ([]VoteRecord, error) {
+	var out []VoteRecord
+	err := readJSONL(s.VotesPath(), func(line []byte) {
+		var v VoteRecord
+		if json.Unmarshal(line, &v) == nil {
+			if taskFilter == "" || v.Task == taskFilter {
+				out = append(out, v)
+			}
+		}
+	})
+	return out, err
+}
+
+func (s *Store) AppendRealityVote(v RealityVote) error {
+	return appendJSONL(s.RealityVotesPath(), v)
+}
+
+func (s *Store) ListRealityVotes(taskFilter string) ([]RealityVote, error) {
+	var out []RealityVote
+	err := readJSONL(s.RealityVotesPath(), func(line []byte) {
+		var v RealityVote
+		if json.Unmarshal(line, &v) == nil {
+			if taskFilter == "" || v.Task == taskFilter {
+				out = append(out, v)
+			}
+		}
+	})
+	return out, err
+}
+
+func appendJSONL(p string, v any) error {
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
 	}
@@ -276,30 +468,23 @@ func (s *Store) AppendVote(v VoteRecord) error {
 	return err
 }
 
-func (s *Store) ListVotes(taskFilter string) ([]VoteRecord, error) {
-	f, err := os.Open(s.VotesPath())
+func readJSONL(p string, fn func([]byte)) error {
+	f, err := os.Open(p)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer f.Close()
-	var out []VoteRecord
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var v VoteRecord
-		if err := json.Unmarshal([]byte(line), &v); err == nil {
-			if taskFilter == "" || v.Task == taskFilter {
-				out = append(out, v)
-			}
+		if line != "" {
+			fn([]byte(line))
 		}
 	}
-	return out, sc.Err()
+	return sc.Err()
 }
 
 func cleanSlug(s string) string {

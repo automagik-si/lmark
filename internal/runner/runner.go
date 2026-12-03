@@ -24,9 +24,11 @@ type RunRequest struct {
 	Task       tasks.Task
 	User       string
 	Harness    string
+	Profile    string
 	Model      string
 	Effort     string
 	Yolo       bool
+	Headless   bool
 	CustomCmd  string
 	DisableHUD bool
 }
@@ -44,13 +46,10 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 	}
 	workDir := filepath.Join(runDir, "workspace")
 
-	// Copy starter assets if declared
-	if req.Task.StarterDir != "" && req.Task.Dir != "" {
-		src := filepath.Join(req.Task.Dir, req.Task.StarterDir)
-		if st, err := os.Stat(src); err == nil && st.IsDir() {
-			if err := copyTree(src, workDir); err != nil {
-				return runstore.RunBundle{}, fmt.Errorf("copy starter: %w", err)
-			}
+	// Copy starter workspace & scene rail.json if declared
+	if req.Task.StarterDir != "" || len(req.Task.RailBytes) > 0 {
+		if err := req.Task.CopyStarter(workDir); err != nil {
+			return runstore.RunBundle{}, err
 		}
 	}
 
@@ -67,9 +66,11 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 
 	argv, err := harness.BuildCommand(harness.LaunchOpts{
 		Harness:    req.Harness,
+		Profile:    req.Profile,
 		Model:      req.Model,
 		Effort:     req.Effort,
 		Yolo:       req.Yolo,
+		Headless:   req.Headless,
 		Prompt:     req.Task.Prompt,
 		PromptFile: promptFile,
 		CustomCmd:  req.CustomCmd,
@@ -79,16 +80,19 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 	}
 
 	meta := runstore.RunMeta{
-		ID:             runID,
-		Task:           req.Task.ID,
-		User:           req.User,
-		Harness:        req.Harness,
-		HarnessVersion: hVer,
-		Model:          modelLabel,
-		Effort:         req.Effort,
-		Command:        strings.Join(argv, " "),
-		StartedAt:      time.Now().UTC(),
-		Hardware:       DetectHardware(),
+		ID:              runID,
+		Task:            req.Task.ID,
+		SuiteVersion:    req.Task.SuiteVersion,
+		TaskVersion:     req.Task.TaskVersion,
+		ProtocolVersion: req.Task.ProtocolVersion,
+		User:            req.User,
+		Harness:         req.Harness,
+		HarnessVersion:  hVer,
+		Model:           modelLabel,
+		Effort:          req.Effort,
+		Command:         strings.Join(argv, " "),
+		StartedAt:       time.Now().UTC(),
+		Hardware:        DetectHardware(),
 	}
 	if err := store.SaveMeta(runDir, meta); err != nil {
 		return runstore.RunBundle{}, err
@@ -104,6 +108,17 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 		t1 := time.Now()
 		res = hud.Result{ExitCode: 0, StartedAt: t0, EndedAt: t1, WallS: t1.Sub(t0).Seconds()}
 	} else {
+		env := []string{
+			"REALISM_BENCH_RUN_ID=" + runID,
+			"REALISM_BENCH_PROMPT_FILE=" + promptFile,
+			"REALISM_BENCH_PROMPT=" + req.Task.Prompt,
+			"LMARK_RUN_ID=" + runID,
+			"LMARK_PROMPT_FILE=" + promptFile,
+			"LMARK_PROMPT=" + req.Task.Prompt,
+		}
+		if req.Yolo {
+			env = append(env, "DSH_PERMISSION_MODE=danger-full-access")
+		}
 		res, err = hud.Run(ctx, argv, hud.Options{
 			WorkDir:    workDir,
 			Task:       req.Task.ID,
@@ -113,11 +128,7 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 			Effort:     req.Effort,
 			RunID:      runID,
 			DisableHUD: req.DisableHUD,
-			Env: []string{
-				"LMARK_RUN_ID=" + runID,
-				"LMARK_PROMPT_FILE=" + promptFile,
-				"LMARK_PROMPT=" + req.Task.Prompt,
-			},
+			Env:        env,
 		})
 		if err != nil {
 			return runstore.RunBundle{}, err

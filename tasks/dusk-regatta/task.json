@@ -1,17 +1,36 @@
 {
   "id": "dusk-regatta",
-  "title": "Dusk Regatta",
-  "kind": "game",
-  "summary": "Build an original WebGPU sailing game at dusk with procedural sea, sky, storm progression, audio, deterministic benchmark mode, and agent step mode.",
+  "title": "C1 · Dusk Regatta (16s Cinema)",
+  "kind": "scene",
+  "suite_version": "1.0",
+  "task_version": "1.0",
+  "protocol_version": "1.0",
+  "summary": "Tier C1 (16s @ 24fps): Continuous chase-boat telephoto cinema shot of a 10m sloop sailing at golden dusk across an arriving squall line into wind-driven rain and distant lightning.",
   "prompt_file": "PROMPT.md",
   "rubric_file": "rubric.md",
+  "starter_dir": "../_starter-scene",
   "video": {
     "mode": "bench",
     "query": "?bench=1&seed=42",
-    "duration_s": 24,
+    "duration_s": 16,
     "fps": 24,
-    "width": 1280,
-    "height": 720
+    "width": 1920,
+    "height": 1080
   },
-  "step_query": "?step=1&seed=42"
+  "scene": {
+    "tier": "cinema",
+    "duration_s": 16,
+    "capture": { "width": 1920, "height": 1080, "fps": 24 },
+    "rail": "rail.json",
+    "checkpoints_s": [2.0, 8.0, 14.0],
+    "arena_segments_s": [[0, 16]],
+    "fps_windows_s": [[1, 5], [6, 10], [11, 15]],
+    "zero_asset": true,
+    "brief_checklist": [
+      { "id": "sloop", "t": 2.0, "question": "Is there a detailed sailboat with hull, mast, rigging, and backlit sails heeling on open water?" },
+      { "id": "dusk_ocean", "t": 2.0, "question": "Does the ocean show multi-scale waves with a warm dusk sun glitter path and horizon haze?" },
+      { "id": "squall_arrival", "t": 8.0, "question": "Has the lighting cooled as the boat encounters the squall gust front with whitecaps and spray?" },
+      { "id": "rain_lightning", "t": 14.0, "question": "Are slanted rain streaks and stormy dark clouds (with lightning illumination) visible?" }
+    ]
+  }
 }

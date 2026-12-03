@@ -1,0 +1,42 @@
+{
+  "id": "r-glass-counter",
+  "title": "R2 · Whiskey & Steel Counter",
+  "kind": "scene",
+  "suite_version": "1.0",
+  "task_version": "1.0",
+  "protocol_version": "1.0",
+  "summary": "Tier R2 (10s @ 30fps): Macro brushed-steel diner counter with whiskey tumbler, melting ice, caustics, steaming ceramic mug, wicking napkin, and pulsing red reflection.",
+  "prompt_file": "PROMPT.md",
+  "rubric_file": "rubric.md",
+  "starter_dir": "../_starter-scene",
+  "video": {
+    "mode": "bench",
+    "query": "?bench=1&seed=42",
+    "duration_s": 10,
+    "fps": 30,
+    "width": 1920,
+    "height": 1080
+  },
+  "scene": {
+    "tier": "anchored",
+    "duration_s": 10,
+    "capture": { "width": 1920, "height": 1080, "fps": 30 },
+    "rail": "rail.json",
+    "checkpoints_s": [2.0, 5.0, 8.0],
+    "arena_segments_s": [[0, 10]],
+    "fps_windows_s": [[3, 7]],
+    "zero_asset": true,
+    "counterfactual": {
+      "control": "openSignE",
+      "flip_time_s": 3.8,
+      "on_value": 1,
+      "off_value": 0
+    },
+    "brief_checklist": [
+      { "id": "whiskey_glass", "t": 2.0, "question": "Is there a glass tumbler with amber liquid and ice cubes on a metal counter?" },
+      { "id": "caustics_and_metal", "t": 5.0, "question": "Does the brushed metal surface show directional scratches, reflections, or glass caustics?" },
+      { "id": "steam_mug", "t": 5.0, "question": "Is there a ceramic mug with visible rising steam?" },
+      { "id": "napkin", "t": 8.0, "question": "Is there a crumpled paper napkin on the counter with a wet stain?" }
+    ]
+  }
+}

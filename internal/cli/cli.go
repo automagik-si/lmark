@@ -1,0 +1,786 @@
+// Package cli implements the realism-bench command-line interface and interactive wizard.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/charmbracelet/huh"
+
+	"automagik.si/lmark/internal/client"
+	"automagik.si/lmark/internal/config"
+	"automagik.si/lmark/internal/eval"
+	"automagik.si/lmark/internal/judge"
+	"automagik.si/lmark/internal/runner"
+	"automagik.si/lmark/internal/runstore"
+	"automagik.si/lmark/internal/server"
+	"automagik.si/lmark/internal/tasks"
+	"automagik.si/lmark/web"
+)
+
+// Main executes the CLI with the given binary display name ("realism-bench" or "lmark") and version.
+func Main(binName, version string, args []string) {
+	if len(args) < 2 {
+		handleErr(binName, runWizard(context.Background(), binName))
+		return
+	}
+
+	ctx, cancel := signal.NotifyContext(context.Background(), shutdownSignals()...)
+	defer cancel()
+
+	switch args[1] {
+	case "-v", "--version", "version":
+		fmt.Printf("%s %s (Realism-Bench v1.0)\n", binName, version)
+	case "-h", "--help", "help":
+		printUsage(binName)
+	case "shot":
+		handleErr(binName, cmdShot(ctx, args[2:]))
+	case "check":
+		handleErr(binName, cmdCheck(ctx, args[2:]))
+	case "run":
+		handleErr(binName, cmdRun(context.Background(), args[2:]))
+	case "eval":
+		handleErr(binName, cmdEval(ctx, args[2:]))
+	case "judge":
+		handleErr(binName, cmdJudge(ctx, args[2:]))
+	case "view":
+		handleErr(binName, cmdServe(ctx, binName, args[2:], true))
+	case "serve":
+		handleErr(binName, cmdServe(ctx, binName, args[2:], false))
+	case "submit":
+		handleErr(binName, cmdSubmit(args[2:]))
+	case "list", "ls":
+		handleErr(binName, cmdList(args[2:]))
+	case "login", "config":
+		handleErr(binName, cmdLogin(args[2:]))
+	default:
+		fmt.Fprintf(os.Stderr, "%s: unknown command %q\n\n", binName, args[1])
+		printUsage(binName)
+		os.Exit(2)
+	}
+}
+
+func printUsage(binName string) {
+	fmt.Printf(`%s — Realism-Bench v1.0 (Zero-Asset Procedural Reality Benchmark)
+
+Usage:
+  %s                                      interactive wizard (pick scene, harness, model & run live)
+  %s shot [--t 2.0] [--offrail left]      render a single frame PNG + console logs from current workspace
+  %s check [--dir .] [--task <id>]        run full Zero-Asset + tile determinism + counterfactual gate
+  %s run <task|all> [flags]               run a scene (or 5 parallel panes with --all), auto-eval & auto-submit
+  %s eval <run-id> [flags]                run full gate, capture BT.709 showcase.mp4 + segments & FPS
+  %s judge <run-id> [flags]               run an independent agent rubric judge -> judge.json
+  %s view [--addr 127.0.0.1:4173]         open the local Reality Test, Blind Arena & Leaderboard UI
+  %s submit <run-id> [--cloud URL]        upload evaluated run + media to Realism-Bench server
+  %s serve [--addr 0.0.0.0:8080]          host the Realism-Bench server (Reality Test + Arena + Leaderboard)
+  %s list [--task <id>] [--suite 1.0]     list runs in ~/.realism-bench/runs/
+  %s login [--user H] [--cloud URL]       save your handle and cloud submission endpoint
+  %s --version                            print CLI version
+`, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName)
+}
+
+func cmdShot(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("shot", flag.ExitOnError)
+	dir := fs.String("dir", ".", "workspace directory containing realism.json")
+	tSec := fs.Float64("t", 0.0, "timestamp in seconds along rail.json")
+	seed := fs.Uint("seed", 42, "deterministic scene seed")
+	offRail := fs.String("offrail", "", "optional off-rail camera angle: left|right|high|reverse")
+	width := fs.Int("width", 1280, "capture width in pixels")
+	height := fs.Int("height", 720, "capture height in pixels")
+	noBuild := fs.Bool("no-build", false, "skip npm run build before rendering")
+	outPath := fs.String("out", "", "explicit output PNG path (defaults to .realism-bench/shots/)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	absDir, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	res, err := eval.Shot(ctx, absDir, eval.ShotOptions{
+		TimeS:   *tSec,
+		Seed:    uint32(*seed),
+		OffRail: *offRail,
+		Width:   *width,
+		Height:  *height,
+		NoBuild: *noBuild,
+		OutPath: *outPath,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("✓ Shot saved: %s\n", res.ImagePath)
+	fmt.Printf("  t=%.2fs  seed=%d  render=%.1fms  luma_std=%.1f  gpu=%s\n",
+		res.TimeS, res.Seed, res.RenderMs, res.LumaStdDev, emptyDash(res.GPUAdapter))
+	fmt.Printf("  camera: pos=[%.3f, %.3f, %.3f] target=[%.3f, %.3f, %.3f] vfov=%.2f°\n",
+		res.Camera.Pos[0], res.Camera.Pos[1], res.Camera.Pos[2],
+		res.Camera.Target[0], res.Camera.Target[1], res.Camera.Target[2], res.Camera.VFovDeg)
+	if len(res.ConsoleErrors) > 0 {
+		fmt.Printf("  console_errors (%d): %s\n", len(res.ConsoleErrors), strings.Join(res.ConsoleErrors, " | "))
+	}
+	if len(res.PageErrors) > 0 {
+		fmt.Printf("  page_errors (%d): %s\n", len(res.PageErrors), strings.Join(res.PageErrors, " | "))
+	}
+	if len(res.HookHits) > 0 {
+		fmt.Printf("  ANTI-CHEAT HOOKS HIT (%d): %s\n", len(res.HookHits), strings.Join(res.HookHits, ", "))
+	}
+	return nil
+}
+
+func cmdCheck(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("check", flag.ExitOnError)
+	dir := fs.String("dir", ".", "workspace directory containing realism.json")
+	taskID := fs.String("task", "", "optional task ID override (defaults to rail.json scene)")
+	noBuild := fs.Bool("no-build", false, "skip npm run build before checking")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	absDir, err := filepath.Abs(*dir)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("▶ Running Realism-Bench v1.0 conformance gate on %s...\n", absDir)
+	rep, err := eval.Check(ctx, absDir, eval.CheckOptions{
+		TaskID:  *taskID,
+		NoBuild: *noBuild,
+	})
+	if err != nil {
+		return err
+	}
+	printSceneCheckReport(rep)
+	if !rep.Passed {
+		return fmt.Errorf("conformance gate failed: %s", rep.FailureReason)
+	}
+	return nil
+}
+
+func cmdRun(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("run", flag.ExitOnError)
+	var (
+		harnessID  = fs.String("harness", "", "agent harness (agy, claude, codex, omp, dsh, custom, manual)")
+		profile    = fs.String("profile", "", "optional harness profile (e.g. omp --profile custom)")
+		model      = fs.String("model", "", "model identifier")
+		effort     = fs.String("effort", "", "reasoning effort (e.g. high, xhigh)")
+		userHandle = fs.String("user", "", "user handle for leaderboard attribution")
+		customCmd  = fs.String("cmd", "", "custom command template ({prompt} or {prompt_file})")
+		allScenes  = fs.Bool("all", false, "run all 5 Realism-Bench v1.0 scenes in 5 parallel isolated panes")
+		sequential = fs.Bool("sequential", false, "with --all, run sequentially in current terminal instead of spawning 5 panes")
+		spawner    = fs.String("spawner", "auto", "parallel pane spawner: auto|tmux|wezterm|kitty|iterm|terminal|ghostty")
+		headless   = fs.Bool("headless", false, "run coding agent non-interactively (-p / exec / headless) and auto-exit when finished")
+		runsCount  = fs.Int("runs", 1, "number of independent trials to execute")
+		yolo       = fs.Bool("yolo", true, "run coding agent with loose/auto-approve permissions inside the isolated workspace (--yolo=false to prompt)")
+		noHUD      = fs.Bool("no-hud", false, "disable live PTY status bar")
+		noEval     = fs.Bool("no-eval", false, "skip automatic post-run evaluation")
+		videoSec   = fs.Int("video-seconds", 0, "override showcase video capture duration (seconds)")
+		autoSubmit = fs.Bool("submit", false, "force cloud submission after eval (automatic by default when cloud_token is configured)")
+		noSubmit   = fs.Bool("no-submit", false, "disable automatic cloud submission after eval")
+	)
+	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return err
+	}
+	var taskArg string
+	if len(posArgs) > 0 {
+		taskArg = posArgs[0]
+	} else if fs.NArg() > 0 {
+		taskArg = fs.Arg(0)
+	}
+	if taskArg == "all" {
+		*allScenes = true
+	}
+	if taskArg == "" && !*allScenes {
+		return fmt.Errorf("usage: realism-bench run <task-id|all|prompt.md> --harness <name> [--model <id>]")
+	}
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	u := strings.TrimSpace(*userHandle)
+	if u == "" {
+		u = cfg.User
+	}
+	h := strings.TrimSpace(*harnessID)
+	if h == "" {
+		if *customCmd != "" {
+			h = "custom"
+		} else if cfg.DefaultHarness != "" {
+			h = cfg.DefaultHarness
+		} else {
+			return fmt.Errorf("--harness is required (or run `realism-bench` for interactive wizard)")
+		}
+	}
+
+	var runTasks []tasks.Task
+	if *allScenes {
+		allList, err := tasks.List()
+		if err != nil {
+			return err
+		}
+		for _, t := range allList {
+			if t.IsScene() {
+				runTasks = append(runTasks, t)
+			}
+		}
+		sort.SliceStable(runTasks, func(i, j int) bool {
+			return canonicalSceneOrder(runTasks[i].ID) < canonicalSceneOrder(runTasks[j].ID)
+		})
+		if len(runTasks) == 0 {
+			return fmt.Errorf("no v1.0 scenes found")
+		}
+		if !*sequential && *runsCount <= 1 {
+			sceneIDs := make([]string, 0, len(runTasks))
+			for _, t := range runTasks {
+				sceneIDs = append(sceneIDs, t.ID)
+			}
+			paneOpts := SuitePaneOpts{
+				Harness:    h,
+				Profile:    strings.TrimSpace(*profile),
+				Model:      strings.TrimSpace(*model),
+				Effort:     strings.TrimSpace(*effort),
+				User:       u,
+				CustomCmd:  *customCmd,
+				Yolo:       *yolo,
+				Headless:   *headless,
+				DisableHUD: *noHUD,
+				NoEval:     *noEval,
+				NoSubmit:   *noSubmit,
+				ForceSub:   *autoSubmit,
+				VideoSec:   *videoSec,
+				Spawner:    *spawner,
+			}
+			return SpawnParallelPanes(paneOpts, BuildPaneJobs(sceneIDs, paneOpts))
+		}
+	} else {
+		t, err := tasks.Load(taskArg)
+		if err != nil {
+			return err
+		}
+		runTasks = []tasks.Task{t}
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+
+	shouldSubmit := !*noSubmit && (*autoSubmit || (strings.TrimSpace(cfg.CloudURL) != "" && strings.TrimSpace(cfg.CloudToken) != ""))
+
+	trials := *runsCount
+	if trials < 1 {
+		trials = 1
+	}
+	for sIdx, task := range runTasks {
+		if len(runTasks) > 1 {
+			fmt.Printf("\n━━━ Scene %d / %d: %s ━━━\n", sIdx+1, len(runTasks), task.ID)
+		}
+		for trial := 1; trial <= trials; trial++ {
+			if trials > 1 {
+				fmt.Printf("\n━━━ Trial %d / %d (%s) ━━━\n", trial, trials, task.ID)
+			}
+			summary := paneResultSummary{
+				Scene: task.ID,
+			}
+			bundle, err := runner.Execute(ctx, store, runner.RunRequest{
+				Task:       task,
+				User:       u,
+				Harness:    h,
+				Profile:    strings.TrimSpace(*profile),
+				Model:      strings.TrimSpace(*model),
+				Effort:     strings.TrimSpace(*effort),
+				Yolo:       *yolo,
+				Headless:   *headless,
+				CustomCmd:  *customCmd,
+				DisableHUD: *noHUD,
+			})
+			if err != nil {
+				summary.Error = err.Error()
+				writePaneSummaryIfActive(summary)
+				return err
+			}
+			summary.RunID = bundle.Meta.ID
+			summary.WallS = bundle.Meta.WallSeconds
+			if trials > 1 {
+				bundle.Meta.TrialIndex = trial
+				_ = store.SaveMeta(bundle.Dir, bundle.Meta)
+			}
+
+			// Absorb any trailing Ctrl+C from exiting an interactive agent TUI
+			sigDrain := make(chan os.Signal, 4)
+			signal.Notify(sigDrain, os.Interrupt)
+			time.Sleep(350 * time.Millisecond)
+			signal.Stop(sigDrain)
+
+			fmt.Printf("\n✓ Run saved: %s (wall: %.1fs, files: %d, LOC: %d)\n",
+				bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC)
+
+			if !*noEval {
+				fmt.Println("▶ Running Realism-Bench v1.0 gate, frame-by-frame BT.709 capture & FPS pass...")
+				evalCtx, evalCancel := signal.NotifyContext(ctx, shutdownSignals()...)
+				ev, err := eval.Run(evalCtx, store, bundle.Meta.ID, eval.Options{
+					VideoSeconds: *videoSec,
+					OnProgress: func(msg string) {
+						fmt.Printf("  • %s\n", msg)
+					},
+				})
+				evalCancel()
+				if err != nil {
+					summary.Error = err.Error()
+					writePaneSummaryIfActive(summary)
+					return err
+				}
+				printEvalSummary(ev)
+				bundle.Eval = &ev
+				summary.Evaled = true
+				summary.Passed = ev.Passed
+				summary.AvgFPS = ev.AvgFPS
+				summary.Realtime = ev.Realtime != nil && *ev.Realtime
+			}
+
+			if shouldSubmit {
+				fmt.Printf("▶ Auto-submitting %s to %s…\n", bundle.Meta.ID, cfg.CloudURL)
+				res, err := client.Submit(cfg.CloudURL, cfg.CloudToken, bundle)
+				if err != nil {
+					if *autoSubmit {
+						summary.Error = err.Error()
+						writePaneSummaryIfActive(summary)
+						return err
+					}
+					fmt.Fprintf(os.Stderr, "WARN: auto-submit failed: %v (retry with `realism-bench submit %s`)\n", err, bundle.Meta.ID)
+				} else {
+					bundle.Meta.SubmittedURL = res.URL
+					_ = store.SaveMeta(bundle.Dir, bundle.Meta)
+					summary.SubmittedURL = res.URL
+					fmt.Printf("✓ Submitted to cloud: %s\n", res.URL)
+				}
+			}
+			writePaneSummaryIfActive(summary)
+		}
+	}
+	return nil
+}
+
+func cmdEval(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("eval", flag.ExitOnError)
+	videoSec := fs.Int("video-seconds", 0, "override showcase video capture duration (seconds)")
+	skipVideo := fs.Bool("no-video", false, "skip showcase.mp4 capture")
+	skipFPS := fs.Bool("no-fps", false, "skip separate real-time wall-clock FPS pass")
+	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return err
+	}
+	var runID string
+	if len(posArgs) > 0 {
+		runID = posArgs[0]
+	} else if fs.NArg() > 0 {
+		runID = fs.Arg(0)
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+	if runID == "" {
+		runs, err := store.List("")
+		if err != nil || len(runs) == 0 {
+			return fmt.Errorf("no runs found; specify a run ID")
+		}
+		runID = runs[0].Meta.ID
+	}
+	fmt.Printf("▶ Evaluating %s...\n", runID)
+	ev, err := eval.Run(ctx, store, runID, eval.Options{
+		VideoSeconds: *videoSec,
+		SkipVideo:    *skipVideo,
+		SkipFPS:      *skipFPS,
+		OnProgress: func(msg string) {
+			fmt.Printf("  • %s\n", msg)
+		},
+	})
+	if err != nil {
+		return err
+	}
+	printEvalSummary(ev)
+	return nil
+}
+
+func cmdJudge(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("judge", flag.ExitOnError)
+	harnessID := fs.String("harness", "", "judge agent harness (agy, claude, codex, omp, dsh, custom)")
+	model := fs.String("model", "", "judge model")
+	effort := fs.String("effort", "", "judge reasoning effort")
+	yolo := fs.Bool("yolo", false, "auto-approve judge agent tool calls")
+	customCmd := fs.String("cmd", "", "custom judge command template")
+	noHUD := fs.Bool("no-hud", false, "disable PTY HUD")
+	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return err
+	}
+	var runID string
+	if len(posArgs) > 0 {
+		runID = posArgs[0]
+	} else if fs.NArg() > 0 {
+		runID = fs.Arg(0)
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+	if runID == "" {
+		runs, err := store.List("")
+		if err != nil || len(runs) == 0 {
+			return fmt.Errorf("no runs found; specify a run ID")
+		}
+		runID = runs[0].Meta.ID
+	}
+	h := strings.TrimSpace(*harnessID)
+	if h == "" {
+		if *customCmd != "" {
+			h = "custom"
+		} else {
+			picked, err := pickJudgeHarnessInteractive(ctx)
+			if err != nil {
+				return err
+			}
+			h = picked
+		}
+	}
+	rep, err := judge.Run(ctx, store, judge.Request{
+		RunID:        runID,
+		JudgeHarness: h,
+		JudgeModel:   strings.TrimSpace(*model),
+		Effort:       strings.TrimSpace(*effort),
+		Yolo:         *yolo,
+		CustomCmd:    *customCmd,
+		DisableHUD:   *noHUD,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("\n✓ Judge verdict saved: overall=%.1f/100 (%s / %s)\n  %s\n",
+		rep.Overall, rep.JudgeHarness, rep.JudgeModel, rep.Summary)
+	return nil
+}
+
+func cmdServe(ctx context.Context, binName string, args []string, localView bool) error {
+	fs := flag.NewFlagSet("view", flag.ExitOnError)
+	defaultAddr := "127.0.0.1:4173"
+	if !localView {
+		defaultAddr = "0.0.0.0:8080"
+	}
+	defaultTok := os.Getenv("REALISM_BENCH_SUBMIT_TOKEN")
+	if defaultTok == "" {
+		defaultTok = os.Getenv("LMARK_SUBMIT_TOKEN")
+	}
+	addr := fs.String("addr", defaultAddr, "listen address")
+	token := fs.String("token", defaultTok, "optional bearer token required for POST /api/v1/submissions")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+	wfs, err := web.DistFS()
+	if err != nil {
+		return err
+	}
+	srv := server.New(server.Options{
+		Store:       store,
+		WebFS:       wfs,
+		AllowSubmit: true,
+		SubmitToken: *token,
+		EnableLive:  localView,
+	})
+	defer srv.Close()
+
+	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
+	go func() {
+		<-ctx.Done()
+		_ = httpSrv.Close()
+	}()
+	mode := "Local Reality Test + Blind Arena + Leaderboard"
+	if !localView {
+		mode = "Realism-Bench v1.0 Server (Reality Test + Arena + Leaderboard)"
+	}
+	fmt.Printf("%s (%s)\n  http://%s\n  Store: %s\n", binName, mode, *addr, store.Root)
+	if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+func cmdSubmit(args []string) error {
+	fs := flag.NewFlagSet("submit", flag.ExitOnError)
+	cloudURL := fs.String("cloud", "", "cloud server URL (defaults to config cloud_url)")
+	token := fs.String("token", "", "bearer token (defaults to config cloud_token)")
+	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
+	if err := fs.Parse(flagArgs); err != nil {
+		return err
+	}
+	var runID string
+	if len(posArgs) > 0 {
+		runID = posArgs[0]
+	} else if fs.NArg() > 0 {
+		runID = fs.Arg(0)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+	if runID == "" {
+		runs, err := store.List("")
+		if err != nil || len(runs) == 0 {
+			return fmt.Errorf("no runs found; specify a run ID")
+		}
+		runID = runs[0].Meta.ID
+	}
+	bundle, err := store.Load(runID)
+	if err != nil {
+		return err
+	}
+	url := strings.TrimSpace(*cloudURL)
+	if url == "" {
+		url = cfg.CloudURL
+	}
+	tok := strings.TrimSpace(*token)
+	if tok == "" {
+		tok = cfg.CloudToken
+	}
+	fmt.Printf("▶ Submitting %s (%s / %s / %s) to %s...\n",
+		bundle.Meta.ID, bundle.Meta.User, bundle.Meta.Harness, bundle.Meta.Model, url)
+	res, err := client.Submit(url, tok, bundle)
+	if err != nil {
+		return err
+	}
+	bundle.Meta.SubmittedURL = res.URL
+	_ = store.SaveMeta(bundle.Dir, bundle.Meta)
+	fmt.Printf("✓ Submitted! Cloud run ID: %s\n  %s\n", res.RunID, res.URL)
+	return nil
+}
+
+func cmdList(args []string) error {
+	fs := flag.NewFlagSet("list", flag.ExitOnError)
+	taskFilter := fs.String("task", "", "filter by task ID")
+	suiteFilter := fs.String("suite", "", "filter by suite version (e.g. 1.0)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+	runs, err := store.List(*taskFilter)
+	if err != nil {
+		return err
+	}
+	if *suiteFilter != "" {
+		var kept []runstore.RunBundle
+		for _, r := range runs {
+			if r.Meta.SuiteVersion == *suiteFilter {
+				kept = append(kept, r)
+			}
+		}
+		runs = kept
+	}
+	if len(runs) == 0 {
+		fmt.Println("No runs yet. Run `realism-bench` to start your first scene benchmark!")
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "RUN ID\tSUITE\tHARNESS\tMODEL\tWALL\tGATE\tPERF\tVIDEO")
+	for _, r := range runs {
+		gateStr := "-"
+		perfStr := "-"
+		vidStr := "-"
+		if r.Eval != nil {
+			if r.Eval.Passed {
+				gateStr = "PASS"
+			} else {
+				gateStr = "FAIL"
+			}
+			if r.Eval.AvgFPS > 0 {
+				tag := "offline"
+				if r.Eval.Realtime != nil && *r.Eval.Realtime {
+					tag = "RT"
+				}
+				perfStr = fmt.Sprintf("%.1f fps (%s)", r.Eval.AvgFPS, tag)
+			}
+			if r.Eval.VideoFile != "" {
+				vidStr = fmt.Sprintf("mp4 (%d seg)", len(r.Eval.SegmentVideos))
+			}
+		}
+		fmt.Fprintf(tw, "%s\tv%s\t%s\t%s\t%.1fs\t%s\t%s\t%s\n",
+			r.Meta.ID, r.Meta.SuiteVersion, r.Meta.Harness, r.Meta.Model, r.Meta.WallSeconds, gateStr, perfStr, vidStr)
+	}
+	return tw.Flush()
+}
+
+func cmdLogin(args []string) error {
+	fs := flag.NewFlagSet("login", flag.ExitOnError)
+	u := fs.String("user", "", "your public handle for leaderboard submissions")
+	cloud := fs.String("cloud", "", "cloud server URL")
+	tok := fs.String("token", "", "cloud submission token")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	if *u != "" {
+		cfg.User = *u
+	}
+	if *cloud != "" {
+		cfg.CloudURL = *cloud
+	}
+	if *tok != "" {
+		cfg.CloudToken = *tok
+	}
+	if err := config.Save(cfg); err != nil {
+		return err
+	}
+	cp, _ := config.ConfigPath()
+	fmt.Printf("✓ Saved config (%s): user=%s cloud=%s\n", cp, cfg.User, cfg.CloudURL)
+	return nil
+}
+
+func printSceneCheckReport(ev runstore.EvalReport) {
+	status := "FAIL"
+	if ev.Passed {
+		status = "PASS"
+	}
+	fmt.Printf("\n  Overall Gate:   %s  (task=%s, suite=v%s, three=%s)\n", status, ev.Task, ev.SuiteVersion, emptyDash(ev.ThreeVersion))
+	fmt.Printf("  Zero-Asset:     %s  (opaque=%dB, arrays=%d elems, src=%dB)\n",
+		fmtBoolPtr(ev.ZeroAssetOK), ev.LiteralOpaqueBytes, ev.LiteralArrayElements, ev.FirstPartySourceBytes)
+	fmt.Printf("  Rail / Motion:  rail=%s  motion=%s  offrail=%s  billboard_flag=%v\n",
+		fmtBoolPtr(ev.RailOK), fmtBoolPtr(ev.MotionOK), fmtBoolPtr(ev.OffRailOK), ev.ParallaxFlag)
+	fmt.Printf("  Determinism:    order=%s  reload=%s  seed=%s  parity=%s  max_tile_err=%.2f\n",
+		fmtBoolPtr(ev.DeterminismOK), fmtBoolPtr(ev.ReloadOK), fmtBoolPtr(ev.SeedSensitiveOK), fmtBoolPtr(ev.ParityOK), ev.MaxTileError)
+	if ev.CounterfactualOK != nil {
+		fmt.Printf("  Counterfactual: %s\n", fmtBoolPtr(ev.CounterfactualOK))
+	}
+	fmt.Printf("  Runtime:        http=%d  console_err=%d  page_err=%d  gpu=%s (sw=%v)\n",
+		ev.HTTPStatus, len(ev.ConsoleErrors), len(ev.PageErrors), emptyDash(ev.GPUAdapter), ev.SoftwareGL)
+	for _, v := range ev.DepViolations {
+		fmt.Printf("  [DEP VIOLATION]    %s\n", v)
+	}
+	for _, v := range ev.ImportViolations {
+		fmt.Printf("  [IMPORT VIOLATION] %s\n", v)
+	}
+	for _, v := range ev.ZeroAssetViolations {
+		fmt.Printf("  [ASSET VIOLATION]  %s\n", v)
+	}
+	for _, v := range ev.RuntimeHookHits {
+		fmt.Printf("  [RUNTIME HOOK]     %s\n", v)
+	}
+	for _, v := range ev.DisallowedRequests {
+		fmt.Printf("  [NETWORK BLOCK]    %s\n", v)
+	}
+	for _, v := range ev.PageErrors {
+		fmt.Printf("  [PAGE ERROR]       %s\n", v)
+	}
+	for _, v := range ev.ConsoleErrors {
+		fmt.Printf("  [CONSOLE ERROR]    %s\n", v)
+	}
+	if ev.FailureReason != "" {
+		fmt.Printf("  Failure Reason: %s\n", ev.FailureReason)
+	}
+}
+
+func printEvalSummary(ev runstore.EvalReport) {
+	if ev.ZeroAssetOK != nil {
+		printSceneCheckReport(ev)
+	} else {
+		status := "FAIL"
+		if ev.Passed {
+			status = "PASS"
+		}
+		fmt.Printf("  Eval:   %s (build=%d, tests=%d pass/%d fail, http=%d, non-blank=%.1f%%, console_err=%d)\n",
+			status, ev.BuildExit, ev.TestsPassed, ev.TestsFailed, ev.HTTPStatus, ev.NonBlankRatio*100, len(ev.ConsoleErrors))
+	}
+	if ev.AvgFPS > 0 {
+		rtTag := "Offline (frame-stepped video valid)"
+		if ev.Realtime != nil && *ev.Realtime {
+			rtTag = "Real-Time ✓"
+		}
+		fmt.Printf("  Perf:   %.1f FPS (p95 %.1f ms/frame) — %s\n", ev.AvgFPS, ev.P95FrameMs, rtTag)
+	}
+	if ev.VideoFile != "" {
+		fmt.Printf("  Video:  %s (%d arena segments, seek p95 %.1fms)\n", ev.VideoFile, len(ev.SegmentVideos), ev.SeekStepMsP95)
+	}
+}
+
+func fmtBoolPtr(b *bool) string {
+	if b == nil {
+		return "-"
+	}
+	if *b {
+		return "PASS"
+	}
+	return "FAIL"
+}
+
+func emptyDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "-"
+	}
+	return s
+}
+
+type boolFlag interface {
+	IsBoolFlag() bool
+}
+
+// splitPositionalAndFlags separates positional arguments from flags even when flags appear
+// before positional arguments (e.g. `run --all --harness claude`), without stealing flag values.
+func splitPositionalAndFlags(fs *flag.FlagSet, args []string) (positional []string, flagArgs []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flagArgs = append(flagArgs, a)
+			if strings.Contains(a, "=") {
+				continue
+			}
+			name := strings.TrimLeft(a, "-")
+			if f := fs.Lookup(name); f != nil {
+				if bf, ok := f.Value.(boolFlag); ok && bf.IsBoolFlag() {
+					continue
+				}
+				if i+1 < len(args) {
+					i++
+					flagArgs = append(flagArgs, args[i])
+				}
+			}
+			continue
+		}
+		positional = append(positional, a)
+	}
+	return positional, flagArgs
+}
+
+func handleErr(binName string, err error) {
+	if err == nil {
+		return
+	}
+	if errors.Is(err, huh.ErrUserAborted) || errors.Is(err, context.Canceled) {
+		fmt.Println(styleMuted.Render("\nCancelled."))
+		os.Exit(130)
+	}
+	fmt.Fprintf(os.Stderr, "%s: %v\n", binName, err)
+	os.Exit(1)
+}

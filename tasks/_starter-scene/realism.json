@@ -1,0 +1,7 @@
+{
+  "install": "npm ci --ignore-scripts",
+  "build": "npm run build",
+  "serve": "node serve.mjs",
+  "port": 0,
+  "entry": "/"
+}

@@ -1,0 +1,41 @@
+{
+  "name": "realism-bench",
+  "version": "1.0.4",
+  "description": "Realism-Bench v1.0 — Zero-Asset Procedural Reality Benchmark CLI, Anti-Cheat Gate, and Blind Reality Test Arena.",
+  "homepage": "https://realism.automagik.si",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/automagik-si/realism-bench.git"
+  },
+  "license": "MIT",
+  "bin": {
+    "realism-bench": "bin/realism-bench.js"
+  },
+  "files": [
+    "bin/",
+    "tasks/",
+    "README.md"
+  ],
+  "keywords": [
+    "benchmark",
+    "realism",
+    "procedural-graphics",
+    "threejs",
+    "webgl",
+    "webgpu",
+    "ai",
+    "coding-agents",
+    "eval",
+    "arena",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "realism-bench-linux-x64": "1.0.0",
+    "realism-bench-linux-arm64": "1.0.0",
+    "realism-bench-darwin-arm64": "1.0.0",
+    "realism-bench-darwin-x64": "1.0.0"
+  }
+}

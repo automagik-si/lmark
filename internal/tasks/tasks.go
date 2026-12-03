@@ -1,13 +1,18 @@
-// Package tasks loads built-in and repo benchmark task definitions.
+// Package tasks loads built-in and on-disk Realism-Bench v1.0 task definitions and starter templates.
 package tasks
 
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	builtintasks "automagik.si/lmark/tasks"
 )
 
 type VideoSpec struct {
@@ -19,27 +24,70 @@ type VideoSpec struct {
 	Height    int    `json:"height"`
 }
 
-type Task struct {
-	ID         string    `json:"id"`
-	Title      string    `json:"title"`
-	Kind       string    `json:"kind"` // "game" | "app" | "custom"
-	Summary    string    `json:"summary"`
-	PromptFile string    `json:"prompt_file"`
-	RubricFile string    `json:"rubric_file"`
-	StarterDir string    `json:"starter_dir,omitempty"`
-	Video      VideoSpec `json:"video"`
-	StepQuery  string    `json:"step_query,omitempty"`
-
-	Dir    string `json:"-"`
-	Prompt string `json:"-"`
-	Rubric string `json:"-"`
+type CaptureSpec struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+	FPS    int `json:"fps"`
 }
 
-// FindTasksDir locates the tasks/ directory from LMARK_TASKS_DIR, cwd, or executable parent.
+type CounterfactualSpec struct {
+	Control   string  `json:"control"`
+	FlipTimeS float64 `json:"flip_time_s"`
+	OnValue   float64 `json:"on_value"`
+	OffValue  float64 `json:"off_value"`
+}
+
+type BriefItem struct {
+	ID       string  `json:"id"`
+	T        float64 `json:"t"`
+	Question string  `json:"question"`
+}
+
+type SceneSpec struct {
+	Tier           string              `json:"tier"` // "anchored" | "cinema" | "holdout"
+	DurationS      float64             `json:"duration_s"`
+	Capture        CaptureSpec         `json:"capture"`
+	Rail           string              `json:"rail"`
+	CheckpointsS   []float64           `json:"checkpoints_s"`
+	ArenaSegmentsS [][2]float64        `json:"arena_segments_s"`
+	FPSWindowsS    [][2]float64        `json:"fps_windows_s"`
+	ZeroAsset      bool                `json:"zero_asset"`
+	Counterfactual *CounterfactualSpec `json:"counterfactual,omitempty"`
+	Checklist      []BriefItem         `json:"brief_checklist,omitempty"`
+}
+
+type Task struct {
+	ID              string     `json:"id"`
+	Title           string     `json:"title"`
+	Kind            string     `json:"kind"` // "scene" | "app" | "game" | "custom"
+	SuiteVersion    string     `json:"suite_version,omitempty"`
+	TaskVersion     string     `json:"task_version,omitempty"`
+	ProtocolVersion string     `json:"protocol_version,omitempty"`
+	Summary         string     `json:"summary"`
+	PromptFile      string     `json:"prompt_file"`
+	RubricFile      string     `json:"rubric_file"`
+	StarterDir      string     `json:"starter_dir,omitempty"`
+	Video           VideoSpec  `json:"video"`
+	StepQuery       string     `json:"step_query,omitempty"`
+	Scene           *SceneSpec `json:"scene,omitempty"`
+
+	Dir       string `json:"-"`
+	Prompt    string `json:"-"`
+	Rubric    string `json:"-"`
+	RailBytes []byte `json:"-"`
+}
+
+func (t Task) IsScene() bool {
+	return t.Kind == "scene" && t.Scene != nil
+}
+
+// FindTasksDir locates the tasks/ directory from REALISM_BENCH_TASKS_DIR, LMARK_TASKS_DIR, cwd, or executable parent.
 func FindTasksDir() string {
-	if v := strings.TrimSpace(os.Getenv("LMARK_TASKS_DIR")); v != "" {
-		if st, err := os.Stat(v); err == nil && st.IsDir() {
-			return v
+	for _, env := range []string{"REALISM_BENCH_TASKS_DIR", "LMARK_TASKS_DIR"} {
+		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+			if st, err := os.Stat(v); err == nil && st.IsDir() {
+				return v
+			}
 		}
 	}
 	cands := []string{"tasks"}
@@ -73,7 +121,7 @@ func hasTaskDefs(dir string) bool {
 		return false
 	}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(dir, e.Name(), "task.json")); err == nil {
@@ -84,31 +132,65 @@ func hasTaskDefs(dir string) bool {
 }
 
 func List() ([]Task, error) {
-	dir := FindTasksDir()
-	if dir == "" {
-		return nil, fmt.Errorf("tasks directory not found (set LMARK_TASKS_DIR or run from lmark repo)")
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	var out []Task
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
+	seen := map[string]Task{}
+	if dir := FindTasksDir(); dir != "" {
+		if entries, err := os.ReadDir(dir); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
+					continue
+				}
+				if t, err := loadFromDir(filepath.Join(dir, e.Name())); err == nil {
+					seen[t.ID] = t
+				}
+			}
 		}
-		t, err := loadFromDir(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
+	}
+	if bFS := builtintasks.BuiltinFS(); bFS != nil {
+		if entries, err := fs.ReadDir(bFS, "."); err == nil {
+			for _, e := range entries {
+				if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
+					continue
+				}
+				if t, err := loadFromFS(bFS, e.Name()); err == nil {
+					if _, exists := seen[t.ID]; !exists {
+						seen[t.ID] = t
+					}
+				}
+			}
 		}
+	}
+	if len(seen) == 0 {
+		return nil, fmt.Errorf("no benchmark tasks found (set REALISM_BENCH_TASKS_DIR or run via npx realism-bench)")
+	}
+	out := make([]Task, 0, len(seen))
+	for _, t := range seen {
 		out = append(out, t)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	sort.Slice(out, func(i, j int) bool {
+		ri, rj := taskSortRank(out[i]), taskSortRank(out[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out, nil
 }
 
+func taskSortRank(t Task) int {
+	if t.Scene != nil {
+		switch t.Scene.Tier {
+		case "anchored":
+			return 0
+		case "cinema":
+			return 1
+		case "holdout":
+			return 2
+		}
+	}
+	return 3
+}
+
 func Load(idOrPromptPath string) (Task, error) {
-	// Support passing a custom markdown prompt file directly
 	if st, err := os.Stat(idOrPromptPath); err == nil && !st.IsDir() {
 		raw, err := os.ReadFile(idOrPromptPath)
 		if err != nil {
@@ -116,20 +198,106 @@ func Load(idOrPromptPath string) (Task, error) {
 		}
 		base := strings.TrimSuffix(filepath.Base(idOrPromptPath), filepath.Ext(idOrPromptPath))
 		return Task{
-			ID:      sanitizeID(base),
-			Title:   base,
-			Kind:    "custom",
-			Summary: "Custom prompt from " + idOrPromptPath,
-			Prompt:  string(raw),
-			Rubric:  defaultCustomRubric,
-			Video:   VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
+			ID:           sanitizeID(base),
+			Title:        base,
+			Kind:         "custom",
+			SuiteVersion: "1.0",
+			TaskVersion:  "1.0",
+			Summary:      "Custom prompt from " + idOrPromptPath,
+			Prompt:       string(raw),
+			Rubric:       defaultCustomRubric,
+			Video:        VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
 		}, nil
 	}
-	dir := FindTasksDir()
-	if dir == "" {
-		return Task{}, fmt.Errorf("tasks directory not found for task %q", idOrPromptPath)
+	if dir := FindTasksDir(); dir != "" {
+		if t, err := loadFromDir(filepath.Join(dir, idOrPromptPath)); err == nil {
+			return t, nil
+		}
 	}
-	return loadFromDir(filepath.Join(dir, idOrPromptPath))
+	if bFS := builtintasks.BuiltinFS(); bFS != nil {
+		if t, err := loadFromFS(bFS, idOrPromptPath); err == nil {
+			return t, nil
+		}
+	}
+	return Task{}, fmt.Errorf("task %q not found (set REALISM_BENCH_TASKS_DIR or pass a .md prompt path)", idOrPromptPath)
+}
+
+// CopyStarter stages the task's starter template (and rail.json for scenes) into workDir.
+// Works both from an on-disk tasks/ directory and from the embedded BuiltinFS.
+func (t Task) CopyStarter(workDir string) error {
+	if t.StarterDir != "" {
+		copied := false
+		if t.Dir != "" {
+			src := filepath.Clean(filepath.Join(t.Dir, t.StarterDir))
+			if st, err := os.Stat(src); err == nil && st.IsDir() {
+				if err := copyDiskTree(src, workDir); err != nil {
+					return fmt.Errorf("copy starter from disk: %w", err)
+				}
+				copied = true
+			}
+		}
+		if !copied {
+			embSub := strings.TrimPrefix(path.Clean(path.Join(t.ID, t.StarterDir)), "/")
+			if bFS := builtintasks.BuiltinFS(); bFS != nil {
+				if sub, err := fs.Sub(bFS, embSub); err == nil {
+					if err := copyEmbeddedTree(sub, workDir); err != nil {
+						return fmt.Errorf("copy embedded starter %s: %w", embSub, err)
+					}
+					copied = true
+				}
+			}
+		}
+		if !copied {
+			return fmt.Errorf("task %q requires starter assets (%s) — run via `npx realism-bench` or set REALISM_BENCH_TASKS_DIR", t.ID, t.StarterDir)
+		}
+	}
+	// Overlay the task's canonical rail.json into the workspace root
+	if len(t.RailBytes) > 0 {
+		if err := os.WriteFile(filepath.Join(workDir, "rail.json"), t.RailBytes, 0o644); err != nil {
+			return fmt.Errorf("write rail.json: %w", err)
+		}
+	}
+	return nil
+}
+
+func loadFromFS(fsys fs.FS, id string) (Task, error) {
+	raw, err := fs.ReadFile(fsys, path.Join(id, "task.json"))
+	if err != nil {
+		return Task{}, err
+	}
+	var t Task
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return Task{}, err
+	}
+	if t.ID == "" {
+		t.ID = id
+	}
+	pf := t.PromptFile
+	if pf == "" {
+		pf = "PROMPT.md"
+	}
+	pBytes, err := fs.ReadFile(fsys, path.Join(id, pf))
+	if err != nil {
+		return Task{}, fmt.Errorf("read embedded prompt for %s: %w", t.ID, err)
+	}
+	t.Prompt = string(pBytes)
+
+	rf := t.RubricFile
+	if rf == "" {
+		rf = "rubric.md"
+	}
+	if rBytes, err := fs.ReadFile(fsys, path.Join(id, rf)); err == nil {
+		t.Rubric = string(rBytes)
+	} else {
+		t.Rubric = defaultCustomRubric
+	}
+	if t.Scene != nil && t.Scene.Rail != "" {
+		if rb, err := fs.ReadFile(fsys, path.Join(id, t.Scene.Rail)); err == nil {
+			t.RailBytes = rb
+		}
+	}
+	applyDefaults(&t)
+	return t, nil
 }
 
 func loadFromDir(td string) (Task, error) {
@@ -164,6 +332,52 @@ func loadFromDir(td string) (Task, error) {
 	} else {
 		t.Rubric = defaultCustomRubric
 	}
+	if t.Scene != nil && t.Scene.Rail != "" {
+		if rb, err := os.ReadFile(filepath.Join(td, t.Scene.Rail)); err == nil {
+			t.RailBytes = rb
+		}
+	}
+	applyDefaults(&t)
+	return t, nil
+}
+
+func applyDefaults(t *Task) {
+	if t.SuiteVersion == "" {
+		t.SuiteVersion = "1.0"
+	}
+	if t.TaskVersion == "" {
+		t.TaskVersion = "1.0"
+	}
+	if t.ProtocolVersion == "" {
+		t.ProtocolVersion = "1.0"
+	}
+	if t.Scene != nil {
+		if t.Scene.Capture.Width == 0 {
+			t.Scene.Capture.Width = 1920
+		}
+		if t.Scene.Capture.Height == 0 {
+			t.Scene.Capture.Height = 1080
+		}
+		if t.Scene.Capture.FPS == 0 {
+			if t.Scene.Tier == "anchored" {
+				t.Scene.Capture.FPS = 30
+			} else {
+				t.Scene.Capture.FPS = 24
+			}
+		}
+		if t.Video.Width == 0 {
+			t.Video.Width = t.Scene.Capture.Width
+		}
+		if t.Video.Height == 0 {
+			t.Video.Height = t.Scene.Capture.Height
+		}
+		if t.Video.FPS == 0 {
+			t.Video.FPS = t.Scene.Capture.FPS
+		}
+		if t.Video.DurationS == 0 {
+			t.Video.DurationS = int(t.Scene.DurationS)
+		}
+	}
 	if t.Video.Width == 0 {
 		t.Video.Width = 1280
 	}
@@ -171,12 +385,66 @@ func loadFromDir(td string) (Task, error) {
 		t.Video.Height = 720
 	}
 	if t.Video.FPS == 0 {
-		t.Video.FPS = 20
+		t.Video.FPS = 24
 	}
 	if t.Video.DurationS == 0 {
 		t.Video.DurationS = 16
 	}
-	return t, nil
+}
+
+func copyDiskTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil || rel == "." {
+			return err
+		}
+		if d.IsDir() {
+			n := d.Name()
+			if n == "node_modules" || n == "dist" || n == ".git" {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		target := filepath.Join(dst, rel)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.Create(target)
+		if err != nil {
+			return err
+		}
+		defer out.Close()
+		_, err = io.Copy(out, in)
+		return err
+	})
+}
+
+func copyEmbeddedTree(fsys fs.FS, dst string) error {
+	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || p == "." {
+			return err
+		}
+		target := filepath.Join(dst, filepath.FromSlash(p))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		raw, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, raw, 0o644)
+	})
 }
 
 func sanitizeID(s string) string {
@@ -200,7 +468,7 @@ const defaultCustomRubric = `# Custom Task — Judge Rubric
 
 Score each criterion from 0 to 10 with file:line evidence:
 1. **correctness** (weight 3): Meets every requirement in PROMPT.md and works cleanly.
-2. **visual_and_ux** (weight 2): Visual polish, layout, responsiveness, and usability.
+2. **visual_and_ux** (weight 2): Visual polish, realism, framing, and lighting.
 3. **architecture** (weight 2): Clean code organization, modularity, and maintainability.
-4. **tests_and_reliability** (weight 2): Automated tests, edge cases, and error-free runtime.
+4. **determinism_and_reliability** (weight 2): Zero errors, deterministic replay, and clean runtime.
 `

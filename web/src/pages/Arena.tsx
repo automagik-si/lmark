@@ -1,275 +1,315 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArenaPairResponse, ArenaVoteResponse, formatTime } from "../types";
+import type { ArenaPairResponse, ArenaVoteResponse, RealTake, RunBundle, TaskItem } from "../types";
+import { formatTime } from "../types";
+import { getVoterID } from "../voter";
 
 interface Props {
   initialTask: string;
-  onOpenRun: (runID: string) => void;
+  onOpenRun: (id: string) => void;
+  onOpenLeaderboard: () => void;
+  onOpenReality: () => void;
 }
 
-export function Arena({ initialTask, onOpenRun }: Props) {
+export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality }: Props) {
+  const voterID = useRef(getVoterID()).current;
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [task, setTask] = useState(initialTask);
   const [pair, setPair] = useState<ArenaPairResponse | null>(null);
   const [reveal, setReveal] = useState<ArenaVoteResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [voting, setVoting] = useState(false);
-  const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(1);
-
+  const [submitting, setSubmitting] = useState(false);
+  const [unlocked, setUnlocked] = useState(false);
   const vidA = useRef<HTMLVideoElement>(null);
   const vidB = useRef<HTMLVideoElement>(null);
 
-  const loadNext = useCallback(() => {
-    setLoading(true);
-    setReveal(null);
-    setPlaying(false);
-    const params = new URLSearchParams();
-    if (task) params.set("task", task);
-    fetch(`/api/v1/arena/pair?${params.toString()}`)
-      .then((r) => r.json())
-      .then((d: ArenaPairResponse) => setPair(d))
-      .finally(() => setLoading(false));
-  }, [task]);
-
   useEffect(() => {
-    loadNext();
-  }, [loadNext]);
+    fetch("/api/v1/tasks")
+      .then((r) => r.json())
+      .then((d) => setTasks(d.tasks || []))
+      .catch(() => {});
+  }, []);
 
-  const syncPlayPause = () => {
-    const a = vidA.current;
-    const b = vidB.current;
-    if (!a || !b) return;
-    if (playing) {
-      a.pause();
-      b.pause();
-      setPlaying(false);
-    } else {
-      a.playbackRate = rate;
-      b.playbackRate = rate;
-      void a.play();
-      void b.play();
-      setPlaying(true);
-    }
-  };
-
-  const syncRestart = () => {
-    const a = vidA.current;
-    const b = vidB.current;
-    if (!a || !b) return;
-    a.currentTime = 0;
-    b.currentTime = 0;
-    a.playbackRate = rate;
-    b.playbackRate = rate;
-    void a.play();
-    void b.play();
-    setPlaying(true);
-  };
-
-  const changeRate = (next: number) => {
-    setRate(next);
-    if (vidA.current) vidA.current.playbackRate = next;
-    if (vidB.current) vidB.current.playbackRate = next;
-  };
-
-  const submitVote = useCallback(
-    async (outcome: "A" | "B" | "tie" | "both_bad") => {
-      if (!pair?.pair_id || voting || reveal) return;
-      setVoting(true);
-      try {
-        const res = await fetch("/api/v1/arena/vote", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pair_id: pair.pair_id, outcome }),
-        });
-        if (res.ok) {
-          const d: ArenaVoteResponse = await res.json();
-          setReveal(d);
-        }
-      } finally {
-        setVoting(false);
-      }
+  const loadPair = useCallback(
+    (selectedTask: string, allowRepeats = false) => {
+      setLoading(true);
+      setReveal(null);
+      setUnlocked(false);
+      const params = new URLSearchParams();
+      if (selectedTask) params.set("task", selectedTask);
+      params.set("voter", voterID);
+      if (allowRepeats) params.set("allow_repeats", "1");
+      fetch(`/api/v1/arena/pair?${params.toString()}`)
+        .then((r) => r.json())
+        .then((d: ArenaPairResponse) => setPair(d))
+        .catch(() => setPair({ available: false, reason: "Failed to load blind pair." }))
+        .finally(() => setLoading(false));
     },
-    [pair, voting, reveal],
+    [voterID]
   );
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-      if (e.key === "1") void submitVote("A");
-      if (e.key === "2") void submitVote("tie");
-      if (e.key === "3") void submitVote("both_bad");
-      if (e.key === "4") void submitVote("B");
-      if (e.key === " " && pair?.available) {
-        e.preventDefault();
-        syncPlayPause();
+    loadPair(task, false);
+  }, [task, loadPair]);
+
+  function syncReplay() {
+    [vidA.current, vidB.current].forEach((v) => {
+      if (v) {
+        v.currentTime = 0;
+        v.play().catch(() => {});
       }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [submitVote, pair, playing, rate]);
+    });
+  }
+
+  function togglePause() {
+    const a = vidA.current;
+    const b = vidB.current;
+    if (!a || !b) return;
+    if (a.paused) {
+      a.play().catch(() => {});
+      b.play().catch(() => {});
+    } else {
+      a.pause();
+      b.pause();
+    }
+  }
+
+  async function vote(outcome: "A" | "B" | "tie" | "both_bad") {
+    if (!pair?.pair_id || submitting || reveal || !unlocked) return;
+    setSubmitting(true);
+    try {
+      const resp = await fetch("/api/v1/arena/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pair_id: pair.pair_id, outcome, voter: voterID }),
+      });
+      if (!resp.ok) return;
+      const data: ArenaVoteResponse = await resp.json();
+      setReveal(data);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
     <div>
       <div className="header-row">
         <div>
-          <h1>Blind Video Arena</h1>
+          <h1>Blind A/B Arena</h1>
           <p className="subtitle">
-            Watch both full showcase videos side-by-side without knowing who built them. Your vote updates the global Bradley-Terry ranking.
+            Both clips share the exact same camera rail, duration, and BT.709 encode. One side may be real camera footage.
           </p>
         </div>
-        <div className="filters" style={{ margin: 0 }}>
-          <input
-            className="input"
-            placeholder="Task filter (optional)"
-            value={task}
-            onChange={(e) => setTask(e.target.value)}
-            style={{ width: 180 }}
-          />
-          <button className="btn" onClick={loadNext}>
+        <div className="filters" style={{ marginBottom: 0 }}>
+          {pair && typeof pair.total_pairs === "number" && pair.total_pairs > 0 && (
+            <span className="stat-pill">
+              Matchups{" "}
+              <strong>
+                {(pair.judged_by_voter ?? 0) + (reveal ? 1 : 0)}/{pair.total_pairs}
+              </strong>
+            </span>
+          )}
+          <select className="select" value={task} onChange={(e) => setTask(e.target.value)}>
+            <option value="">All Scenes</option>
+            {tasks.filter((t) => t.kind === "scene" || t.runs > 0).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title} ({t.runs})
+              </option>
+            ))}
+          </select>
+          <button className="btn" onClick={() => loadPair(task, false)}>
             Skip / New Pair
           </button>
         </div>
       </div>
 
       {loading ? (
-        <div className="card empty-state">Preparing blind video battle...</div>
-      ) : !pair?.available ? (
-        <div className="card empty-state">
-          <p>{pair?.reason || "Not enough evaluated runs with videos yet."}</p>
-          <code>lmark run dusk-regatta --harness agy --model neon</code>
+        <div className="card">
+          <div className="empty-state">Matching blind pair…</div>
+        </div>
+      ) : !pair || !pair.available ? (
+        <div className="card">
+          <div className="empty-state">
+            {pair?.all_done ? (
+              <>
+                <span className="badge good" style={{ marginBottom: 12 }}>
+                  ✓ {pair.judged_by_voter ?? 0} / {pair.total_pairs ?? 0} MATCHUPS JUDGED
+                </span>
+                <h2 style={{ margin: "0 0 8px", color: "var(--text)" }}>All caught up!</h2>
+                <p style={{ maxWidth: 520, margin: "0 auto" }}>
+                  {pair.reason || "You've judged every unique A/B matchup for this filter."}
+                </p>
+                <div style={{ marginTop: 20, display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+                  <button className="btn primary" onClick={onOpenLeaderboard}>
+                    View Updated Leaderboard →
+                  </button>
+                  <button className="btn" onClick={onOpenReality}>
+                    Judge Single Clips (Reality Test) →
+                  </button>
+                  <button className="btn" onClick={() => loadPair(task, true)}>
+                    Judge Matchups Again
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>{pair?.reason || "No pair available yet."}</div>
+                <code>npx realism-bench</code>
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <>
           <div className="arena-grid">
             <div className="video-panel">
               <div className="video-head">
-                <strong>Entry A</strong>
-                <span className="badge">{pair.task}</span>
+                <strong>Clip A</strong>
+                <span className="badge mono">
+                  {reveal
+                    ? reveal.is_real_a
+                      ? "REAL CAMERA"
+                      : `${reveal.reveal_a?.meta.harness} · ${reveal.reveal_a?.meta.model}`
+                    : "BLIND"}
+                </span>
               </div>
               <video
                 ref={vidA}
                 className="video-el"
                 src={pair.side_a?.video_url}
-                controls
+                autoPlay
                 loop
+                muted
                 playsInline
+                onTimeUpdate={(e) => {
+                  const v = e.currentTarget;
+                  if (!unlocked && v.duration && (v.currentTime / v.duration >= 0.8 || v.currentTime >= 6)) {
+                    setUnlocked(true);
+                  }
+                }}
               />
               {reveal && (
-                <div className="kv-list" style={{ borderTop: "1px solid var(--border)" }}>
-                  <div className="kv-item">
-                    <span className="muted">Model</span>
-                    <strong>{reveal.reveal_a.meta.model}</strong>
-                  </div>
-                  <div className="kv-item">
-                    <span className="muted">Harness &amp; User</span>
-                    <span className="mono">
-                      {reveal.reveal_a.meta.harness} · @{reveal.reveal_a.meta.user}
-                    </span>
-                  </div>
-                  <div className="kv-item">
-                    <span className="muted">Time / FPS</span>
-                    <span className="mono">
-                      {formatTime(reveal.reveal_a.meta.wall_s)}
-                      {reveal.reveal_a.eval?.avg_fps ? ` · ${reveal.reveal_a.eval.avg_fps.toFixed(1)} FPS` : ""}
-                    </span>
-                  </div>
-                  <div className="kv-item">
-                    <button className="btn" onClick={() => onOpenRun(reveal.reveal_a.meta.id)}>
-                      Inspect Entry A
-                    </button>
-                  </div>
-                </div>
+                <SideReveal
+                  isReal={reveal.is_real_a}
+                  run={reveal.reveal_a}
+                  realTake={reveal.real_take_a}
+                  onOpenRun={onOpenRun}
+                />
               )}
             </div>
 
             <div className="video-panel">
               <div className="video-head">
-                <strong>Entry B</strong>
-                <span className="badge">{pair.task}</span>
+                <strong>Clip B</strong>
+                <span className="badge mono">
+                  {reveal
+                    ? reveal.is_real_b
+                      ? "REAL CAMERA"
+                      : `${reveal.reveal_b?.meta.harness} · ${reveal.reveal_b?.meta.model}`
+                    : "BLIND"}
+                </span>
               </div>
               <video
                 ref={vidB}
                 className="video-el"
                 src={pair.side_b?.video_url}
-                controls
+                autoPlay
                 loop
+                muted
                 playsInline
               />
               {reveal && (
-                <div className="kv-list" style={{ borderTop: "1px solid var(--border)" }}>
-                  <div className="kv-item">
-                    <span className="muted">Model</span>
-                    <strong>{reveal.reveal_b.meta.model}</strong>
-                  </div>
-                  <div className="kv-item">
-                    <span className="muted">Harness &amp; User</span>
-                    <span className="mono">
-                      {reveal.reveal_b.meta.harness} · @{reveal.reveal_b.meta.user}
-                    </span>
-                  </div>
-                  <div className="kv-item">
-                    <span className="muted">Time / FPS</span>
-                    <span className="mono">
-                      {formatTime(reveal.reveal_b.meta.wall_s)}
-                      {reveal.reveal_b.eval?.avg_fps ? ` · ${reveal.reveal_b.eval.avg_fps.toFixed(1)} FPS` : ""}
-                    </span>
-                  </div>
-                  <div className="kv-item">
-                    <button className="btn" onClick={() => onOpenRun(reveal.reveal_b.meta.id)}>
-                      Inspect Entry B
-                    </button>
-                  </div>
-                </div>
+                <SideReveal
+                  isReal={reveal.is_real_b}
+                  run={reveal.reveal_b}
+                  realTake={reveal.real_take_b}
+                  onOpenRun={onOpenRun}
+                />
               )}
             </div>
           </div>
 
           <div className="controls-bar">
-            <button className="btn primary" onClick={syncPlayPause}>
-              {playing ? "Pause Both [Space]" : "Play Both Synced [Space]"}
-            </button>
-            <button className="btn" onClick={syncRestart}>
-              Restart Synced
-            </button>
-            {[1, 1.5, 2].map((sp) => (
-              <button
-                key={sp}
-                className={`btn ${rate === sp ? "primary" : ""}`}
-                onClick={() => changeRate(sp)}
-              >
-                {sp}x
+            <span className="badge accent">{pair.task}</span>
+            {pair.segment && pair.segment !== "full" && <span className="badge mono">{pair.segment}</span>}
+            <button className="btn" onClick={syncReplay}>↻ Sync Replay Both</button>
+            <button className="btn" onClick={togglePause}>⏯ Pause / Play Both</button>
+            {!unlocked && !reveal && (
+              <span className="muted">Watch ≥ 6s to unlock voting…</span>
+            )}
+            {reveal && (
+              <button className="btn primary" onClick={() => loadPair(task, false)}>
+                Next Blind Pair →
               </button>
-            ))}
+            )}
           </div>
 
-          {!reveal ? (
-            <div className="vote-bar">
-              <button className="vote-btn" disabled={voting} onClick={() => void submitVote("A")}>
-                <span>Entry A is better</span>
-                <span className="muted">Key [1]</span>
-              </button>
-              <button className="vote-btn" disabled={voting} onClick={() => void submitVote("tie")}>
-                <span>Tie</span>
-                <span className="muted">Key [2]</span>
-              </button>
-              <button className="vote-btn" disabled={voting} onClick={() => void submitVote("both_bad")}>
-                <span>Both bad</span>
-                <span className="muted">Key [3]</span>
-              </button>
-              <button className="vote-btn" disabled={voting} onClick={() => void submitVote("B")}>
-                <span>Entry B is better</span>
-                <span className="muted">Key [4]</span>
-              </button>
-            </div>
-          ) : (
-            <div className="controls-bar" style={{ borderColor: "var(--good)" }}>
-              <span className="badge good">Vote recorded ({reveal.outcome}) — Identities revealed above!</span>
-              <button className="btn primary" onClick={loadNext}>
-                Next Blind Battle →
-              </button>
-            </div>
+          {!reveal && (
+            <>
+              <div style={{ textAlign: "center", fontWeight: 600, fontSize: 16 }}>
+                Which clip looks more like real camera footage?
+              </div>
+              <div className="vote-bar">
+                <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("A")}>
+                  <span>Clip A is More Real</span>
+                  <span className="muted">Reveal &amp; record vote</span>
+                </button>
+                <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("B")}>
+                  <span>Clip B is More Real</span>
+                  <span className="muted">Reveal &amp; record vote</span>
+                </button>
+                <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("tie")}>
+                  <span>Indistinguishable / Tie</span>
+                  <span className="muted">Both equally realistic</span>
+                </button>
+                <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("both_bad")}>
+                  <span>Both Clearly Synthetic</span>
+                  <span className="muted">Neither fools the eye</span>
+                </button>
+              </div>
+            </>
           )}
         </>
       )}
+    </div>
+  );
+}
+
+function SideReveal({
+  isReal,
+  run,
+  realTake,
+  onOpenRun,
+}: {
+  isReal: boolean;
+  run?: RunBundle | null;
+  realTake?: RealTake | null;
+  onOpenRun: (id: string) => void;
+}) {
+  if (isReal) {
+    return (
+      <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div>
+          <span className="badge accent">Real Camera Footage</span>
+          <div className="muted" style={{ marginTop: 4 }}>{realTake?.camera_info || "Ground-truth real camera take"}</div>
+        </div>
+      </div>
+    );
+  }
+  if (!run) return null;
+  return (
+    <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+      <div>
+        <div style={{ fontWeight: 600 }}>
+          {run.meta.model} {run.meta.effort ? `(${run.meta.effort})` : ""}
+        </div>
+        <div className="muted">
+          {run.meta.user} · {run.meta.harness} · {formatTime(run.meta.wall_s)}
+          {run.eval?.avg_fps ? ` · ${run.eval.avg_fps.toFixed(1)} FPS (${run.eval.realtime ? "RT" : "Offline"})` : ""}
+        </div>
+      </div>
+      <button className="btn" onClick={() => onOpenRun(run.meta.id)}>
+        Inspect Run →
+      </button>
     </div>
   );
 }

@@ -22,13 +22,25 @@ import (
 )
 
 type Options struct {
-	VideoSeconds int  // override task default video duration (useful for quick tests)
-	SkipVideo    bool // skip ffmpeg mp4 recording if requested
+	VideoSeconds  int          // override task default video duration (useful for quick tests)
+	SkipVideo     bool         // skip ffmpeg mp4 recording if requested
+	SkipFPS       bool         // skip separate uncapped real-time FPS measurement pass
+	FastEncode    bool         // use veryfast x264 preset instead of slow (tests only)
+	CaptureWidth  int          // override capture width (tests only; default task spec 1920)
+	CaptureHeight int          // override capture height (tests only; default task spec 1080)
+	Policy        *Policy      // optional policy override
+	OnProgress    func(string) // optional live phase progress callback
 }
 
-// Run executes install/build/test, starts the submission, captures desktop/mobile screenshots,
-// measures FPS / step-mode, records showcase.mp4, and writes eval.json.
+// Run executes install/build/test, starts the submission, runs conformance probes + visual eval,
+// records showcase.mp4, measures FPS, and writes eval.json.
 func Run(ctx context.Context, store *runstore.Store, runID string, opts Options) (runstore.EvalReport, error) {
+	releaseLock, err := acquireEvalLock(ctx, store.Root, opts.OnProgress)
+	if err != nil {
+		return runstore.EvalReport{}, err
+	}
+	defer releaseLock()
+
 	bundle, err := store.Load(runID)
 	if err != nil {
 		return runstore.EvalReport{}, err
@@ -40,6 +52,9 @@ func Run(ctx context.Context, store *runstore.Store, runID string, opts Options)
 			Kind:  "app",
 			Video: tasks.VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
 		}
+	}
+	if task.IsScene() {
+		return evalScene(ctx, store, bundle, task, opts)
 	}
 	if opts.VideoSeconds > 0 {
 		task.Video.DurationS = opts.VideoSeconds
@@ -199,7 +214,14 @@ func Run(ctx context.Context, store *runstore.Store, runID string, opts Options)
 }
 
 func readLenientConfig(workDir string) (app.Config, error) {
-	raw, err := os.ReadFile(filepath.Join(workDir, "lmark.json"))
+	var raw []byte
+	var err error
+	for _, name := range []string{"realism.json", "lmark.json"} {
+		raw, err = os.ReadFile(filepath.Join(workDir, name))
+		if err == nil {
+			break
+		}
+	}
 	if err != nil {
 		return app.Config{}, err
 	}

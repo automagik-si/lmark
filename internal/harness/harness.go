@@ -1,10 +1,16 @@
-// Package harness detects installed coding-agent CLIs and builds interactive launch commands.
+// Package harness detects installed coding-agent CLIs, discovers their real models dynamically,
+// and builds interactive launch commands.
 package harness
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,11 +26,20 @@ type Info struct {
 	Description string
 }
 
+type ModelOption struct {
+	ID      string   // Model ID passed to --model
+	Label   string   // Human-friendly dropdown label
+	Profile string   // Optional harness profile (e.g. omp --profile local)
+	Efforts []string // Optional supported reasoning effort levels for this model
+}
+
 type LaunchOpts struct {
 	Harness    string
+	Profile    string
 	Model      string
 	Effort     string
 	Yolo       bool
+	Headless   bool // run non-interactively (-p / exec / headless) and exit when done
 	Prompt     string
 	PromptFile string
 	CustomCmd  string // e.g. "my-agent --prompt {prompt}"
@@ -35,7 +50,7 @@ var known = []Info{
 	{ID: "claude", Name: "Claude Code (claude)", Binary: "claude", Description: "Interactive Claude Code CLI"},
 	{ID: "codex", Name: "Codex CLI (codex)", Binary: "codex", Description: "Interactive OpenAI Codex CLI"},
 	{ID: "omp", Name: "Oh-My-Pi (omp)", Binary: "omp", Description: "Interactive omp terminal coding agent"},
-	{ID: "dsh", Name: "Automagik / DSH (dsh)", Binary: "dsh", Description: "Automagik DSH terminal UI"},
+	{ID: "dsh", Name: "Automagik / DSH (dsh)", Binary: "dsh", Description: "Automagik DSH harness"},
 	{ID: "gemini", Name: "Gemini CLI (gemini)", Binary: "gemini", Description: "Interactive Gemini CLI"},
 }
 
@@ -69,83 +84,421 @@ func Lookup(id string) (Info, bool) {
 	return Info{}, false
 }
 
-type ModelOption struct {
-	ID    string
-	Label string
+// DefaultEfforts returns the native reasoning effort levels supported by a harness.
+func DefaultEfforts(harnessID string) []string {
+	switch strings.ToLower(strings.TrimSpace(harnessID)) {
+	case "agy":
+		return []string{"low", "medium", "high", "xhigh", "max"}
+	case "omp":
+		return []string{"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"}
+	case "codex":
+		return []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+	case "claude":
+		return []string{"low", "medium", "high", "max"}
+	default:
+		return []string{"low", "medium", "high", "xhigh"}
+	}
 }
 
-// DetectModels queries supported harnesses (e.g. `agy models`) or returns curated presets
-// so the interactive wizard always offers a dropdown picker (plus custom entry).
+// DetectModels queries the harness itself (CLI / RPC / local harness cache) for real available models.
+// It never invents static/hardcoded model version numbers.
 func DetectModels(ctx context.Context, harnessID string) []ModelOption {
-	h := strings.ToLower(strings.TrimSpace(harnessID))
-	switch h {
+	switch strings.ToLower(strings.TrimSpace(harnessID)) {
 	case "agy":
-		bin, err := exec.LookPath("agy")
-		if err != nil {
-			return nil
-		}
-		tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		defer cancel()
-		out, err := exec.CommandContext(tctx, bin, "models").CombinedOutput()
-		if err != nil {
-			return nil
-		}
-		var models []ModelOption
-		for _, rawLine := range strings.Split(string(out), "\n") {
-			// Strip any carriage-return spinner prefix on the line.
-			if idx := strings.LastIndex(rawLine, "\r"); idx >= 0 {
-				rawLine = rawLine[idx+1:]
-			}
-			line := strings.TrimSpace(rawLine)
-			if line == "" || strings.Contains(strings.ToLower(line), "fetching available models") {
-				continue
-			}
-			var id, name string
-			if strings.Contains(line, "\t") {
-				parts := strings.SplitN(line, "\t", 2)
-				id = strings.TrimSpace(parts[0])
-				name = strings.TrimSpace(parts[1])
-			} else if fields := strings.Fields(line); len(fields) >= 2 {
-				id = fields[0]
-				name = strings.TrimSpace(strings.TrimPrefix(line, id))
-			} else {
-				id = line
-			}
-			if id == "" || strings.Contains(id, " ") {
-				continue
-			}
-			label := id
-			if name != "" {
-				label = fmt.Sprintf("%-28s  %s", name, id)
-			}
-			models = append(models, ModelOption{ID: id, Label: label})
-		}
-		return models
-	case "claude":
-		return []ModelOption{
-			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
-			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
-			{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5"},
-		}
+		return detectAgyModels(ctx)
+	case "omp":
+		return detectOmpModels(ctx)
 	case "codex":
-		return []ModelOption{
-			{ID: "gpt-5.4", Label: "GPT-5.4"},
-			{ID: "gpt-5.3-codex", Label: "GPT-5.3 Codex"},
-			{ID: "o3", Label: "o3"},
-		}
-	case "gemini":
-		return []ModelOption{
-			{ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro"},
-			{ID: "gemini-2.5-flash", Label: "Gemini 2.5 Flash"},
-		}
-	case "omp", "dsh":
-		return []ModelOption{
-			{ID: "inkling-2-mini-prime", Label: "Inkling 2 Mini Prime"},
-			{ID: "gemini-4-neon-high", Label: "Gemini 4 Neon (High)"},
-		}
+		return detectCodexModels()
+	case "claude":
+		return detectClaudeModels()
+	case "dsh":
+		return detectDshProfiles()
 	default:
 		return nil
 	}
+}
+
+func detectAgyModels(ctx context.Context) []ModelOption {
+	bin, err := exec.LookPath("agy")
+	if err != nil {
+		return nil
+	}
+	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(tctx, bin, "models").CombinedOutput()
+	if err != nil {
+		return nil
+	}
+	efforts := DefaultEfforts("agy")
+	var models []ModelOption
+	for _, rawLine := range strings.Split(string(out), "\n") {
+		if idx := strings.LastIndex(rawLine, "\r"); idx >= 0 {
+			rawLine = rawLine[idx+1:]
+		}
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.Contains(strings.ToLower(line), "fetching available models") {
+			continue
+		}
+		var id, name string
+		if strings.Contains(line, "\t") {
+			parts := strings.SplitN(line, "\t", 2)
+			id = strings.TrimSpace(parts[0])
+			name = strings.TrimSpace(parts[1])
+		} else if fields := strings.Fields(line); len(fields) >= 2 {
+			id = fields[0]
+			name = strings.TrimSpace(strings.TrimPrefix(line, id))
+		} else {
+			id = line
+		}
+		if id == "" || strings.Contains(id, " ") {
+			continue
+		}
+		label := id
+		if name != "" {
+			label = fmt.Sprintf("%-28s  %s", name, id)
+		}
+		models = append(models, ModelOption{ID: id, Label: label, Efforts: efforts})
+	}
+	return models
+}
+
+// detectOmpModels queries live models via `omp --mode=rpc` (`get_available_models`)
+// and also scans custom `~/.omp/profiles/<name>/agent/models.yml` profiles.
+func detectOmpModels(ctx context.Context) []ModelOption {
+	var models []ModelOption
+	seen := map[string]bool{}
+	efforts := DefaultEfforts("omp")
+
+	// 1. Scan custom omp profiles first (e.g. ~/.omp/profiles/<name>/agent/models.yml)
+	if home, err := os.UserHomeDir(); err == nil {
+		profDirs, _ := filepath.Glob(filepath.Join(home, ".omp", "profiles", "*"))
+		sort.Strings(profDirs)
+		for _, pd := range profDirs {
+			profName := filepath.Base(pd)
+			for _, m := range parseOmpModelsYAML(filepath.Join(pd, "agent", "models.yml"), profName) {
+				key := m.Profile + "|" + m.ID
+				if !seen[key] {
+					seen[key] = true
+					models = append(models, m)
+				}
+			}
+		}
+	}
+
+	// 2. Query default omp live via `omp --mode=rpc` -> `get_available_models`
+	if bin, err := exec.LookPath("omp"); err == nil {
+		tctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(tctx, bin, "--mode=rpc")
+		stdin, err1 := cmd.StdinPipe()
+		stdout, err2 := cmd.StdoutPipe()
+		if err1 == nil && err2 == nil && cmd.Start() == nil {
+			sc := bufio.NewScanner(stdout)
+			sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+			sent := false
+			for sc.Scan() {
+				line := strings.TrimSpace(sc.Text())
+				if line == "" || !strings.HasPrefix(line, "{") {
+					continue
+				}
+				var env struct {
+					ID      string          `json:"id"`
+					Type    string          `json:"type"`
+					Command string          `json:"command"`
+					Data    json.RawMessage `json:"data"`
+				}
+				if json.Unmarshal([]byte(line), &env) != nil {
+					continue
+				}
+				if env.Type == "ready" && !sent {
+					_, _ = stdin.Write([]byte(`{"id":"lmark-models","type":"get_available_models"}` + "\n"))
+					sent = true
+					continue
+				}
+				if env.ID == "lmark-models" || env.Command == "get_available_models" {
+					var payload struct {
+						Models []struct {
+							Provider  string `json:"provider"`
+							ID        string `json:"id"`
+							Name      string `json:"name"`
+							Reasoning bool   `json:"reasoning"`
+						} `json:"models"`
+					}
+					if json.Unmarshal(env.Data, &payload) == nil {
+						for _, m := range payload.Models {
+							if m.ID == "" {
+								continue
+							}
+							fullID := m.ID
+							if m.Provider != "" && !strings.HasPrefix(m.ID, m.Provider+"/") {
+								fullID = m.Provider + "/" + m.ID
+							}
+							key := "|" + fullID
+							if seen[key] {
+								continue
+							}
+							seen[key] = true
+							title := m.Name
+							if title == "" {
+								title = m.ID
+							}
+							var mEff []string
+							if m.Reasoning {
+								mEff = efforts
+							}
+							models = append(models, ModelOption{
+								ID:      fullID,
+								Label:   fmt.Sprintf("%-28s  %s", title, fullID),
+								Efforts: mEff,
+							})
+						}
+					}
+					break
+				}
+			}
+			_ = stdin.Close()
+			if cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			_ = cmd.Wait()
+		}
+	}
+	return models
+}
+
+// parseOmpModelsYAML extracts provider/model entries from an omp models.yml without external YAML deps.
+func parseOmpModelsYAML(path, profileName string) []ModelOption {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []ModelOption
+	inProviders := false
+	curProvider := ""
+	inModels := false
+	curID := ""
+	curName := ""
+	var curEfforts []string
+
+	flush := func() {
+		if curID == "" {
+			return
+		}
+		fullID := curID
+		if curProvider != "" && !strings.HasPrefix(curID, curProvider+"/") {
+			fullID = curProvider + "/" + curID
+		}
+		title := curName
+		if title == "" {
+			title = curID
+		}
+		eff := curEfforts
+		if len(eff) == 0 {
+			eff = DefaultEfforts("omp")
+		}
+		out = append(out, ModelOption{
+			ID:      fullID,
+			Profile: profileName,
+			Label:   fmt.Sprintf("[%s] %-22s  %s", profileName, title, fullID),
+			Efforts: eff,
+		})
+		curID, curName, curEfforts = "", "", nil
+	}
+
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if indent == 0 {
+			flush()
+			inProviders = trimmed == "providers:"
+			curProvider = ""
+			inModels = false
+			continue
+		}
+		if !inProviders {
+			continue
+		}
+		if indent == 2 && strings.HasSuffix(trimmed, ":") && !strings.HasPrefix(trimmed, "-") {
+			flush()
+			curProvider = strings.TrimSuffix(trimmed, ":")
+			inModels = false
+			continue
+		}
+		if indent == 4 && trimmed == "models:" {
+			inModels = true
+			continue
+		}
+		if !inModels {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "- id:") {
+			flush()
+			curID = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- id:")), `"'`)
+		} else if strings.HasPrefix(trimmed, "id:") && curID == "" {
+			curID = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "id:")), `"'`)
+		} else if strings.HasPrefix(trimmed, "name:") {
+			curName = strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "name:")), `"'`)
+		} else if strings.HasPrefix(trimmed, "efforts:") {
+			v := strings.TrimSpace(strings.TrimPrefix(trimmed, "efforts:"))
+			v = strings.Trim(v, "[]")
+			for _, part := range strings.Split(v, ",") {
+				e := strings.Trim(strings.TrimSpace(part), `"'`)
+				if e != "" {
+					curEfforts = append(curEfforts, e)
+				}
+			}
+		}
+	}
+	flush()
+	return out
+}
+
+// detectCodexModels reads real cached models + per-model reasoning efforts from ~/.codex/models_cache.json.
+func detectCodexModels() []ModelOption {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".codex", "models_cache.json"))
+	if err != nil {
+		return nil
+	}
+	var payload struct {
+		Models []struct {
+			Slug                     string `json:"slug"`
+			DisplayName              string `json:"display_name"`
+			SupportedReasoningLevels []struct {
+				Effort string `json:"effort"`
+			} `json:"supported_reasoning_levels"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return nil
+	}
+	out := make([]ModelOption, 0, len(payload.Models))
+	for _, m := range payload.Models {
+		if m.Slug == "" {
+			continue
+		}
+		title := m.DisplayName
+		if title == "" {
+			title = m.Slug
+		}
+		var efforts []string
+		for _, rl := range m.SupportedReasoningLevels {
+			if rl.Effort != "" {
+				efforts = append(efforts, rl.Effort)
+			}
+		}
+		if len(efforts) == 0 {
+			efforts = DefaultEfforts("codex")
+		}
+		out = append(out, ModelOption{
+			ID:      m.Slug,
+			Label:   fmt.Sprintf("%-24s  %s", title, m.Slug),
+			Efforts: efforts,
+		})
+	}
+	return out
+}
+
+// detectClaudeModels reads configured & observed models from ~/.claude/settings.json and ~/.claude/stats-cache.json,
+// plus Claude Code's native shorthand aliases (opus, sonnet, haiku) — never invented version numbers.
+func detectClaudeModels() []ModelOption {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	efforts := DefaultEfforts("claude")
+	seen := map[string]bool{}
+	var out []ModelOption
+	add := func(id, label string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		if label == "" {
+			label = id
+		}
+		out = append(out, ModelOption{ID: id, Label: label, Efforts: efforts})
+	}
+
+	// 1. User's configured model / availableModels in ~/.claude/settings.json
+	if raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); err == nil {
+		var s struct {
+			Model           string   `json:"model"`
+			AvailableModels []string `json:"availableModels"`
+		}
+		if json.Unmarshal(raw, &s) == nil {
+			if s.Model != "" {
+				add(s.Model, fmt.Sprintf("%-24s  (configured in settings.json)", s.Model))
+			}
+			for _, m := range s.AvailableModels {
+				add(m, m)
+			}
+		}
+	}
+
+	// 2. Native Claude Code built-in aliases
+	add("opus", "opus                      (latest Opus alias)")
+	add("sonnet", "sonnet                    (latest Sonnet alias)")
+	add("haiku", "haiku                     (latest Haiku alias)")
+
+	// 3. Real model IDs observed in ~/.claude/stats-cache.json
+	if raw, err := os.ReadFile(filepath.Join(home, ".claude", "stats-cache.json")); err == nil {
+		var sc struct {
+			ModelUsage map[string]json.RawMessage `json:"modelUsage"`
+		}
+		if json.Unmarshal(raw, &sc) == nil {
+			keys := make([]string, 0, len(sc.ModelUsage))
+			for k := range sc.ModelUsage {
+				keys = append(keys, k)
+			}
+			sort.Sort(sort.Reverse(sort.StringSlice(keys)))
+			for _, k := range keys {
+				add(k, k)
+			}
+		}
+	}
+	return out
+}
+
+func detectDshProfiles() []ModelOption {
+	var out []ModelOption
+	seen := map[string]bool{}
+	if home, err := os.UserHomeDir(); err == nil {
+		dshHome := os.Getenv("DSH_HOME")
+		if dshHome == "" {
+			dshHome = filepath.Join(home, ".dsh")
+		}
+		if entries, err := os.ReadDir(filepath.Join(dshHome, "profiles")); err == nil {
+			for _, e := range entries {
+				name := e.Name()
+				if !e.IsDir() || name == "node_modules" || strings.EqualFold(name, "desktop") || strings.HasPrefix(name, ".") {
+					continue
+				}
+				seen[name] = true
+				out = append(out, ModelOption{
+					ID:      name,
+					Profile: name,
+					Label:   fmt.Sprintf("profile: %s", name),
+				})
+			}
+		}
+	}
+	if !seen["headless"] {
+		out = append(out, ModelOption{
+			ID:      "headless",
+			Profile: "headless",
+			Label:   "profile: headless           (built-in non-interactive)",
+		})
+	}
+	return out
 }
 
 func probeVersion(bin string) string {
@@ -174,7 +527,6 @@ func BuildCommand(opts LaunchOpts) ([]string, error) {
 		if tpl == "" {
 			return nil, fmt.Errorf("custom harness requires --cmd")
 		}
-		// Pass prompt via env LMARK_PROMPT / LMARK_PROMPT_FILE and substitute placeholders cleanly.
 		tpl = strings.ReplaceAll(tpl, "{prompt_file}", opts.PromptFile)
 		tpl = strings.ReplaceAll(tpl, "{prompt}", "$LMARK_PROMPT")
 		return []string{"sh", "-c", tpl}, nil
@@ -193,7 +545,11 @@ func BuildCommand(opts LaunchOpts) ([]string, error) {
 			args = append(args, "--dangerously-skip-permissions")
 		}
 		if opts.Prompt != "" {
-			args = append(args, "-i", opts.Prompt)
+			if opts.Headless {
+				args = append(args, "--print", opts.Prompt)
+			} else {
+				args = append(args, "-i", opts.Prompt)
+			}
 		}
 		return args, nil
 
@@ -209,12 +565,19 @@ func BuildCommand(opts LaunchOpts) ([]string, error) {
 			args = append(args, "--dangerously-skip-permissions")
 		}
 		if opts.Prompt != "" {
-			args = append(args, opts.Prompt)
+			if opts.Headless {
+				args = append(args, "-p", opts.Prompt)
+			} else {
+				args = append(args, opts.Prompt)
+			}
 		}
 		return args, nil
 
 	case "codex":
 		args := []string{"codex"}
+		if opts.Headless {
+			args = append(args, "exec")
+		}
 		if opts.Model != "" {
 			args = append(args, "--model", opts.Model)
 		}
@@ -231,6 +594,9 @@ func BuildCommand(opts LaunchOpts) ([]string, error) {
 
 	case "omp":
 		args := []string{"omp"}
+		if opts.Profile != "" {
+			args = append(args, "--profile", opts.Profile)
+		}
 		if opts.Model != "" {
 			args = append(args, "--model", opts.Model)
 		}
@@ -240,13 +606,37 @@ func BuildCommand(opts LaunchOpts) ([]string, error) {
 		if opts.Yolo {
 			args = append(args, "--auto-approve", "--approval-mode", "yolo")
 		}
+		if opts.Headless {
+			args = append(args, "-p")
+		}
 		if opts.Prompt != "" {
 			args = append(args, opts.Prompt)
 		}
 		return args, nil
 
 	case "dsh":
-		return []string{"dsh", "tui"}, nil
+		prof := opts.Profile
+		if prof == "" {
+			prof = opts.Model
+		}
+		if opts.Headless {
+			prof = "headless"
+		}
+		if prof == "" {
+			prof = "dsh-tui"
+		}
+		args := []string{"dsh", "--profile", prof}
+		if prof == "headless" {
+			if opts.Yolo {
+				args = append(args, "--approval-policy", "never")
+			}
+			if opts.Prompt != "" {
+				args = append(args, opts.Prompt)
+			}
+		} else if opts.Prompt != "" {
+			args = append(args, "--", opts.Prompt)
+		}
+		return args, nil
 
 	case "gemini":
 		args := []string{"gemini"}
@@ -257,12 +647,15 @@ func BuildCommand(opts LaunchOpts) ([]string, error) {
 			args = append(args, "--yolo")
 		}
 		if opts.Prompt != "" {
-			args = append(args, "-i", opts.Prompt)
+			if opts.Headless {
+				args = append(args, "-p", opts.Prompt)
+			} else {
+				args = append(args, "-i", opts.Prompt)
+			}
 		}
 		return args, nil
 
 	default:
-		// Treat unknown harness ID as a direct binary name on PATH
 		if _, err := exec.LookPath(h); err != nil {
 			return nil, fmt.Errorf("unknown harness %q (not found on PATH)", opts.Harness)
 		}

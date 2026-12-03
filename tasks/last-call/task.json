@@ -1,0 +1,42 @@
+{
+  "id": "last-call",
+  "title": "C2 · 02:14 AM — Last Call (45s Oner)",
+  "kind": "scene",
+  "suite_version": "1.0",
+  "task_version": "1.0",
+  "protocol_version": "1.0",
+  "summary": "Tier C2 Boss Scene (45s @ 24fps): Unbroken 3-act cinema oner from a brushed-steel diner counter through rain-streaked glass rack focus into a midnight lot with idling sedan, oil puddles, and a rusted bicycle + drenched pelican.",
+  "prompt_file": "PROMPT.md",
+  "rubric_file": "rubric.md",
+  "starter_dir": "../_starter-scene",
+  "video": {
+    "mode": "bench",
+    "query": "?bench=1&seed=42",
+    "duration_s": 45,
+    "fps": 24,
+    "width": 1920,
+    "height": 1080
+  },
+  "scene": {
+    "tier": "cinema",
+    "duration_s": 45,
+    "capture": { "width": 1920, "height": 1080, "fps": 24 },
+    "rail": "rail.json",
+    "checkpoints_s": [5.0, 20.0, 35.0, 42.0],
+    "arena_segments_s": [[0, 15], [15, 30], [30, 45]],
+    "fps_windows_s": [[2, 12], [17, 27], [32, 42]],
+    "zero_asset": true,
+    "counterfactual": {
+      "control": "openSignE",
+      "flip_time_s": 20.5,
+      "on_value": 1,
+      "off_value": 0
+    },
+    "brief_checklist": [
+      { "id": "counter_optics", "t": 5.0, "question": "Does the macro diner counter show a whiskey glass with ice, steaming ceramic mug, and wet crumpled napkin on brushed metal?" },
+      { "id": "window_neon_focus", "t": 20.0, "question": "Is a rain-streaked glass window visible with a red OPEN neon reflection and optical depth-of-field toward exterior headlights?" },
+      { "id": "exterior_sedan_puddles", "t": 35.0, "question": "Outside in the rain, is there an idling sedan with volumetric headlight beams and wet asphalt puddles with reflections?" },
+      { "id": "bicycle_pelican", "t": 42.0, "question": "Near the streetlamp in the rain, is there a rusted bicycle with a drenched pelican perched on the handlebars?" }
+    ]
+  }
+}

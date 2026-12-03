@@ -1,0 +1,32 @@
+{
+  "name": "@automagik/lmark",
+  "version": "0.1.0",
+  "description": "Universal benchmark CLI for AI coding agents — any model, any harness, real apps & games, blind video Arena.",
+  "license": "MIT",
+  "bin": {
+    "lmark": "bin/lmark.js"
+  },
+  "files": [
+    "bin/",
+    "tasks/",
+    "README.md"
+  ],
+  "keywords": [
+    "benchmark",
+    "ai",
+    "coding-agents",
+    "llm",
+    "eval",
+    "arena",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "lmark-linux-x64": "0.1.0",
+    "lmark-linux-arm64": "0.1.0",
+    "lmark-darwin-arm64": "0.1.0",
+    "lmark-darwin-x64": "0.1.0"
+  }
+}

@@ -1,11 +1,13 @@
-// Package server serves both the local viewer (`lmark view`) and the cloud leaderboard (`lmark serve`)
-// over one unified HTTP API + embedded TypeScript frontend.
+// Package server serves both the local viewer (`realism-bench view`) and the cloud server (`realism-bench serve`)
+// over one unified HTTP API + embedded TypeScript frontend, supporting the single-clip Reality Test (/),
+// blind A/B Arena with Reality as a contestant (/arena), and versioned 3-axis Leaderboard (/leaderboard).
 package server
 
 import (
 	crand "crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"math"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,27 +35,51 @@ type Options struct {
 	EnableLive  bool   // allow launching local live previews from workspace/
 }
 
+type arenaSide struct {
+	IsReal   bool
+	ClipID   string
+	VideoAbs string
+	Run      *runstore.RunBundle
+	RealTake *runstore.RealTake
+}
+
 type blindPair struct {
-	ID        string
-	Task      string
-	RunA      runstore.RunBundle
-	RunB      runstore.RunBundle
-	CreatedAt time.Time
-	Voted     bool
+	ID           string
+	SuiteVersion string
+	Task         string
+	Segment      string
+	SideA        arenaSide
+	SideB        arenaSide
+	CreatedAt    time.Time
+	Voted        bool
+}
+
+type realityChallenge struct {
+	ID           string
+	SuiteVersion string
+	Task         string
+	TaskTitle    string
+	Segment      string
+	DurationS    float64
+	Clip         arenaSide
+	CreatedAt    time.Time
+	Voted        bool
 }
 
 type Server struct {
-	opts    Options
-	preview *preview.Manager
-	mu      sync.Mutex
-	pairs   map[string]*blindPair
+	opts       Options
+	preview    *preview.Manager
+	mu         sync.Mutex
+	pairs      map[string]*blindPair
+	challenges map[string]*realityChallenge
 }
 
 func New(opts Options) *Server {
 	return &Server{
-		opts:    opts,
-		preview: preview.NewManager(),
-		pairs:   make(map[string]*blindPair),
+		opts:       opts,
+		preview:    preview.NewManager(),
+		pairs:      make(map[string]*blindPair),
+		challenges: make(map[string]*realityChallenge),
 	}
 }
 
@@ -67,10 +94,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/leaderboard", s.handleLeaderboard)
 	mux.HandleFunc("/api/v1/runs", s.handleRuns)
 	mux.HandleFunc("/api/v1/runs/", s.handleRunDetail)
+
+	// Homepage Single-Clip Reality Test (strictly blind until voted)
+	mux.HandleFunc("/api/v1/reality/next", s.handleRealityNext)
+	mux.HandleFunc("/api/v1/reality/video/", s.handleRealityVideo)
+	mux.HandleFunc("/api/v1/reality/vote", s.handleRealityVote)
+
+	// Blind Pairwise A/B Arena (AI vs AI and AI vs Reality)
 	mux.HandleFunc("/api/v1/arena/pair", s.handleArenaPair)
 	mux.HandleFunc("/api/v1/arena/video/", s.handleArenaMedia)
 	mux.HandleFunc("/api/v1/arena/vote", s.handleArenaVote)
+
 	mux.HandleFunc("/api/v1/submissions", s.handleSubmit)
+	mux.HandleFunc("/api/v1/submissions/", s.handleSubmitFile)
 	mux.HandleFunc("/api/v1/preview/", s.handlePreview)
 	mux.HandleFunc("/media/", s.handleMedia)
 	mux.Handle("/", s.spaHandler())
@@ -91,98 +127,627 @@ func withCORS(next http.Handler) http.Handler {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "service": "lmark"})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":             true,
+		"service":        "realism-bench",
+		"suite_version":  "1.0",
+		"chunked_upload": true,
+	})
 }
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	list, _ := tasks.List()
 	runs, _ := s.opts.Store.List("")
+	realTakes, _ := s.opts.Store.ListRealTakes("")
 	counts := map[string]int{}
 	for _, run := range runs {
 		counts[run.Meta.Task]++
 	}
+	realCounts := map[string]int{}
+	for _, rt := range realTakes {
+		realCounts[rt.Task]++
+	}
 	type item struct {
-		ID      string `json:"id"`
-		Title   string `json:"title"`
-		Kind    string `json:"kind"`
-		Summary string `json:"summary"`
-		Runs    int    `json:"runs"`
+		ID           string  `json:"id"`
+		Title        string  `json:"title"`
+		Kind         string  `json:"kind"`
+		Tier         string  `json:"tier,omitempty"`
+		SuiteVersion string  `json:"suite_version,omitempty"`
+		DurationS    float64 `json:"duration_s,omitempty"`
+		FPS          int     `json:"fps,omitempty"`
+		Summary      string  `json:"summary"`
+		Runs         int     `json:"runs"`
+		RealTakes    int     `json:"real_takes"`
 	}
 	seen := map[string]bool{}
 	var out []item
 	for _, t := range list {
 		seen[t.ID] = true
-		out = append(out, item{ID: t.ID, Title: t.Title, Kind: t.Kind, Summary: t.Summary, Runs: counts[t.ID]})
+		it := item{
+			ID:           t.ID,
+			Title:        t.Title,
+			Kind:         t.Kind,
+			SuiteVersion: t.SuiteVersion,
+			Summary:      t.Summary,
+			Runs:         counts[t.ID],
+			RealTakes:    realCounts[t.ID],
+		}
+		if t.Scene != nil {
+			it.Tier = t.Scene.Tier
+			it.DurationS = t.Scene.DurationS
+			it.FPS = t.Scene.Capture.FPS
+		}
+		out = append(out, it)
 	}
 	for id, c := range counts {
 		if !seen[id] {
-			out = append(out, item{ID: id, Title: id, Kind: "custom", Runs: c})
+			out = append(out, item{ID: id, Title: id, Kind: "custom", SuiteVersion: "1.0", Runs: c, RealTakes: realCounts[id]})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tasks": out})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"suite_version": "1.0",
+		"tasks":         out,
+	})
 }
 
-type LeaderboardRow struct {
-	Rank           int     `json:"rank"`
-	RankBest       int     `json:"rank_best"`
-	RankWorst      int     `json:"rank_worst"`
-	SystemKey      string  `json:"system_key"`
-	Task           string  `json:"task"`
-	User           string  `json:"user"`
-	Harness        string  `json:"harness"`
-	HarnessVersion string  `json:"harness_version,omitempty"`
-	Model          string  `json:"model"`
-	Effort         string  `json:"effort,omitempty"`
-	Rating         float64 `json:"rating"`
-	CIHalfWidth    float64 `json:"ci_half_width"`
-	Votes          int     `json:"votes"`
-	Wins           int     `json:"wins"`
-	Losses         int     `json:"losses"`
-	Ties           int     `json:"ties"`
-	BothBad        int     `json:"both_bad"`
-	RunsCount      int     `json:"runs_count"`
-	PassRate       float64 `json:"pass_rate"`
-	AvgWallS       float64 `json:"avg_wall_s"`
-	AvgFPS         float64 `json:"avg_fps,omitempty"`
-	AvgJudgeScore  float64 `json:"avg_judge_score,omitempty"`
-	LatestRunID    string  `json:"latest_run_id"`
-	HasVideo       bool    `json:"has_video"`
-}
+// --- Homepage Single-Clip Reality Test (/api/v1/reality/*) ---
 
-func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRealityNext(w http.ResponseWriter, r *http.Request) {
+	suiteFilter := strings.TrimSpace(r.URL.Query().Get("suite"))
 	taskFilter := strings.TrimSpace(r.URL.Query().Get("task"))
-	harnessFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("harness")))
-	userFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("user")))
-	modelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("model")))
+	voter := strings.TrimSpace(r.URL.Query().Get("voter"))
+	allowRepeats := r.URL.Query().Get("allow_repeats") == "1" || r.URL.Query().Get("allow_repeats") == "true"
 
 	runs, err := s.opts.Store.List(taskFilter)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	votes, _ := s.opts.Store.ListVotes(taskFilter)
+	realTakes, _ := s.opts.Store.ListRealTakes(taskFilter)
+	existingVotes, _ := s.opts.Store.ListRealityVotes(taskFilter)
 
-	// Group runs by SystemKey (User + Harness + Model [+ Effort])
-	type sysAgg struct {
-		key        string
-		task       string
-		meta       runstore.RunMeta
-		runs       []runstore.RunBundle
-		passed     int
-		evaled     int
-		wallSum    float64
-		fpsSum     float64
-		fpsN       int
-		judgeSum   float64
-		judgeN     int
-		hasVideo   bool
-		latestID   string
+	globalClipVotes := map[string]int{}
+	voterSeenClips := map[string]bool{}
+	for _, rv := range existingVotes {
+		if suiteFilter != "" && suiteFilter != "all" && rv.SuiteVersion != "" && rv.SuiteVersion != suiteFilter {
+			continue
+		}
+		seg := rv.Segment
+		if seg == "" {
+			seg = "full"
+		}
+		key := rv.ClipID + "|" + seg
+		globalClipVotes[key]++
+		if voter != "" && rv.Voter == voter {
+			voterSeenClips[key] = true
+		}
 	}
-	bySys := map[string]*sysAgg{}
-	var rosterSystems []string
-	var rosterBuilds []rating.Build
 
+	taskMeta := map[string]tasks.Task{}
+	if tList, err := tasks.List(); err == nil {
+		for _, t := range tList {
+			taskMeta[t.ID] = t
+		}
+	}
+
+	// Keep the best run with a valid video per (system, task) so voters don't judge duplicate re-runs.
+	type bestRunEntry struct {
+		run    runstore.RunBundle
+		passed bool
+		tech   int
+		fps    float64
+	}
+	bestBySysTask := map[string]bestRunEntry{}
 	for _, b := range runs {
+		if suiteFilter != "" && suiteFilter != "all" && b.Meta.SuiteVersion != suiteFilter {
+			continue
+		}
+		if b.Eval == nil || b.Eval.VideoFile == "" {
+			continue
+		}
+		abs := filepath.Join(b.Dir, filepath.FromSlash(b.Eval.VideoFile))
+		if st, err := os.Stat(abs); err != nil || st.Size() == 0 {
+			continue
+		}
+		passed, gate, perf, fps := evalTechScore(b.Eval)
+		tech := gate + perf
+		k := b.Meta.SystemKey() + "|" + b.Meta.Task
+		cur, exists := bestBySysTask[k]
+		var curPtr *runstore.RunBundle
+		if exists {
+			rCopy := cur.run
+			curPtr = &rCopy
+		}
+		if isBetterSceneRun(curPtr, cur.passed, cur.tech, cur.fps, b, passed, tech, fps) {
+			bestBySysTask[k] = bestRunEntry{run: b, passed: passed, tech: tech, fps: fps}
+		}
+	}
+
+	type cand struct {
+		key     string
+		suite   string
+		task    string
+		segment string
+		durS    float64
+		side    arenaSide
+	}
+	var allAI, allReal []cand
+
+	for _, entry := range bestBySysTask {
+		b := entry.run
+		dur := 12.0
+		if tm, ok := taskMeta[b.Meta.Task]; ok && tm.Scene != nil {
+			dur = tm.Scene.DurationS
+		}
+		addedSeg := false
+		if len(b.Eval.SegmentVideos) > 0 {
+			for idx, segRel := range b.Eval.SegmentVideos {
+				abs := filepath.Join(b.Dir, filepath.FromSlash(segRel))
+				if st, err := os.Stat(abs); err == nil && st.Size() > 0 {
+					segDur := dur
+					if tm, ok := taskMeta[b.Meta.Task]; ok && tm.Scene != nil && idx < len(tm.Scene.ArenaSegmentsS) {
+						segDur = tm.Scene.ArenaSegmentsS[idx][1] - tm.Scene.ArenaSegmentsS[idx][0]
+					}
+					segName := strings.TrimSuffix(filepath.Base(segRel), filepath.Ext(segRel))
+					bCopy := b
+					allAI = append(allAI, cand{
+						key:     b.Meta.ID + "|" + segName,
+						suite:   b.Meta.SuiteVersion,
+						task:    b.Meta.Task,
+						segment: segName,
+						durS:    segDur,
+						side: arenaSide{
+							IsReal:   false,
+							ClipID:   b.Meta.ID,
+							VideoAbs: abs,
+							Run:      &bCopy,
+						},
+					})
+					addedSeg = true
+				}
+			}
+		}
+		if !addedSeg {
+			abs := filepath.Join(b.Dir, filepath.FromSlash(b.Eval.VideoFile))
+			if st, err := os.Stat(abs); err == nil && st.Size() > 0 {
+				bCopy := b
+				allAI = append(allAI, cand{
+					key:     b.Meta.ID + "|full",
+					suite:   b.Meta.SuiteVersion,
+					task:    b.Meta.Task,
+					segment: "full",
+					durS:    dur,
+					side: arenaSide{
+						IsReal:   false,
+						ClipID:   b.Meta.ID,
+						VideoAbs: abs,
+						Run:      &bCopy,
+					},
+				})
+			}
+		}
+	}
+
+	for _, rt := range realTakes {
+		if suiteFilter != "" && suiteFilter != "all" && rt.SuiteVersion != suiteFilter {
+			continue
+		}
+		abs := filepath.Join(rt.Dir, filepath.FromSlash(rt.VideoFile))
+		if st, err := os.Stat(abs); err == nil && st.Size() > 0 {
+			rtCopy := rt
+			dur := 10.0
+			if tm, ok := taskMeta[rt.Task]; ok && tm.Scene != nil {
+				dur = tm.Scene.DurationS
+			}
+			seg := rt.Segment
+			if seg == "" {
+				seg = "seg_0"
+			}
+			clipID := "real:" + rt.ID
+			allReal = append(allReal, cand{
+				key:     clipID + "|" + seg,
+				suite:   rt.SuiteVersion,
+				task:    rt.Task,
+				segment: seg,
+				durS:    dur,
+				side: arenaSide{
+					IsReal:   true,
+					ClipID:   clipID,
+					VideoAbs: abs,
+					RealTake: &rtCopy,
+				},
+			})
+		}
+	}
+
+	totalClips := len(allAI) + len(allReal)
+	if totalClips == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"available":      false,
+			"all_done":       false,
+			"total_clips":    0,
+			"judged_by_voter": 0,
+			"remaining":      0,
+			"has_real_takes": false,
+			"reason":         "No evaluated video clips available yet. Run `realism-bench` to generate your first scene!",
+		})
+		return
+	}
+
+	var aiPool, realPool []cand
+	judgedCount := 0
+	for _, c := range allAI {
+		if voterSeenClips[c.key] {
+			judgedCount++
+			if !allowRepeats {
+				continue
+			}
+		}
+		aiPool = append(aiPool, c)
+	}
+	for _, c := range allReal {
+		if voterSeenClips[c.key] {
+			judgedCount++
+			if !allowRepeats {
+				continue
+			}
+		}
+		realPool = append(realPool, c)
+	}
+
+	remaining := totalClips - judgedCount
+	if len(aiPool) == 0 && len(realPool) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"available":       false,
+			"all_done":        true,
+			"total_clips":     totalClips,
+			"judged_by_voter": judgedCount,
+			"remaining":       0,
+			"has_real_takes":  len(allReal) > 0,
+			"reason":          fmt.Sprintf("You've judged all %d available clips! Head to the A/B Arena or Leaderboard — or come back when new runs are submitted.", totalClips),
+		})
+		return
+	}
+
+	pickLeastVoted := func(pool []cand) cand {
+		minVotes := math.MaxInt
+		for _, c := range pool {
+			if vc := globalClipVotes[c.key]; vc < minVotes {
+				minVotes = vc
+			}
+		}
+		var best []cand
+		for _, c := range pool {
+			if globalClipVotes[c.key] == minVotes {
+				best = append(best, c)
+			}
+		}
+		return best[mrand.IntN(len(best))]
+	}
+
+	var chosen cand
+	if len(realPool) > 0 && len(aiPool) > 0 {
+		// Calibrated 50/50 split between Real Camera and AI Code
+		if mrand.IntN(2) == 0 {
+			chosen = pickLeastVoted(realPool)
+		} else {
+			chosen = pickLeastVoted(aiPool)
+		}
+	} else if len(aiPool) > 0 {
+		chosen = pickLeastVoted(aiPool)
+	} else {
+		chosen = pickLeastVoted(realPool)
+	}
+
+	title := chosen.task
+	if tm, ok := taskMeta[chosen.task]; ok && tm.Title != "" {
+		title = tm.Title
+	}
+	cid := randomHex(12)
+
+	s.mu.Lock()
+	cutoff := time.Now().Add(-2 * time.Hour)
+	for k, c := range s.challenges {
+		if c.CreatedAt.Before(cutoff) {
+			delete(s.challenges, k)
+		}
+	}
+	s.challenges[cid] = &realityChallenge{
+		ID:           cid,
+		SuiteVersion: chosen.suite,
+		Task:         chosen.task,
+		TaskTitle:    title,
+		Segment:      chosen.segment,
+		DurationS:    chosen.durS,
+		Clip:         chosen.side,
+		CreatedAt:    time.Now(),
+	}
+	s.mu.Unlock()
+
+	// Strictly blind payload: zero reveal of is_real, model, harness, or run ID!
+	writeJSON(w, http.StatusOK, map[string]any{
+		"available":       true,
+		"all_done":        false,
+		"challenge_id":    cid,
+		"suite_version":   chosen.suite,
+		"task":            chosen.task,
+		"task_title":      title,
+		"segment":         chosen.segment,
+		"duration_s":      chosen.durS,
+		"video_url":       "/api/v1/reality/video/" + cid,
+		"has_real_takes":  len(allReal) > 0,
+		"total_clips":     totalClips,
+		"judged_by_voter": judgedCount,
+		"remaining":       remaining,
+	})
+}
+
+func (s *Server) handleRealityVideo(w http.ResponseWriter, r *http.Request) {
+	cid := strings.TrimPrefix(r.URL.Path, "/api/v1/reality/video/")
+	s.mu.Lock()
+	ch, ok := s.challenges[cid]
+	s.mu.Unlock()
+	if !ok || ch.Clip.VideoAbs == "" {
+		writeErr(w, http.StatusNotFound, "clip not found or expired")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.ServeFile(w, r, ch.Clip.VideoAbs)
+}
+
+func (s *Server) handleRealityVote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var req struct {
+		ChallengeID string  `json:"challenge_id"`
+		Guess       string  `json:"guess"` // "real" | "ai"
+		WatchMs     int64   `json:"watch_ms"`
+		GiveawayCue string  `json:"giveaway_cue"`
+		GiveawayAtS float64 `json:"giveaway_at_s"`
+		Voter       string  `json:"voter"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	guess := strings.ToLower(strings.TrimSpace(req.Guess))
+	if guess != "real" && guess != "ai" {
+		writeErr(w, http.StatusBadRequest, "guess must be 'real' or 'ai'")
+		return
+	}
+
+	s.mu.Lock()
+	ch, ok := s.challenges[req.ChallengeID]
+	if !ok {
+		s.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "challenge expired or not found")
+		return
+	}
+	if ch.Voted {
+		s.mu.Unlock()
+		writeErr(w, http.StatusConflict, "challenge already judged")
+		return
+	}
+	ch.Voted = true
+	s.mu.Unlock()
+
+	voter := strings.TrimSpace(req.Voter)
+	if voter == "" {
+		voter = "anon-judge"
+	}
+	rv := runstore.RealityVote{
+		ID:           randomHex(8),
+		SuiteVersion: ch.SuiteVersion,
+		Task:         ch.Task,
+		Segment:      ch.Segment,
+		ClipID:       ch.Clip.ClipID,
+		IsReal:       ch.Clip.IsReal,
+		Guess:        guess,
+		WatchMs:      req.WatchMs,
+		GiveawayCue:  strings.TrimSpace(req.GiveawayCue),
+		GiveawayAtS:  req.GiveawayAtS,
+		Voter:        voter,
+		CreatedAt:    time.Now().UTC(),
+	}
+	if err := s.opts.Store.AppendRealityVote(rv); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	correct := (ch.Clip.IsReal && guess == "real") || (!ch.Clip.IsReal && guess == "ai")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"recorded":  true,
+		"vote_id":   rv.ID,
+		"guess":     guess,
+		"is_real":   ch.Clip.IsReal,
+		"correct":   correct,
+		"clip_id":   ch.Clip.ClipID,
+		"run":       ch.Clip.Run,
+		"real_take": ch.Clip.RealTake,
+	})
+}
+
+// --- 3-Axis Versioned Leaderboard (/api/v1/leaderboard) ---
+
+type sceneMeta struct {
+	ID    string
+	Label string
+	Tier  string
+}
+
+var canonicalV1Scenes = []sceneMeta{
+	{ID: "r-rain-window", Label: "R1", Tier: "anchored"},
+	{ID: "r-glass-counter", Label: "R2", Tier: "anchored"},
+	{ID: "r-wet-lot", Label: "R3", Tier: "anchored"},
+	{ID: "dusk-regatta", Label: "C1", Tier: "cinema"},
+	{ID: "last-call", Label: "C2", Tier: "cinema"},
+}
+
+func activeScenesForFilter(taskFilter, tierFilter string, taskTiers map[string]string) ([]sceneMeta, string) {
+	if taskFilter != "" {
+		for _, sm := range canonicalV1Scenes {
+			if sm.ID == taskFilter {
+				return []sceneMeta{sm}, "single_scene"
+			}
+		}
+		lbl := strings.ToUpper(taskFilter)
+		if len(lbl) > 4 {
+			lbl = lbl[:4]
+		}
+		return []sceneMeta{{ID: taskFilter, Label: lbl, Tier: taskTiers[taskFilter]}}, "single_scene"
+	}
+	if tierFilter == "anchored" || tierFilter == "cinema" {
+		var out []sceneMeta
+		for _, sm := range canonicalV1Scenes {
+			if sm.Tier == tierFilter {
+				out = append(out, sm)
+			}
+		}
+		return out, "tier_index"
+	}
+	out := make([]sceneMeta, len(canonicalV1Scenes))
+	copy(out, canonicalV1Scenes)
+	return out, "suite_index"
+}
+
+type SceneScore struct {
+	ID         string  `json:"id"`
+	Label      string  `json:"label"`
+	Tier       string  `json:"tier,omitempty"`
+	Completed  bool    `json:"completed"`
+	Score      int     `json:"score"`
+	ScoreHuman int     `json:"score_human"`
+	ScoreGate  int     `json:"score_gate"`
+	ScorePerf  int     `json:"score_perf"`
+	Passed     bool    `json:"passed"`
+	AvgFPS     float64 `json:"avg_fps,omitempty"`
+	Realtime   bool    `json:"realtime"`
+	Runs       int     `json:"runs"`
+	RunID      string  `json:"run_id,omitempty"`
+}
+
+type LeaderboardRow struct {
+	Rank           int     `json:"rank"`
+	RankBest       int     `json:"rank_best"`
+	RankWorst      int     `json:"rank_worst"`
+	IsReality      bool    `json:"is_reality,omitempty"`
+	SystemKey      string  `json:"system_key"`
+	SuiteVersion   string  `json:"suite_version,omitempty"`
+	Task           string  `json:"task"`
+	User           string  `json:"user"`
+	Harness        string  `json:"harness"`
+	HarnessVersion string  `json:"harness_version,omitempty"`
+	Model          string  `json:"model"`
+	Effort         string  `json:"effort,omitempty"`
+
+	// Headline Benchmark Score (0 – 10,000 pts)
+	// In single-scene mode: that scene's full 0–10,000 score.
+	// In All Scenes / Tier mode: equal-weight Suite Index across all active scenes (unrun scenes = 0).
+	Score      int `json:"score"`
+	ScoreHuman int `json:"score_human"` // 0 – 6,000 pts (Human Reality Test + A/B Arena)
+	ScoreGate  int `json:"score_gate"`  // 0 – 2,500 pts (Zero-Asset + Determinism + Counterfactual + 3D)
+	ScorePerf  int `json:"score_perf"`  // 0 – 1,500 pts (Hardware Real-Time FPS)
+
+	// Equal-weight suite coverage & per-scene breakdown (R1..C2)
+	ScenesCompleted int          `json:"scenes_completed"`
+	ScenesTotal     int          `json:"scenes_total"`
+	AvgSceneScore   int          `json:"avg_scene_score"`
+	SceneScores     []SceneScore `json:"scene_scores,omitempty"`
+
+	// Axis 3: Human Reality Judgment (Single-Clip + Pairwise vs Reality + Elo)
+	FoolingRate     float64 `json:"fooling_rate"`
+	FoolingCILow    float64 `json:"fooling_ci_low"`
+	FoolingCIHigh   float64 `json:"fooling_ci_high"`
+	RealityVotes    int     `json:"reality_votes"`
+	VsRealityRate   float64 `json:"vs_reality_win_rate"`
+	VsRealityCILow  float64 `json:"vs_reality_ci_low"`
+	VsRealityCIHigh float64 `json:"vs_reality_ci_high"`
+	VsRealityVotes  int     `json:"vs_reality_votes"`
+	TopGiveawayCue  string  `json:"top_giveaway_cue,omitempty"`
+
+	Rating      float64 `json:"rating"`
+	CIHalfWidth float64 `json:"ci_half_width"`
+	Votes       int     `json:"votes"`
+	Wins        int     `json:"wins"`
+	Losses      int     `json:"losses"`
+	Ties        int     `json:"ties"`
+	BothBad     int     `json:"both_bad"`
+
+	// Axis 1: Conformance & Provenance
+	RunsCount          int     `json:"runs_count"`
+	PassRate           float64 `json:"pass_rate"`
+	ZeroAssetRate      float64 `json:"zero_asset_rate"`
+	CounterfactualRate float64 `json:"counterfactual_rate,omitempty"`
+	AvgWallS           float64 `json:"avg_wall_s"`
+
+	// Axis 2: Real-Time Performance (separate badge — never blocks judging)
+	AvgFPS        float64 `json:"avg_fps,omitempty"`
+	P95FrameMs    float64 `json:"p95_frame_ms,omitempty"`
+	IsRealtime    bool    `json:"is_realtime"`
+	AvgJudgeScore float64 `json:"avg_judge_score,omitempty"`
+	LatestRunID   string  `json:"latest_run_id"`
+	HasVideo      bool    `json:"has_video"`
+}
+
+func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
+	suiteFilter := strings.TrimSpace(r.URL.Query().Get("suite"))
+	tierFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tier")))
+	taskFilter := strings.TrimSpace(r.URL.Query().Get("task"))
+	harnessFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("harness")))
+	userFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("user")))
+	modelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("model")))
+	realtimeOnly := r.URL.Query().Get("realtime") == "1" || r.URL.Query().Get("realtime") == "true"
+	completeOnly := r.URL.Query().Get("complete") == "1" || r.URL.Query().Get("complete") == "true"
+
+	allRuns, err := s.opts.Store.List(taskFilter)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	taskTiers := map[string]string{}
+	if tList, err := tasks.List(); err == nil {
+		for _, t := range tList {
+			if t.Scene != nil {
+				taskTiers[t.ID] = t.Scene.Tier
+			}
+		}
+	}
+
+	activeScenes, scoreMode := activeScenesForFilter(taskFilter, tierFilter, taskTiers)
+	activeSceneSet := map[string]bool{}
+	for _, sm := range activeScenes {
+		activeSceneSet[sm.ID] = true
+	}
+
+	// Collect all suite versions present (always include "1.0")
+	suiteSet := map[string]bool{"1.0": true}
+	for _, b := range allRuns {
+		if b.Meta.SuiteVersion != "" {
+			suiteSet[b.Meta.SuiteVersion] = true
+		}
+	}
+	var suites []string
+	for sv := range suiteSet {
+		suites = append(suites, sv)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(suites)))
+	if suiteFilter == "" {
+		suiteFilter = "all"
+	}
+
+	// Filter runs
+	var runs []runstore.RunBundle
+	runToSys := map[string]string{}
+	runToTask := map[string]string{}
+	for _, b := range allRuns {
+		if suiteFilter != "all" && b.Meta.SuiteVersion != suiteFilter {
+			continue
+		}
+		if tierFilter != "" && strings.ToLower(taskTiers[b.Meta.Task]) != tierFilter {
+			continue
+		}
 		if harnessFilter != "" && strings.ToLower(b.Meta.Harness) != harnessFilter {
 			continue
 		}
@@ -192,10 +757,106 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		if modelFilter != "" && !strings.Contains(strings.ToLower(b.Meta.Model), modelFilter) {
 			continue
 		}
+		if realtimeOnly && (b.Eval == nil || b.Eval.Realtime == nil || !*b.Eval.Realtime) {
+			continue
+		}
+		runs = append(runs, b)
+		runToSys[b.Meta.ID] = b.Meta.SystemKey()
+		runToTask[b.Meta.ID] = b.Meta.Task
+	}
+
+	allVotes, _ := s.opts.Store.ListVotes(taskFilter)
+	var votes []runstore.VoteRecord
+	for _, v := range allVotes {
+		if suiteFilter != "all" && v.SuiteVersion != "" && v.SuiteVersion != suiteFilter {
+			continue
+		}
+		if tierFilter != "" && strings.ToLower(taskTiers[v.Task]) != tierFilter {
+			continue
+		}
+		votes = append(votes, v)
+	}
+
+	allRealityVotes, _ := s.opts.Store.ListRealityVotes(taskFilter)
+	var realityVotes []runstore.RealityVote
+	for _, rv := range allRealityVotes {
+		if suiteFilter != "all" && rv.SuiteVersion != "" && rv.SuiteVersion != suiteFilter {
+			continue
+		}
+		if tierFilter != "" && strings.ToLower(taskTiers[rv.Task]) != tierFilter {
+			continue
+		}
+		realityVotes = append(realityVotes, rv)
+	}
+	realTakes, _ := s.opts.Store.ListRealTakes(taskFilter)
+
+	type sceneAgg struct {
+		runs          int
+		bestRun       *runstore.RunBundle
+		bestTech      int
+		bestPassed    bool
+		bestFPS       float64
+		rvTotal       int
+		rvGuessedReal int
+		vsRealTotal   int
+		vsRealWins    int
+		arenaVotes    int
+	}
+
+	type sysAgg struct {
+		key            string
+		task           string
+		meta           runstore.RunMeta
+		runs           []runstore.RunBundle
+		byScene        map[string]*sceneAgg
+		passed         int
+		evaled         int
+		zeroAssetPass  int
+		zeroAssetN     int
+		cfPass         int
+		cfN            int
+		realtimePass   int
+		wallSum        float64
+		fpsSum         float64
+		fpsN           int
+		p95Sum         float64
+		p95N           int
+		judgeSum       float64
+		judgeN         int
+		hasVideo       bool
+		latestID       string
+		rvTotal        int
+		rvGuessedReal  int
+		vsRealTotal    int
+		vsRealWins     int
+		giveawayCounts map[string]int
+	}
+
+	getSceneAgg := func(agg *sysAgg, taskID string) *sceneAgg {
+		sa, ok := agg.byScene[taskID]
+		if !ok {
+			sa = &sceneAgg{}
+			agg.byScene[taskID] = sa
+		}
+		return sa
+	}
+
+	bySys := map[string]*sysAgg{}
+	var rosterSystems []string
+	var rosterBuilds []rating.Build
+
+	for _, b := range runs {
 		sk := b.Meta.SystemKey()
 		agg, ok := bySys[sk]
 		if !ok {
-			agg = &sysAgg{key: sk, task: b.Meta.Task, meta: b.Meta, latestID: b.Meta.ID}
+			agg = &sysAgg{
+				key:            sk,
+				task:           b.Meta.Task,
+				meta:           b.Meta,
+				byScene:        map[string]*sceneAgg{},
+				latestID:       b.Meta.ID,
+				giveawayCounts: map[string]int{},
+			}
 			bySys[sk] = agg
 			rosterSystems = append(rosterSystems, sk)
 		}
@@ -206,9 +867,28 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			if b.Eval.Passed {
 				agg.passed++
 			}
+			if b.Eval.ZeroAssetOK != nil {
+				agg.zeroAssetN++
+				if *b.Eval.ZeroAssetOK {
+					agg.zeroAssetPass++
+				}
+			}
+			if b.Eval.CounterfactualOK != nil {
+				agg.cfN++
+				if *b.Eval.CounterfactualOK {
+					agg.cfPass++
+				}
+			}
+			if b.Eval.Realtime != nil && *b.Eval.Realtime {
+				agg.realtimePass++
+			}
 			if b.Eval.AvgFPS > 0 {
 				agg.fpsSum += b.Eval.AvgFPS
 				agg.fpsN++
+			}
+			if b.Eval.P95FrameMs > 0 {
+				agg.p95Sum += b.Eval.P95FrameMs
+				agg.p95N++
 			}
 			if b.Eval.VideoFile != "" {
 				agg.hasVideo = true
@@ -218,14 +898,80 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			agg.judgeSum += b.Judge.Overall
 			agg.judgeN++
 		}
+
+		// Deduplicate per (system, scene) by keeping the best run for that scene
+		sa := getSceneAgg(agg, b.Meta.Task)
+		sa.runs++
+		candPassed, candGate, candPerf, candFPS := evalTechScore(b.Eval)
+		candTech := candGate + candPerf
+		if isBetterSceneRun(sa.bestRun, sa.bestPassed, sa.bestTech, sa.bestFPS, b, candPassed, candTech, candFPS) {
+			bCopy := b
+			sa.bestRun = &bCopy
+			sa.bestPassed = candPassed
+			sa.bestTech = candTech
+			sa.bestFPS = candFPS
+		}
+
 		loc := b.Meta.SourceLOC
 		rosterBuilds = append(rosterBuilds, rating.Build{Run: b.Meta.ID, System: sk, LOC: &loc})
 	}
 
-	// Compute Bradley-Terry ratings using internal/rating (and online Elo fallback while graph is sparse/separated).
+	// Tally single-clip Reality Test votes per system AND per (system, scene)
+	realClipVotes := 0
+	realClipCalledReal := 0
+	for _, rv := range realityVotes {
+		if rv.IsReal {
+			realClipVotes++
+			if rv.Guess == "real" {
+				realClipCalledReal++
+			}
+			continue
+		}
+		if sk, ok := runToSys[rv.ClipID]; ok {
+			if agg, ok := bySys[sk]; ok {
+				agg.rvTotal++
+				if rv.Guess == "real" {
+					agg.rvGuessedReal++
+				}
+				if rv.GiveawayCue != "" {
+					agg.giveawayCounts[rv.GiveawayCue]++
+				}
+				sceneID := rv.Task
+				if sceneID == "" {
+					sceneID = runToTask[rv.ClipID]
+				}
+				if sceneID != "" {
+					sa := getSceneAgg(agg, sceneID)
+					sa.rvTotal++
+					if rv.Guess == "real" {
+						sa.rvGuessedReal++
+					}
+				}
+			}
+		}
+	}
+
+	// Include Reality as a Bradley-Terry contestant if pairwise votes include real takes
+	const realitySysKey = "Reality (Camera Footage)"
+	hasRealityArena := false
+	for _, v := range votes {
+		if v.IsRealA || v.IsRealB {
+			hasRealityArena = true
+			break
+		}
+	}
+	if hasRealityArena {
+		rosterSystems = append(rosterSystems, realitySysKey)
+		for _, rt := range realTakes {
+			rosterBuilds = append(rosterBuilds, rating.Build{Run: "real:" + rt.ID, System: realitySysKey})
+		}
+	}
+
+	// Compute Bradley-Terry ratings + online Elo fallback (global & per-scene) + direct vs-Reality tally
 	btScores := map[string]rating.Row{}
 	btCounts := map[string]rating.Tally{}
 	eloFallback := map[string]float64{}
+	sceneElo := map[string]map[string]float64{} // sceneID -> systemKey -> elo
 	if len(rosterSystems) >= 2 && len(votes) > 0 {
 		roster := rating.Roster{Systems: rosterSystems, Builds: rosterBuilds}
 		var ballots []rating.Ballot
@@ -237,9 +983,55 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			eloFallback[sk] = 1000.0
 		}
 		for _, v := range votes {
-			sa, oka := buildSys[v.RunA]
-			sb, okb := buildSys[v.RunB]
-			if !oka || !okb || sa == sb {
+			sceneID := v.Task
+			if sceneID == "" {
+				if t := runToTask[v.RunA]; t != "" {
+					sceneID = t
+				} else {
+					sceneID = runToTask[v.RunB]
+				}
+			}
+
+			// Direct AI vs Reality tallies
+			if v.IsRealA != v.IsRealB && v.Outcome != "both_bad" {
+				if v.IsRealA {
+					if sk, ok := runToSys[v.RunB]; ok {
+						if agg := bySys[sk]; agg != nil {
+							agg.vsRealTotal++
+							if v.Outcome == "B" {
+								agg.vsRealWins++
+							}
+							if sceneID != "" {
+								sa := getSceneAgg(agg, sceneID)
+								sa.vsRealTotal++
+								if v.Outcome == "B" {
+									sa.vsRealWins++
+								}
+							}
+						}
+					}
+				} else {
+					if sk, ok := runToSys[v.RunA]; ok {
+						if agg := bySys[sk]; agg != nil {
+							agg.vsRealTotal++
+							if v.Outcome == "A" {
+								agg.vsRealWins++
+							}
+							if sceneID != "" {
+								sa := getSceneAgg(agg, sceneID)
+								sa.vsRealTotal++
+								if v.Outcome == "A" {
+									sa.vsRealWins++
+								}
+							}
+						}
+					}
+				}
+			}
+
+			saSys, oka := buildSys[v.RunA]
+			sbSys, okb := buildSys[v.RunB]
+			if !oka || !okb || saSys == sbSys {
 				continue
 			}
 			voterKey := v.Voter
@@ -252,9 +1044,16 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				Voter:   voterKey + "#" + v.ID,
 				Outcome: rating.Outcome(v.Outcome),
 			})
-			// Smooth online Elo update used only when BT MLE is pending (sparse/separated early votes).
+			if sceneID != "" {
+				if agg := bySys[saSys]; agg != nil {
+					getSceneAgg(agg, sceneID).arenaVotes++
+				}
+				if agg := bySys[sbSys]; agg != nil {
+					getSceneAgg(agg, sceneID).arenaVotes++
+				}
+			}
 			if v.Outcome != "both_bad" {
-				ra, rb := eloFallback[sa], eloFallback[sb]
+				ra, rb := eloFallback[saSys], eloFallback[sbSys]
 				ea := 1.0 / (1.0 + math.Pow(10, (rb-ra)/400.0))
 				saScore := 0.5
 				if v.Outcome == "A" {
@@ -263,8 +1062,27 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 					saScore = 0.0
 				}
 				const k = 32.0
-				eloFallback[sa] = ra + k*(saScore-ea)
-				eloFallback[sb] = rb + k*((1.0-saScore)-(1.0-ea))
+				eloFallback[saSys] = ra + k*(saScore-ea)
+				eloFallback[sbSys] = rb + k*((1.0-saScore)-(1.0-ea))
+
+				if sceneID != "" {
+					m, ok := sceneElo[sceneID]
+					if !ok {
+						m = map[string]float64{}
+						sceneElo[sceneID] = m
+					}
+					sra, okA := m[saSys]
+					if !okA {
+						sra = 1000.0
+					}
+					srb, okB := m[sbSys]
+					if !okB {
+						srb = 1000.0
+					}
+					sea := 1.0 / (1.0 + math.Pow(10, (srb-sra)/400.0))
+					m[saSys] = sra + k*(saScore-sea)
+					m[sbSys] = srb + k*((1.0-saScore)-(1.0-sea))
+				}
 			}
 		}
 		if len(ballots) > 0 {
@@ -279,10 +1097,11 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	rows := make([]LeaderboardRow, 0, len(bySys))
+	rows := make([]LeaderboardRow, 0, len(bySys)+1)
 	for _, agg := range bySys {
 		r := LeaderboardRow{
 			SystemKey:      agg.key,
+			SuiteVersion:   agg.meta.SuiteVersion,
 			Task:           agg.task,
 			User:           agg.meta.User,
 			Harness:        agg.meta.Harness,
@@ -292,17 +1111,43 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			Rating:         1000,
 			RunsCount:      len(agg.runs),
 			AvgWallS:       math.Round((agg.wallSum/float64(len(agg.runs)))*10) / 10,
+			IsRealtime:     agg.realtimePass > 0,
 			LatestRunID:    agg.latestID,
 			HasVideo:       agg.hasVideo,
+			RealityVotes:   agg.rvTotal,
+			VsRealityVotes: agg.vsRealTotal,
+			ScenesTotal:    len(activeScenes),
 		}
 		if agg.evaled > 0 {
 			r.PassRate = math.Round((float64(agg.passed)/float64(agg.evaled))*1000) / 10
 		}
+		if agg.zeroAssetN > 0 {
+			r.ZeroAssetRate = math.Round((float64(agg.zeroAssetPass)/float64(agg.zeroAssetN))*1000) / 10
+		}
+		if agg.cfN > 0 {
+			r.CounterfactualRate = math.Round((float64(agg.cfPass)/float64(agg.cfN))*1000) / 10
+		}
 		if agg.fpsN > 0 {
 			r.AvgFPS = math.Round((agg.fpsSum/float64(agg.fpsN))*10) / 10
 		}
+		if agg.p95N > 0 {
+			r.P95FrameMs = math.Round((agg.p95Sum/float64(agg.p95N))*10) / 10
+		}
 		if agg.judgeN > 0 {
 			r.AvgJudgeScore = math.Round((agg.judgeSum/float64(agg.judgeN))*10) / 10
+		}
+		if agg.rvTotal > 0 {
+			p, lo, hi := wilson95(agg.rvGuessedReal, agg.rvTotal)
+			r.FoolingRate = roundPct(p)
+			r.FoolingCILow = roundPct(lo)
+			r.FoolingCIHigh = roundPct(hi)
+			r.TopGiveawayCue = topKey(agg.giveawayCounts)
+		}
+		if agg.vsRealTotal > 0 {
+			p, lo, hi := wilson95(agg.vsRealWins, agg.vsRealTotal)
+			r.VsRealityRate = roundPct(p)
+			r.VsRealityCILow = roundPct(lo)
+			r.VsRealityCIHigh = roundPct(hi)
 		}
 		if t, ok := btCounts[agg.key]; ok {
 			r.Wins = t.Wins
@@ -312,7 +1157,6 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			r.Votes = t.Total()
 		}
 		if br, ok := btScores[agg.key]; ok {
-			// internal/rating already outputs 1000-anchored Elo scale.
 			r.Rating = math.Round(br.Value*10) / 10
 			r.CIHalfWidth = math.Round(((br.Upper-br.Lower)/2.0)*10) / 10
 			r.RankBest = br.Rank.Best
@@ -320,43 +1164,224 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		} else if er, ok := eloFallback[agg.key]; ok && r.Votes > 0 {
 			r.Rating = math.Round(er*10) / 10
 		}
+
+		// Compute per-scene deduplicated breakdown (R1..C2) & equal-weight Suite Index
+		sceneScores := make([]SceneScore, 0, len(activeScenes))
+		var sumHuman, sumGate, sumPerf, sumCompletedTotal int
+		completedCount := 0
+		lastCompletedTask := ""
+
+		for _, sm := range activeScenes {
+			ss := SceneScore{
+				ID:    sm.ID,
+				Label: sm.Label,
+				Tier:  sm.Tier,
+			}
+			if sa := agg.byScene[sm.ID]; sa != nil && sa.runs > 0 {
+				ss.Completed = true
+				ss.Runs = sa.runs
+				completedCount++
+				lastCompletedTask = sm.ID
+				if sa.bestRun != nil {
+					ss.RunID = sa.bestRun.Meta.ID
+					passed, gate, perf, fps := evalTechScore(sa.bestRun.Eval)
+					ss.Passed = passed
+					ss.ScoreGate = gate
+					ss.ScorePerf = perf
+					ss.AvgFPS = math.Round(fps*10) / 10
+					if sa.bestRun.Eval != nil && sa.bestRun.Eval.Realtime != nil && *sa.bestRun.Eval.Realtime {
+						ss.Realtime = true
+					}
+				}
+				// Per-scene human realism score (0..6000)
+				sceneRating := r.Rating
+				if scoreMode != "single_scene" {
+					if m, ok := sceneElo[sm.ID]; ok {
+						if sr, ok2 := m[agg.key]; ok2 {
+							sceneRating = sr
+						}
+					}
+				}
+				var foolPct, vsRealPct float64
+				if sa.rvTotal > 0 {
+					foolPct = (float64(sa.rvGuessedReal) / float64(sa.rvTotal)) * 100.0
+				}
+				if sa.vsRealTotal > 0 {
+					vsRealPct = (float64(sa.vsRealWins) / float64(sa.vsRealTotal)) * 100.0
+				}
+				ss.ScoreHuman = computeHumanScore(sa.rvTotal, foolPct, sa.vsRealTotal, vsRealPct, sa.arenaVotes, sceneRating)
+				ss.Score = ss.ScoreGate + ss.ScorePerf + ss.ScoreHuman
+
+				sumHuman += ss.ScoreHuman
+				sumGate += ss.ScoreGate
+				sumPerf += ss.ScorePerf
+				sumCompletedTotal += ss.Score
+			}
+			sceneScores = append(sceneScores, ss)
+		}
+
+		// Handle custom tasks outside canonical v1.0 when viewing All Scenes
+		if completedCount == 0 && len(agg.byScene) > 0 {
+			for tid, sa := range agg.byScene {
+				if activeSceneSet[tid] || sa.runs == 0 {
+					continue
+				}
+				passed, gate, perf, _ := evalTechScore(sa.bestRun.Eval)
+				_ = passed
+				human := computeHumanScore(sa.rvTotal, r.FoolingRate, sa.vsRealTotal, r.VsRealityRate, sa.arenaVotes, r.Rating)
+				sumGate += gate
+				sumPerf += perf
+				sumHuman += human
+				sumCompletedTotal += gate + perf + human
+				completedCount++
+				lastCompletedTask = tid
+			}
+		}
+
+		r.SceneScores = sceneScores
+		r.ScenesCompleted = completedCount
+		if completedCount > 1 {
+			r.Task = "multi-scene"
+		} else if completedCount == 1 && lastCompletedTask != "" {
+			r.Task = lastCompletedTask
+		}
+		if completedCount > 0 {
+			r.AvgSceneScore = int(math.Round(float64(sumCompletedTotal) / float64(completedCount)))
+		}
+		if len(activeScenes) > 0 {
+			denom := float64(len(activeScenes))
+			r.ScoreHuman = int(math.Round(float64(sumHuman) / denom))
+			r.ScoreGate = int(math.Round(float64(sumGate) / denom))
+			r.ScorePerf = int(math.Round(float64(sumPerf) / denom))
+			r.Score = r.ScoreHuman + r.ScoreGate + r.ScorePerf
+		} else {
+			computeRealismScore(&r)
+		}
+
+		if completeOnly && (r.ScenesTotal == 0 || r.ScenesCompleted < r.ScenesTotal) {
+			continue
+		}
 		rows = append(rows, r)
 	}
 
+	// Add Reality reference row when real camera takes or real votes exist
+	if len(realTakes) > 0 || realClipVotes > 0 {
+		realSceneScores := make([]SceneScore, 0, len(activeScenes))
+		for _, sm := range activeScenes {
+			realSceneScores = append(realSceneScores, SceneScore{
+				ID:         sm.ID,
+				Label:      sm.Label,
+				Tier:       sm.Tier,
+				Completed:  true,
+				Score:      10000,
+				ScoreHuman: 6000,
+				ScoreGate:  2500,
+				ScorePerf:  1500,
+				Passed:     true,
+				Realtime:   true,
+			})
+		}
+		rr := LeaderboardRow{
+			IsReality:       true,
+			SystemKey:       realitySysKey,
+			SuiteVersion:    suiteFilter,
+			Task:            taskFilter,
+			User:            "reference",
+			Harness:         "real-camera",
+			Model:           "Reality (Ground Truth)",
+			Rating:          1000,
+			RunsCount:       len(realTakes),
+			PassRate:        100,
+			ZeroAssetRate:   100,
+			IsRealtime:      true,
+			HasVideo:        len(realTakes) > 0,
+			RealityVotes:    realClipVotes,
+			ScenesCompleted: len(activeScenes),
+			ScenesTotal:     len(activeScenes),
+			AvgSceneScore:   10000,
+			SceneScores:     realSceneScores,
+		}
+		if realClipVotes > 0 {
+			p, lo, hi := wilson95(realClipCalledReal, realClipVotes)
+			rr.FoolingRate = roundPct(p)
+			rr.FoolingCILow = roundPct(lo)
+			rr.FoolingCIHigh = roundPct(hi)
+		}
+		if br, ok := btScores[realitySysKey]; ok {
+			rr.Rating = math.Round(br.Value*10) / 10
+			rr.CIHalfWidth = math.Round(((br.Upper-br.Lower)/2.0)*10) / 10
+		} else if er, ok := eloFallback[realitySysKey]; ok {
+			rr.Rating = math.Round(er*10) / 10
+		}
+		if t, ok := btCounts[realitySysKey]; ok {
+			rr.Wins, rr.Losses, rr.Ties, rr.BothBad, rr.Votes = t.Wins, t.Losses, t.Ties, t.BothBad, t.Total()
+		}
+		rr.ScoreGate = 2500
+		rr.ScorePerf = 1500
+		rr.ScoreHuman = 6000
+		rr.Score = 10000
+		rows = append(rows, rr)
+	}
+
 	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].IsReality != rows[j].IsReality {
+			return rows[i].IsReality
+		}
+		if rows[i].Score != rows[j].Score {
+			return rows[i].Score > rows[j].Score
+		}
+		if rows[i].ScenesCompleted != rows[j].ScenesCompleted {
+			return rows[i].ScenesCompleted > rows[j].ScenesCompleted
+		}
 		if rows[i].Rating != rows[j].Rating {
 			return rows[i].Rating > rows[j].Rating
 		}
-		if rows[i].AvgJudgeScore != rows[j].AvgJudgeScore {
-			return rows[i].AvgJudgeScore > rows[j].AvgJudgeScore
-		}
-		if rows[i].PassRate != rows[j].PassRate {
-			return rows[i].PassRate > rows[j].PassRate
-		}
 		return rows[i].AvgWallS < rows[j].AvgWallS
 	})
+	rank := 0
 	for i := range rows {
-		rows[i].Rank = i + 1
+		if rows[i].IsReality {
+			rows[i].Rank = 0
+			continue
+		}
+		rank++
+		rows[i].Rank = rank
 		if rows[i].RankBest == 0 {
-			rows[i].RankBest = i + 1
-			rows[i].RankWorst = i + 1
+			rows[i].RankBest = rank
+			rows[i].RankWorst = rank
 		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"task":        taskFilter,
-		"total_runs":  len(runs),
-		"total_votes": len(votes),
-		"rows":        rows,
+		"active_suite":        suiteFilter,
+		"suite_versions":      suites,
+		"task":                taskFilter,
+		"mode":                scoreMode,
+		"scenes_total":        len(activeScenes),
+		"has_real_takes":      len(realTakes) > 0,
+		"total_runs":          len(runs),
+		"total_votes":         len(votes),
+		"total_reality_votes": len(realityVotes),
+		"rows":                rows,
 	})
 }
 
 func (s *Server) handleRuns(w http.ResponseWriter, r *http.Request) {
 	taskFilter := strings.TrimSpace(r.URL.Query().Get("task"))
+	suiteFilter := strings.TrimSpace(r.URL.Query().Get("suite"))
 	runs, err := s.opts.Store.List(taskFilter)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if suiteFilter != "" && suiteFilter != "all" {
+		var filtered []runstore.RunBundle
+		for _, b := range runs {
+			if b.Meta.SuiteVersion == suiteFilter {
+				filtered = append(filtered, b)
+			}
+		}
+		runs = filtered
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"runs": runs})
 }
@@ -372,78 +1397,368 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, b)
+	// Compute per-run Realism Score summary alongside meta/eval/judge
+	row := LeaderboardRow{Rating: 1000}
+	if b.Eval != nil {
+		if b.Eval.Passed {
+			row.PassRate = 100
+		}
+		if !b.Eval.SoftwareGL {
+			row.AvgFPS = b.Eval.AvgFPS
+			if b.Eval.Realtime != nil && *b.Eval.Realtime {
+				row.IsRealtime = true
+			}
+		}
+	}
+	if rvs, err := s.opts.Store.ListRealityVotes(b.Meta.Task); err == nil {
+		var tot, fooled int
+		for _, rv := range rvs {
+			if rv.ClipID == b.Meta.ID {
+				tot++
+				if rv.Guess == "real" {
+					fooled++
+				}
+			}
+		}
+		if tot > 0 {
+			p, lo, hi := wilson95(fooled, tot)
+			row.RealityVotes = tot
+			row.FoolingRate = roundPct(p)
+			row.FoolingCILow = roundPct(lo)
+			row.FoolingCIHigh = roundPct(hi)
+		}
+	}
+	computeRealismScore(&row)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"meta":  b.Meta,
+		"eval":  b.Eval,
+		"judge": b.Judge,
+		"score": map[string]any{
+			"total":           row.Score,
+			"human":           row.ScoreHuman,
+			"gate":            row.ScoreGate,
+			"perf":            row.ScorePerf,
+			"fooling_rate":    row.FoolingRate,
+			"fooling_ci_low":  row.FoolingCILow,
+			"fooling_ci_high": row.FoolingCIHigh,
+			"reality_votes":   row.RealityVotes,
+		},
+	})
 }
 
-// handleArenaPair returns a strictly blind video pair with opaque media URLs
-// (never leaking user, model, harness, or run ID before voting).
+// computeRealismScore computes the headline 0–10,000 Realism-Bench score from the 3 axes:
+//   - Gate Conformance (0–2,500): Zero-Asset + Rail + 4-Probe Determinism + Counterfactual + 3D Off-Rail
+//   - Real-Time Graphics (0–1,500): smooth 0..60 FPS HW scaling (0–1,200) + Real-Time badge bonus (+300)
+//   - Human Realism (0–6,000): Single-Clip Fooling Rate up to 50% chance ceiling (0–4,500)
+//     + A/B Arena / vs-Reality performance (0–1,500)
+func computeRealismScore(r *LeaderboardRow) {
+	gate := int(math.Round(math.Max(0, math.Min(100, r.PassRate)) / 100.0 * 2500.0))
+
+	perf := 0
+	if r.AvgFPS > 0 {
+		fpsFrac := math.Min(1.0, r.AvgFPS/60.0)
+		perf = int(math.Round(fpsFrac * 1200.0))
+	}
+	if r.IsRealtime {
+		perf += 300
+	}
+	if perf > 1500 {
+		perf = 1500
+	}
+
+	human := computeHumanScore(r.RealityVotes, r.FoolingRate, r.VsRealityVotes, r.VsRealityRate, r.Votes, r.Rating)
+
+	r.ScoreGate = gate
+	r.ScorePerf = perf
+	r.ScoreHuman = human
+	r.Score = gate + perf + human
+}
+
+func computeHumanScore(realityVotes int, foolingRate float64, vsRealityVotes int, vsRealityRate float64, arenaVotes int, ratingVal float64) int {
+	humanSingle := 0.0
+	if realityVotes > 0 {
+		// 50% fooled = indistinguishable from real camera footage -> full 4,500 pts
+		humanSingle = math.Min(1.0, foolingRate/50.0) * 4500.0
+	}
+	humanArena := 0.0
+	if vsRealityVotes > 0 {
+		humanArena = math.Min(1.0, vsRealityRate/50.0) * 1500.0
+	} else if arenaVotes > 0 {
+		eloFrac := math.Max(0, math.Min(1.0, (ratingVal-800.0)/400.0))
+		humanArena = eloFrac * 1500.0
+	}
+	human := int(math.Round(humanSingle + humanArena))
+	if human > 6000 {
+		human = 6000
+	}
+	return human
+}
+
+func evalTechScore(ev *runstore.EvalReport) (passed bool, gate int, perf int, avgFPS float64) {
+	if ev == nil {
+		return false, 0, 0, 0
+	}
+	passed = ev.Passed
+	if passed {
+		gate = 2500
+	}
+	avgFPS = ev.AvgFPS
+	if !ev.SoftwareGL {
+		if ev.AvgFPS > 0 {
+			fpsFrac := math.Min(1.0, ev.AvgFPS/60.0)
+			perf = int(math.Round(fpsFrac * 1200.0))
+		}
+		if ev.Realtime != nil && *ev.Realtime {
+			perf += 300
+		}
+		if perf > 1500 {
+			perf = 1500
+		}
+	}
+	return passed, gate, perf, avgFPS
+}
+
+func isBetterSceneRun(cur *runstore.RunBundle, curPassed bool, curTech int, curFPS float64, cand runstore.RunBundle, candPassed bool, candTech int, candFPS float64) bool {
+	if cur == nil {
+		return true
+	}
+	if candPassed != curPassed {
+		return candPassed
+	}
+	if candTech != curTech {
+		return candTech > curTech
+	}
+	if candFPS != curFPS {
+		return candFPS > curFPS
+	}
+	return cand.Meta.EndedAt.After(cur.Meta.EndedAt)
+}
+
+// --- Blind Pairwise A/B Arena (/api/v1/arena/*) ---
+
+func canonicalPairKey(task, seg, sysA, sysB string) string {
+	if seg == "" {
+		seg = "full"
+	}
+	if sysA > sysB {
+		sysA, sysB = sysB, sysA
+	}
+	return task + "|" + seg + "|" + sysA + "||" + sysB
+}
+
 func (s *Server) handleArenaPair(w http.ResponseWriter, r *http.Request) {
+	suiteFilter := strings.TrimSpace(r.URL.Query().Get("suite"))
 	taskFilter := strings.TrimSpace(r.URL.Query().Get("task"))
+	voter := strings.TrimSpace(r.URL.Query().Get("voter"))
+	allowRepeats := r.URL.Query().Get("allow_repeats") == "1" || r.URL.Query().Get("allow_repeats") == "true"
+
 	runs, err := s.opts.Store.List(taskFilter)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Prefer runs with showcase.mp4 recorded
-	var videoRuns []runstore.RunBundle
+	realTakes, _ := s.opts.Store.ListRealTakes(taskFilter)
+	allVotes, _ := s.opts.Store.ListVotes(taskFilter)
+
+	// Map every run ID to its system key (for tallying previous votes across re-runs)
+	runToSys := map[string]string{}
 	for _, b := range runs {
-		if b.Eval != nil && b.Eval.VideoFile != "" {
-			if _, err := os.Stat(filepath.Join(b.Dir, b.Eval.VideoFile)); err == nil {
-				videoRuns = append(videoRuns, b)
+		runToSys[b.Meta.ID] = b.Meta.SystemKey()
+	}
+	for _, rt := range realTakes {
+		runToSys["real:"+rt.ID] = "real:" + rt.ID
+	}
+
+	globalPairVotes := map[string]int{}
+	voterSeenPairs := map[string]bool{}
+	for _, v := range allVotes {
+		if suiteFilter != "" && suiteFilter != "all" && v.SuiteVersion != "" && v.SuiteVersion != suiteFilter {
+			continue
+		}
+		sa := runToSys[v.RunA]
+		if sa == "" {
+			sa = v.RunA
+		}
+		sb := runToSys[v.RunB]
+		if sb == "" {
+			sb = v.RunB
+		}
+		if sa == sb {
+			continue
+		}
+		pk := canonicalPairKey(v.Task, v.Segment, sa, sb)
+		globalPairVotes[pk]++
+		if voter != "" && v.Voter == voter {
+			voterSeenPairs[pk] = true
+		}
+	}
+
+	// Keep the best valid-video run per (task, system) so the Arena never self-matches or repeats obsolete re-runs.
+	type bestEntry struct {
+		run    runstore.RunBundle
+		passed bool
+		tech   int
+		fps    float64
+	}
+	bestByTaskSys := map[string]map[string]bestEntry{}
+	for _, b := range runs {
+		if suiteFilter != "" && suiteFilter != "all" && b.Meta.SuiteVersion != suiteFilter {
+			continue
+		}
+		if b.Eval == nil || b.Eval.VideoFile == "" {
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(b.Dir, filepath.FromSlash(b.Eval.VideoFile))); err != nil || st.Size() == 0 {
+			continue
+		}
+		passed, gate, perf, fps := evalTechScore(b.Eval)
+		tech := gate + perf
+		bySys, ok := bestByTaskSys[b.Meta.Task]
+		if !ok {
+			bySys = map[string]bestEntry{}
+			bestByTaskSys[b.Meta.Task] = bySys
+		}
+		sk := b.Meta.SystemKey()
+		cur, exists := bySys[sk]
+		var curPtr *runstore.RunBundle
+		if exists {
+			rCopy := cur.run
+			curPtr = &rCopy
+		}
+		if isBetterSceneRun(curPtr, cur.passed, cur.tech, cur.fps, b, passed, tech, fps) {
+			bySys[sk] = bestEntry{run: b, passed: passed, tech: tech, fps: fps}
+		}
+	}
+
+	byTaskReal := map[string][]runstore.RealTake{}
+	for _, rt := range realTakes {
+		if suiteFilter != "" && suiteFilter != "all" && rt.SuiteVersion != suiteFilter {
+			continue
+		}
+		if st, err := os.Stat(filepath.Join(rt.Dir, filepath.FromSlash(rt.VideoFile))); err == nil && st.Size() > 0 {
+			byTaskReal[rt.Task] = append(byTaskReal[rt.Task], rt)
+		}
+	}
+
+	type pairCand struct {
+		key      string
+		suiteVer string
+		task     string
+		seg      string
+		sideA    arenaSide
+		sideB    arenaSide
+	}
+	var allCands []pairCand
+
+	for tid, bySys := range bestByTaskSys {
+		var aiRuns []runstore.RunBundle
+		for _, e := range bySys {
+			aiRuns = append(aiRuns, e.run)
+		}
+		sort.Slice(aiRuns, func(i, j int) bool {
+			return aiRuns[i].Meta.SystemKey() < aiRuns[j].Meta.SystemKey()
+		})
+
+		// 1. All unique AI vs AI pairs on shared segments
+		for i := 0; i < len(aiRuns); i++ {
+			for j := i + 1; j < len(aiRuns); j++ {
+				a, b := aiRuns[i], aiRuns[j]
+				segs := sharedSegments(a, b)
+				for _, seg := range segs {
+					vidA, segA := pickRunVideo(a, seg)
+					vidB, _ := pickRunVideo(b, seg)
+					aCopy, bCopy := a, b
+					allCands = append(allCands, pairCand{
+						key:      canonicalPairKey(tid, segA, a.Meta.SystemKey(), b.Meta.SystemKey()),
+						suiteVer: a.Meta.SuiteVersion,
+						task:     tid,
+						seg:      segA,
+						sideA:    arenaSide{IsReal: false, ClipID: aCopy.Meta.ID, VideoAbs: vidA, Run: &aCopy},
+						sideB:    arenaSide{IsReal: false, ClipID: bCopy.Meta.ID, VideoAbs: vidB, Run: &bCopy},
+					})
+				}
+			}
+		}
+
+		// 2. All unique AI vs Reality pairs
+		for _, rt := range byTaskReal[tid] {
+			for _, ai := range aiRuns {
+				aiCopy := ai
+				rtCopy := rt
+				aiVid, seg := pickRunVideo(ai, rt.Segment)
+				realClipID := "real:" + rtCopy.ID
+				allCands = append(allCands, pairCand{
+					key:      canonicalPairKey(tid, seg, ai.Meta.SystemKey(), realClipID),
+					suiteVer: ai.Meta.SuiteVersion,
+					task:     tid,
+					seg:      seg,
+					sideA:    arenaSide{IsReal: true, ClipID: realClipID, VideoAbs: filepath.Join(rtCopy.Dir, filepath.FromSlash(rtCopy.VideoFile)), RealTake: &rtCopy},
+					sideB:    arenaSide{IsReal: false, ClipID: aiCopy.Meta.ID, VideoAbs: aiVid, Run: &aiCopy},
+				})
 			}
 		}
 	}
-	if len(videoRuns) < 2 {
+
+	totalPairs := len(allCands)
+	if totalPairs == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"available": false,
-			"reason":    "Need at least 2 evaluated runs with showcase.mp4 videos in this task to start a blind video battle.",
+			"available":       false,
+			"all_done":        false,
+			"total_pairs":     0,
+			"judged_by_voter": 0,
+			"remaining":       0,
+			"reason":          "Need at least 2 distinct models with showcase.mp4 (or 1 AI run + 1 real camera take) on the same scene to start a blind A/B battle.",
 		})
 		return
 	}
 
-	// Group by task so both videos always compare the exact same benchmark task
-	byTask := map[string][]runstore.RunBundle{}
-	for _, b := range videoRuns {
-		byTask[b.Meta.Task] = append(byTask[b.Meta.Task], b)
-	}
-	var eligibleTasks []string
-	for tid, list := range byTask {
-		if len(list) >= 2 {
-			eligibleTasks = append(eligibleTasks, tid)
+	var eligible []pairCand
+	judgedCount := 0
+	for _, c := range allCands {
+		if voterSeenPairs[c.key] {
+			judgedCount++
+			if !allowRepeats {
+				continue
+			}
 		}
+		eligible = append(eligible, c)
 	}
-	if len(eligibleTasks) == 0 {
+	remaining := totalPairs - judgedCount
+	if len(eligible) == 0 {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"available": false,
-			"reason":    "Need at least 2 runs with videos on the same task.",
+			"available":       false,
+			"all_done":        true,
+			"total_pairs":     totalPairs,
+			"judged_by_voter": judgedCount,
+			"remaining":       0,
+			"reason":          fmt.Sprintf("You've judged all %d unique A/B matchups for this filter! Check the updated Leaderboard or switch scenes.", totalPairs),
 		})
 		return
 	}
-	chosenTask := eligibleTasks[mrand.IntN(len(eligibleTasks))]
-	pool := byTask[chosenTask]
 
-	// Pick two distinct runs (prefer distinct SystemKeys)
-	var a, b runstore.RunBundle
-	foundDiffSys := false
-	for tries := 0; tries < 25; tries++ {
-		i := mrand.IntN(len(pool))
-		j := mrand.IntN(len(pool))
-		if i == j {
-			continue
-		}
-		if pool[i].Meta.SystemKey() != pool[j].Meta.SystemKey() {
-			a, b = pool[i], pool[j]
-			foundDiffSys = true
-			break
+	// Prioritize least-voted matchups globally for balanced Bradley-Terry coverage
+	minVotes := math.MaxInt
+	for _, c := range eligible {
+		if vc := globalPairVotes[c.key]; vc < minVotes {
+			minVotes = vc
 		}
 	}
-	if !foundDiffSys {
-		a, b = pool[0], pool[1]
+	var best []pairCand
+	for _, c := range eligible {
+		if globalPairVotes[c.key] == minVotes {
+			best = append(best, c)
+		}
+	}
+	chosen := best[mrand.IntN(len(best))]
+
+	// Randomize left/right presentation to eliminate positional bias
+	sideA, sideB := chosen.sideA, chosen.sideB
+	if mrand.IntN(2) == 1 {
+		sideA, sideB = sideB, sideA
 	}
 
 	pairID := randomHex(12)
 	s.mu.Lock()
-	// Prune stale pairs older than 2 hours
 	cutoff := time.Now().Add(-2 * time.Hour)
 	for k, p := range s.pairs {
 		if p.CreatedAt.Before(cutoff) {
@@ -451,25 +1766,65 @@ func (s *Server) handleArenaPair(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.pairs[pairID] = &blindPair{
-		ID:        pairID,
-		Task:      chosenTask,
-		RunA:      a,
-		RunB:      b,
-		CreatedAt: time.Now(),
+		ID:           pairID,
+		SuiteVersion: chosen.suiteVer,
+		Task:         chosen.task,
+		Segment:      chosen.seg,
+		SideA:        sideA,
+		SideB:        sideB,
+		CreatedAt:    time.Now(),
 	}
 	s.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"available": true,
-		"pair_id":   pairID,
-		"task":      chosenTask,
-		"side_a": map[string]string{
-			"video_url": "/api/v1/arena/video/" + pairID + "/a",
-		},
-		"side_b": map[string]string{
-			"video_url": "/api/v1/arena/video/" + pairID + "/b",
-		},
+		"available":       true,
+		"all_done":        false,
+		"pair_id":         pairID,
+		"suite_version":   chosen.suiteVer,
+		"task":            chosen.task,
+		"segment":         chosen.seg,
+		"side_a":          map[string]string{"video_url": "/api/v1/arena/video/" + pairID + "/a"},
+		"side_b":          map[string]string{"video_url": "/api/v1/arena/video/" + pairID + "/b"},
+		"total_pairs":     totalPairs,
+		"judged_by_voter": judgedCount,
+		"remaining":       remaining,
 	})
+}
+
+func sharedSegments(a, b runstore.RunBundle) []string {
+	if a.Eval != nil && b.Eval != nil && len(a.Eval.SegmentVideos) > 0 && len(b.Eval.SegmentVideos) > 0 {
+		setB := map[string]bool{}
+		for _, rel := range b.Eval.SegmentVideos {
+			base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+			setB[base] = true
+		}
+		var shared []string
+		for _, rel := range a.Eval.SegmentVideos {
+			base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+			if setB[base] {
+				shared = append(shared, base)
+			}
+		}
+		if len(shared) > 0 {
+			return shared
+		}
+	}
+	return []string{""}
+}
+
+func pickRunVideo(b runstore.RunBundle, wantSeg string) (string, string) {
+	if wantSeg != "" && b.Eval != nil {
+		for _, rel := range b.Eval.SegmentVideos {
+			base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+			if base == wantSeg {
+				abs := filepath.Join(b.Dir, filepath.FromSlash(rel))
+				if st, err := os.Stat(abs); err == nil && st.Size() > 0 {
+					return abs, base
+				}
+			}
+		}
+	}
+	return filepath.Join(b.Dir, filepath.FromSlash(b.Eval.VideoFile)), "full"
 }
 
 func (s *Server) handleArenaMedia(w http.ResponseWriter, r *http.Request) {
@@ -487,21 +1842,20 @@ func (s *Server) handleArenaMedia(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "pair not found")
 		return
 	}
-	var target runstore.RunBundle
+	var fp string
 	switch side {
 	case "a":
-		target = p.RunA
+		fp = p.SideA.VideoAbs
 	case "b":
-		target = p.RunB
+		fp = p.SideB.VideoAbs
 	default:
 		writeErr(w, http.StatusBadRequest, "side must be a or b")
 		return
 	}
-	if target.Eval == nil || target.Eval.VideoFile == "" {
+	if fp == "" {
 		writeErr(w, http.StatusNotFound, "video unavailable")
 		return
 	}
-	fp := filepath.Join(target.Dir, target.Eval.VideoFile)
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, fp)
 }
@@ -547,26 +1901,33 @@ func (s *Server) handleArenaVote(w http.ResponseWriter, r *http.Request) {
 		voter = "local-voter"
 	}
 	vote := runstore.VoteRecord{
-		ID:        randomHex(8),
-		Task:      p.Task,
-		RunA:      p.RunA.Meta.ID,
-		RunB:      p.RunB.Meta.ID,
-		Outcome:   req.Outcome,
-		Voter:     voter,
-		CreatedAt: time.Now().UTC(),
+		ID:           randomHex(8),
+		SuiteVersion: p.SuiteVersion,
+		Task:         p.Task,
+		Segment:      p.Segment,
+		RunA:         p.SideA.ClipID,
+		RunB:         p.SideB.ClipID,
+		IsRealA:      p.SideA.IsReal,
+		IsRealB:      p.SideB.IsReal,
+		Outcome:      req.Outcome,
+		Voter:        voter,
+		CreatedAt:    time.Now().UTC(),
 	}
 	if err := s.opts.Store.AppendVote(vote); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	// Reveal both identities ONLY AFTER the vote is recorded!
 	writeJSON(w, http.StatusOK, map[string]any{
-		"recorded": true,
-		"vote_id":  vote.ID,
-		"outcome":  vote.Outcome,
-		"reveal_a": p.RunA,
-		"reveal_b": p.RunB,
+		"recorded":    true,
+		"vote_id":     vote.ID,
+		"outcome":     vote.Outcome,
+		"is_real_a":   p.SideA.IsReal,
+		"is_real_b":   p.SideB.IsReal,
+		"reveal_a":    p.SideA.Run,
+		"reveal_b":    p.SideB.Run,
+		"real_take_a": p.SideA.RealTake,
+		"real_take_b": p.SideB.RealTake,
 	})
 }
 
@@ -586,8 +1947,7 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Accept up to 256 MiB multipart form (meta + eval + judge + showcase.mp4 + screenshots)
-	if err := r.ParseMultipartForm(256 << 20); err != nil {
+	if err := r.ParseMultipartForm(512 << 20); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid multipart form: "+err.Error())
 		return
 	}
@@ -600,6 +1960,9 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	if err := json.Unmarshal([]byte(metaRaw), &meta); err != nil || meta.Task == "" || meta.User == "" || meta.Harness == "" || meta.Model == "" {
 		writeErr(w, http.StatusBadRequest, "meta must include task, user, harness, and model")
 		return
+	}
+	if meta.SuiteVersion == "" {
+		meta.SuiteVersion = "1.0"
 	}
 
 	runID, dir, err := s.opts.Store.NewRunDir(meta.Task, meta.Harness, meta.Model)
@@ -634,23 +1997,141 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 			_ = dst.Close()
 		}
 	}
-	for _, fh := range r.MultipartForm.File["screenshots"] {
-		name := filepath.Base(fh.Filename)
-		if f, err := fh.Open(); err == nil {
-			dst, derr := os.Create(filepath.Join(dir, "screenshots", name))
-			if derr == nil {
-				_, _ = io.Copy(dst, f)
-				_ = dst.Close()
+	saveUploads := func(field, subDir string) {
+		for _, fh := range r.MultipartForm.File[field] {
+			name := filepath.Base(fh.Filename)
+			if f, err := fh.Open(); err == nil {
+				dst, derr := os.Create(filepath.Join(dir, subDir, name))
+				if derr == nil {
+					_, _ = io.Copy(dst, f)
+					_ = dst.Close()
+				}
+				_ = f.Close()
 			}
-			_ = f.Close()
 		}
 	}
+	saveUploads("screenshots", "screenshots")
+	saveUploads("offrail", "offrail")
+	saveUploads("segments", "segments")
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"ok":     true,
-		"run_id": runID,
-		"url":    "/runs/" + runID,
+		"ok":             true,
+		"run_id":         runID,
+		"url":            "/runs/" + runID,
+		"chunked_upload": true,
 	})
+}
+
+func (s *Server) handleSubmitFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	if !s.opts.AllowSubmit {
+		writeErr(w, http.StatusForbidden, "submissions disabled on this server")
+		return
+	}
+	if s.opts.SubmitToken != "" {
+		auth := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if auth != s.opts.SubmitToken {
+			writeErr(w, http.StatusUnauthorized, "invalid submission token")
+			return
+		}
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/submissions/")
+	if !strings.HasSuffix(rest, "/file") {
+		writeErr(w, http.StatusNotFound, "unknown submissions sub-endpoint")
+		return
+	}
+	runID := strings.TrimSuffix(rest, "/file")
+	dir, err := s.opts.Store.RunDir(runID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	kind := strings.TrimSpace(r.URL.Query().Get("kind"))
+	name := filepath.Base(strings.TrimSpace(r.URL.Query().Get("name")))
+	var target string
+	switch kind {
+	case "video":
+		target = filepath.Join(dir, "showcase.mp4")
+	case "screenshots", "offrail", "segments":
+		if name == "" || name == "." || name == ".." {
+			writeErr(w, http.StatusBadRequest, "missing or invalid file name")
+			return
+		}
+		if err := os.MkdirAll(filepath.Join(dir, kind), 0o755); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		target = filepath.Join(dir, kind, name)
+	default:
+		writeErr(w, http.StatusBadRequest, "kind must be video, screenshots, offrail, or segments")
+		return
+	}
+
+	if copyFrom := strings.TrimSpace(r.URL.Query().Get("copy_from")); copyFrom != "" {
+		if kind != "segments" || copyFrom != "showcase.mp4" {
+			writeErr(w, http.StatusBadRequest, "copy_from only supports showcase.mp4 -> segments")
+			return
+		}
+		src, err := os.Open(filepath.Join(dir, "showcase.mp4"))
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "showcase.mp4 not uploaded yet")
+			return
+		}
+		defer src.Close()
+		dst, err := os.Create(target)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		n, cerr := io.Copy(dst, src)
+		_ = dst.Close()
+		if cerr != nil {
+			writeErr(w, http.StatusInternalServerError, cerr.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "copied": n})
+		return
+	}
+
+	var offset int64
+	if offStr := strings.TrimSpace(r.URL.Query().Get("offset")); offStr != "" {
+		parsed, err := strconv.ParseInt(offStr, 10, 64)
+		if err != nil || parsed < 0 {
+			writeErr(w, http.StatusBadRequest, "invalid offset")
+			return
+		}
+		offset = parsed
+	}
+
+	flags := os.O_CREATE | os.O_WRONLY
+	if offset == 0 {
+		flags |= os.O_TRUNC
+	}
+	dst, err := os.OpenFile(target, flags, 0o644)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if offset > 0 {
+		if _, err := dst.Seek(offset, io.SeekStart); err != nil {
+			_ = dst.Close()
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	n, cerr := io.Copy(dst, r.Body)
+	if err := dst.Close(); err != nil && cerr == nil {
+		cerr = err
+	}
+	if cerr != nil {
+		writeErr(w, http.StatusInternalServerError, cerr.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "written": n})
 }
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
@@ -659,7 +2140,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.opts.EnableLive {
-		writeErr(w, http.StatusForbidden, "live previews are only available in local lmark view mode")
+		writeErr(w, http.StatusForbidden, "live previews are only available in local realism-bench view mode")
 		return
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/api/v1/preview/")
@@ -677,7 +2158,6 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
-	// URL format: /media/<task>/<slug>/<relative-file>
 	rel := strings.TrimPrefix(r.URL.Path, "/media/")
 	if rel == "" || strings.Contains(rel, "..") {
 		writeErr(w, http.StatusBadRequest, "invalid media path")
@@ -708,7 +2188,6 @@ func (s *Server) spaHandler() http.Handler {
 			fileSrv.ServeHTTP(w, r)
 			return
 		}
-		// SPA fallback to index.html
 		raw, err := fs.ReadFile(s.opts.WebFS, "index.html")
 		if err != nil {
 			http.Error(w, "index.html missing", http.StatusNotFound)
@@ -717,6 +2196,38 @@ func (s *Server) spaHandler() http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(raw)
 	})
+}
+
+// wilson95 computes proportion p and its exact 95% Wilson score confidence interval [lo, hi] in [0, 1].
+func wilson95(k, n int) (p, lo, hi float64) {
+	if n <= 0 {
+		return 0, 0, 0
+	}
+	nf := float64(n)
+	p = float64(k) / nf
+	const z = 1.959963984540054
+	z2 := z * z
+	denom := 1.0 + z2/nf
+	center := (p + z2/(2.0*nf)) / denom
+	half := (z * math.Sqrt((p*(1.0-p)+z2/(4.0*nf))/nf)) / denom
+	lo = math.Max(0, center-half)
+	hi = math.Min(1, center+half)
+	return p, lo, hi
+}
+
+func roundPct(v float64) float64 {
+	return math.Round(v*1000) / 10
+}
+
+func topKey(m map[string]int) string {
+	bestK := ""
+	bestV := 0
+	for k, v := range m {
+		if v > bestV {
+			bestK, bestV = k, v
+		}
+	}
+	return bestK
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

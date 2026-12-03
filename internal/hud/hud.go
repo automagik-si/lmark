@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/muesli/cancelreader"
 	"golang.org/x/term"
 )
 
@@ -92,8 +93,8 @@ func runWithPTYHUD(ctx context.Context, cmd *exec.Cmd, opts Options, started tim
 	}
 	defer func() {
 		_ = term.Restore(int(os.Stdin.Fd()), oldState)
-		// Reset scroll region and move cursor below status bar
-		fmt.Fprint(os.Stdout, "\x1b[r\x1b[?25h\r\n")
+		// Exit alternate screen, disable mouse/paste/focus tracking, reset scroll region & cursor
+		fmt.Fprint(os.Stdout, "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[r\x1b[?25h\x1b[0m\r\n")
 	}()
 
 	var outMu sync.Mutex
@@ -118,7 +119,7 @@ func runWithPTYHUD(ctx context.Context, cmd *exec.Cmd, opts Options, started tim
 		if opts.Effort != "" {
 			modelLabel += " (" + opts.Effort + ")"
 		}
-		topLeft := fmt.Sprintf(" lmark  |  %s  |  %s · %s · %s", opts.Task, opts.User, opts.Harness, modelLabel)
+		topLeft := fmt.Sprintf(" realism-bench  |  %s  |  %s · %s · %s", opts.Task, opts.User, opts.Harness, modelLabel)
 		topRight := fmt.Sprintf("elapsed %s ", elapsed)
 		topBar := padBar(topLeft, topRight, curCols)
 
@@ -175,9 +176,16 @@ func runWithPTYHUD(ctx context.Context, cmd *exec.Cmd, opts Options, started tim
 		}
 	}()
 
-	// Pump stdin -> PTY
+	// Pump stdin -> PTY via cancelreader so we cleanly stop reading stdin before huh/Bubbletea resumes!
+	stdinDone := make(chan struct{})
+	cr, crErr := cancelreader.NewReader(os.Stdin)
 	go func() {
-		_, _ = io.Copy(ptmx, os.Stdin)
+		defer close(stdinDone)
+		if crErr == nil {
+			_, _ = io.Copy(ptmx, cr)
+		} else {
+			_, _ = io.Copy(ptmx, os.Stdin)
+		}
 	}()
 
 	// Pump PTY -> stdout (synchronized with HUD draws)
@@ -195,6 +203,11 @@ func runWithPTYHUD(ctx context.Context, cmd *exec.Cmd, opts Options, started tim
 	}
 
 	close(stopHUD)
+	if crErr == nil {
+		cr.Cancel()
+		<-stdinDone
+		_ = cr.Close()
+	}
 	err = cmd.Wait()
 	ended := time.Now()
 	return Result{

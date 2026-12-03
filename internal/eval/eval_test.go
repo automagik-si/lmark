@@ -16,14 +16,14 @@ func TestEndToEndEvalCapturesScreenshotsAndShowcaseMP4(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, dir, err := st.NewRunDir("dusk-regatta", "agy", "neon")
+	id, dir, err := st.NewRunDir("viewer", "agy", "neon")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SaveMeta(dir, runstore.RunMeta{
 		ID:        id,
-		Task:      "dusk-regatta",
-		User:      "bob",
+		Task:      "viewer",
+		User:      "felipe",
 		Harness:   "agy",
 		Model:     "neon",
 		StartedAt: time.Now().UTC(),
@@ -91,9 +91,6 @@ window.lmark = {
 	}
 	if rep.NonBlankRatio < 0.1 {
 		t.Fatalf("expected non-blank pixels, got %v", rep.NonBlankRatio)
-	}
-	if rep.StepModeOK == nil || !*rep.StepModeOK {
-		t.Fatalf("expected step mode OK, got %v", rep.StepModeOK)
 	}
 	if rep.VideoFile != "showcase.mp4" {
 		t.Fatalf("expected showcase.mp4 recorded, got %+v", rep)

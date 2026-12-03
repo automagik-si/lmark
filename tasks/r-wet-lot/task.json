@@ -1,0 +1,41 @@
+{
+  "id": "r-wet-lot",
+  "title": "R3 · Rainy Midnight Lot",
+  "kind": "scene",
+  "suite_version": "1.0",
+  "task_version": "1.0",
+  "protocol_version": "1.0",
+  "summary": "Tier R3 (10s @ 30fps): Night wet cracked asphalt parking lot with idling 1990s sedan, volumetric headlights, exhaust, wipers, rain ripples, and oil-sheen puddle reflecting red neon.",
+  "prompt_file": "PROMPT.md",
+  "rubric_file": "rubric.md",
+  "starter_dir": "../_starter-scene",
+  "video": {
+    "mode": "bench",
+    "query": "?bench=1&seed=42",
+    "duration_s": 10,
+    "fps": 30,
+    "width": 1920,
+    "height": 1080
+  },
+  "scene": {
+    "tier": "anchored",
+    "duration_s": 10,
+    "capture": { "width": 1920, "height": 1080, "fps": 30 },
+    "rail": "rail.json",
+    "checkpoints_s": [2.0, 5.0, 8.0],
+    "arena_segments_s": [[0, 10]],
+    "fps_windows_s": [[3, 7]],
+    "zero_asset": true,
+    "counterfactual": {
+      "control": "openSignE",
+      "flip_time_s": 4.0,
+      "on_value": 1,
+      "off_value": 0
+    },
+    "brief_checklist": [
+      { "id": "sedan", "t": 2.0, "question": "Is there a recognizable 1990s sedan parked in the wet lot with headlights illuminating the rain?" },
+      { "id": "puddle_oil", "t": 5.0, "question": "Are there cracked wet asphalt puddles with raindrop ripples, oil sheen, and neon reflections?" },
+      { "id": "volumetric_rain", "t": 8.0, "question": "Are volumetric headlight cones and falling rain streaks visible?" }
+    ]
+  }
+}

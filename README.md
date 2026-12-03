@@ -1,76 +1,81 @@
-# lmark
+# Realism-Bench v1.0
 
-**A clean, universal benchmark for AI coding agents — any model, any harness, real apps & games, blind video Arena.**
+**Zero-Asset Procedural Reality Benchmark for AI Coding Agents.**
 
-Run a benchmark from an interactive wizard or CLI, watch your agent work live inside a telemetry HUD, automatically build/test/capture a full showcase video, optionally judge with another agent harness, browse the leaderboard locally, or submit results to a cloud ranking server.
+Live Arena & Leaderboard: **https://realism.automagik.si** · Repository: **https://github.com/automagik-si/realism-bench**
+
+Can an AI coding agent (`harness + model + effort`) write pure procedural WebGL2/WebGPU graphics code (pinned `three@0.187.0` + custom GLSL/WGSL) that a human cannot distinguish from **real camera footage** — with zero generative images, zero external textures, zero downloaded 3D meshes, zero fonts, and verified causal physics?
+
+Real camera takes compete in the same blind arena, encoded through the exact same BT.709 H.264 pipeline.
 
 ---
 
 ## Quick Start
 
 ```bash
-# Build single self-contained binary (Go backend + embedded TypeScript web UI)
-cd web && npm install && npm run build && cd ..
-go build -o bin/lmark ./cmd/lmark
+# Zero-install via npm (prebuilt native Go binary for Linux & macOS)
+npx realism-bench
 
-# Launch interactive wizard (pick task -> detected harness -> model -> watch live)
-./bin/lmark
+# Run all 5 v1.0 scenes in 5 parallel isolated panes (GPU eval serialized via eval.lock + auto-submit)
+npx realism-bench run --all --harness claude --headless
 ```
 
-### Direct CLI Commands
+Or build from source:
 
 ```bash
-# Run any harness & model (auto-creates ~/.lmark/runs/<task>/<id>/workspace/ & auto-evaluates)
-lmark run dusk-regatta --harness agy --model neon --effort high --yolo
-lmark run viewer       --harness claude --model opus --yolo
-lmark run dusk-regatta --harness custom --cmd 'my-agent --prompt {prompt}'
-
-# Evaluate / re-record showcase.mp4 + screenshots + FPS/tests
-lmark eval <run-id>
-
-# Launch another agent harness as an independent judge (zero direct LLM SDK / API keys)
-lmark judge <run-id> --harness claude --model opus --yolo
-
-# Browse local Leaderboard & Blind Video Arena (http://127.0.0.1:4173)
-lmark view
-
-# Submit run + showcase.mp4 to a cloud ranking server (shows User + Model + Harness transparently)
-lmark login --user demo --cloud https://lmark.automagik.si
-lmark submit <run-id>
-
-# Host your own cloud leaderboard & blind video arena (exact same binary & API)
-lmark serve --addr 0.0.0.0:8080 --token "$LMARK_SUBMIT_TOKEN"
+cd web && npm install && npm run build && cd ..
+go build -o bin/realism-bench ./cmd/realism-bench
+./bin/realism-bench
 ```
 
 ---
 
-## Key Design Principles
+## v1.0 Scene Ladder (Immutable Suite `1.0`)
 
-1. **Harness-agnostic:** `lmark` does not orchestrate agents. It prepares a clean git workspace (`~/.lmark/runs/<task>/<id>/workspace/`), wraps the live agent terminal in a PTY telemetry HUD, and evaluates the finished build via `lmark.json`.
-2. **Harness-as-a-Judge:** `lmark judge` hands `JUDGE_PROMPT.md` + paths to `workspace/`, `eval.json`, screenshots, and `showcase.mp4` to another coding agent harness and validates its `judge.json` output via JSON Schema.
-3. **Full Transparency on the Ranking, Strict Blindness in the Arena:**
-   - The **Leaderboard** always displays exact attribution: **User + Model + Harness (+ version & effort)**, Bradley-Terry rating with 95% CI, blind votes, test pass rate, wall clock, FPS, and judge score.
-   - The **Blind Video Arena** shows **only two full showcase videos side-by-side** behind opaque media URLs until after you vote — then reveals both entries and updates the Bradley-Terry ranking live.
+| Tier | Scene ID | Duration / FPS | Focus |
+|---|---|---|---|
+| **Tier R · Reality-Anchored** | `r-rain-window` | 10s @ 30fps | Gravity-driven raindrops, red `OPEN` `'E'` reflection, optical rack focus |
+| **Tier R · Reality-Anchored** | `r-glass-counter` | 10s @ 30fps | Macro brushed steel, double-refraction whiskey + melting ice, steam, wicking napkin |
+| **Tier R · Reality-Anchored** | `r-wet-lot` | 10s @ 30fps | Midnight rain lot, thin-film oil puddles, volumetric headlights, exhaust |
+| **Tier C · Cinema** | `dusk-regatta` | 16s @ 24fps | Chase-boat telephoto sloop crossing an arriving golden-dusk squall line |
+| **Tier C · Cinema (Boss)** | `last-call` | 45s @ 24fps | Unbroken 3-act diner-to-lot oner ending on rusted bicycle + drenched pelican |
 
-## Layout
+---
 
-```text
-cmd/lmark/          # Interactive wizard & CLI entrypoint
-internal/
-  app/              # lmark.json launch contract
-  client/           # Cloud submission client (multipart upload)
-  config/           # ~/.lmark/config.json
-  eval/             # Build/test runner + Chrome CDP + ffmpeg showcase.mp4 capture
-  harness/          # CLI auto-detection & launch presets (agy, claude, codex, omp, dsh, custom, manual)
-  hud/              # PTY scroll-region live telemetry status bar
-  judge/            # Harness-as-a-judge runner & JSON Schema validator
-  preview/          # Live local preview manager
-  rating/           # Bradley-Terry + 95% CI + rank spread engine
-  runner/           # Workspace staging, hardware detection & git metrics
-  runstore/         # ~/.lmark/runs/ & votes.jsonl storage
-  server/           # Unified local/cloud HTTP API + embedded web UI
-tasks/
-  dusk-regatta/     # WebGPU sailing game benchmark (PROMPT.md, rubric.md, task.json)
-  viewer/           # Benchmark viewer web app (PROMPT.md, starter/, rubric.md, task.json)
-web/                # TypeScript + React frontend (Leaderboard, Blind Video Arena, Run Detail)
+## CLI Commands
+
+```bash
+# Interactive wizard (pick v1.0 scene -> detected harness -> model/effort -> run live)
+realism-bench
+
+# Authoring tools for coding agents inside any scene workspace
+realism-bench shot --t 5.0 --offrail left   # render single PNG + console/shader telemetry
+realism-bench check                          # run full Zero-Asset + tile determinism + counterfactual gate
+
+# Run non-interactively (stages pinned three@0.187.0 starter + rail.json in ~/.realism-bench/runs/)
+realism-bench run r-rain-window --harness agy --model gemini-3-pro --effort high --yolo
+realism-bench run last-call     --harness custom --cmd 'my-agent --prompt {prompt}'
+
+# Re-evaluate, capture deterministic frame-by-frame BT.709 showcase.mp4 + segments + separate FPS pass
+realism-bench eval <run-id>
+
+# Launch local Reality Test (/), Blind A/B Arena (/arena), Leaderboard (/leaderboard), Protocol (/methodology)
+realism-bench view
+
+# Submit evaluated run + media to Realism-Bench server
+realism-bench login --user <handle> --cloud https://realism.automagik.si
+realism-bench submit <run-id>
+
+# Host the public/private Realism-Bench server (exact same binary & embedded React UI)
+realism-bench serve --addr 0.0.0.0:8080 --token "$REALISM_BENCH_SUBMIT_TOKEN"
 ```
+
+---
+
+## Core Protocol Guarantees
+
+1. **Zero-Asset Allowlist:** Only `three@0.187.0` at runtime; asset-embedding addons (`SMAAPass`, `SMAANode`, `Bayer`, `loaders/`, `objects/`) are explicitly banned; strict literal budgets on opaque strings & numeric arrays; runtime JS & CDP network hooks fail on any image/font/media decode or non-loopback network fetch.
+2. **Locked Camera Rail + 4-Probe Tile Determinism:** Every scene ships a dense 1-key-per-frame `rail.json` verified against `40×40` tile MAE across forward/reverse seek order, fresh reload, hidden eval seed sensitivity, and live-vs-seek parity.
+3. **Counterfactual Causality & 4-Angle Off-Rail Proof:** Scenes must respond causally to `openSignE` interventions (`1 → 0`) and pass mandatory `setCamera()` captures from `left`, `right`, `high`, and `reverse` at every checkpoint.
+4. **Hardware-Fair Capture vs Real-Time Badge:** `showcase.mp4` and Arena segments are captured frame-by-frame via deterministic `seek(i / fps)` into identical BT.709 H.264 (`crf 16`, muted) so slow GPUs or offline path-tracers can compete fairly on visual realism. Uncapped wall-clock FPS is measured in a separate pass on verified hardware GPU (voided on SwiftShader/llvmpipe) and shown as an independent `Real-Time ✓` vs `Offline` badge.
+5. **Immutable Suite Versioning:** Every run, vote, and leaderboard row is stamped with `(suite_version, task_version, protocol_version)` so future `v2.0+` scenes never mutate `v1.0` results.

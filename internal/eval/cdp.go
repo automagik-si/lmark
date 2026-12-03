@@ -43,6 +43,7 @@ func jsonUnmarshal(raw []byte, dst any) error {
 
 func findChrome() (string, error) {
 	cands := []string{
+		os.Getenv("REALISM_BENCH_CHROME"),
 		os.Getenv("LMARK_CHROME"),
 		"google-chrome",
 		"chromium",
@@ -65,7 +66,7 @@ func findChrome() (string, error) {
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("Chrome/Chromium not found (install Chrome or set LMARK_CHROME)")
+	return "", fmt.Errorf("Chrome/Chromium not found (install Chrome or set REALISM_BENCH_CHROME)")
 }
 
 type cdpClient struct {
@@ -74,12 +75,15 @@ type cdpClient struct {
 	seq     int
 	pending map[int]chan cdpMsg
 
-	eventMu       sync.Mutex
-	consoleErrors []string
-	pageErrors    []string
-	transferBytes int64
-	countingXfer  bool
-	frameCh       chan []byte
+	eventMu          sync.Mutex
+	consoleErrors    []string
+	consoleWarnings  []string
+	pageErrors       []string
+	disallowedReqs   []string
+	enforceNetPolicy bool
+	transferBytes    int64
+	countingXfer     bool
+	frameCh          chan []byte
 }
 
 type cdpMsg struct {
@@ -136,12 +140,31 @@ func (c *cdpClient) handleEvent(m cdpMsg) {
 	case "Runtime.exceptionThrown":
 		var p struct {
 			ExceptionDetails struct {
-				Text string `json:"text"`
+				Text       string `json:"text"`
+				URL        string `json:"url"`
+				LineNumber int    `json:"lineNumber"`
+				ColNumber  int    `json:"columnNumber"`
+				Exception  *struct {
+					Description string `json:"description"`
+					Value       any    `json:"value"`
+				} `json:"exception"`
 			} `json:"exceptionDetails"`
 		}
 		_ = json.Unmarshal(m.Params, &p)
+		ed := p.ExceptionDetails
+		msg := ed.Text
+		if ed.Exception != nil {
+			if ed.Exception.Description != "" {
+				msg = ed.Exception.Description
+			} else if ed.Exception.Value != nil {
+				msg = fmt.Sprint(ed.Exception.Value)
+			}
+		}
+		if ed.URL != "" {
+			msg = fmt.Sprintf("%s (%s:%d:%d)", msg, ed.URL, ed.LineNumber+1, ed.ColNumber+1)
+		}
 		c.eventMu.Lock()
-		c.pageErrors = append(c.pageErrors, p.ExceptionDetails.Text)
+		c.pageErrors = append(c.pageErrors, msg)
 		c.eventMu.Unlock()
 
 	case "Runtime.consoleAPICalled":
@@ -152,7 +175,7 @@ func (c *cdpClient) handleEvent(m cdpMsg) {
 				Description string `json:"description"`
 			} `json:"args"`
 		}
-		if json.Unmarshal(m.Params, &p) == nil && p.Type == "error" {
+		if json.Unmarshal(m.Params, &p) == nil && (p.Type == "error" || p.Type == "warning") {
 			var parts []string
 			for _, a := range p.Args {
 				if a.Description != "" {
@@ -161,9 +184,34 @@ func (c *cdpClient) handleEvent(m cdpMsg) {
 					parts = append(parts, fmt.Sprint(a.Value))
 				}
 			}
+			line := strings.Join(parts, " ")
 			c.eventMu.Lock()
-			c.consoleErrors = append(c.consoleErrors, strings.Join(parts, " "))
+			if p.Type == "error" {
+				c.consoleErrors = append(c.consoleErrors, line)
+			} else {
+				c.consoleWarnings = append(c.consoleWarnings, line)
+			}
 			c.eventMu.Unlock()
+		}
+
+	case "Network.requestWillBeSent":
+		var p struct {
+			Type    string `json:"type"`
+			Request struct {
+				URL string `json:"url"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(m.Params, &p) == nil {
+			c.eventMu.Lock()
+			enforce := c.enforceNetPolicy
+			c.eventMu.Unlock()
+			if enforce {
+				if reason := checkSceneNetworkRequest(p.Request.URL, p.Type); reason != "" {
+					c.eventMu.Lock()
+					c.disallowedReqs = append(c.disallowedReqs, reason)
+					c.eventMu.Unlock()
+				}
+			}
 		}
 
 	case "Network.loadingFinished":
@@ -202,7 +250,40 @@ func (c *cdpClient) handleEvent(m cdpMsg) {
 	}
 }
 
+func checkSceneNetworkRequest(rawURL, resType string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" || strings.HasPrefix(rawURL, "about:") {
+		return ""
+	}
+	lower := strings.ToLower(rawURL)
+	if strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "blob:") {
+		return fmt.Sprintf("disallowed %s request (%s)", strings.SplitN(lower, ":", 2)[0], resType)
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return fmt.Sprintf("malformed request URL %q", rawURL)
+	}
+	host := u.Hostname()
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return fmt.Sprintf("non-loopback request %s (%s)", rawURL, resType)
+	}
+	// Chrome may automatically request /favicon.ico on navigation; allow harmless 404 favicon probe
+	if u.Path == "/favicon.ico" {
+		return ""
+	}
+	switch resType {
+	case "Document", "Script", "Stylesheet":
+		return ""
+	default:
+		return fmt.Sprintf("disallowed loopback resource type %q for %s", resType, u.Path)
+	}
+}
+
 func (c *cdpClient) call(method string, params any) (json.RawMessage, error) {
+	return c.callTimeout(method, params, 25*time.Second)
+}
+
+func (c *cdpClient) callTimeout(method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	c.mu.Lock()
 	c.seq++
 	id := c.seq
@@ -227,17 +308,20 @@ func (c *cdpClient) call(method string, params any) (json.RawMessage, error) {
 			return nil, fmt.Errorf("cdp %s: %s", method, resp.Error.Message)
 		}
 		return resp.Result, nil
-	case <-time.After(25 * time.Second):
-		return nil, fmt.Errorf("cdp %s timeout", method)
+	case <-time.After(timeout):
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return nil, fmt.Errorf("cdp %s timeout (%v)", method, timeout)
 	}
 }
 
-func (c *cdpClient) evalJSON(expr string, out any) error {
-	raw, err := c.call("Runtime.evaluate", map[string]any{
+func (c *cdpClient) evalJSONTimeout(expr string, out any, timeout time.Duration) error {
+	raw, err := c.callTimeout("Runtime.evaluate", map[string]any{
 		"expression":    expr,
 		"returnByValue": true,
 		"awaitPromise":  true,
-	})
+	}, timeout)
 	if err != nil {
 		return err
 	}
@@ -245,14 +329,31 @@ func (c *cdpClient) evalJSON(expr string, out any) error {
 		Result struct {
 			Value json.RawMessage `json:"value"`
 		} `json:"result"`
+		ExceptionDetails *struct {
+			Text      string `json:"text"`
+			Exception *struct {
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
 	}
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return err
+	}
+	if env.ExceptionDetails != nil {
+		msg := env.ExceptionDetails.Text
+		if env.ExceptionDetails.Exception != nil && env.ExceptionDetails.Exception.Description != "" {
+			msg = env.ExceptionDetails.Exception.Description
+		}
+		return fmt.Errorf("js exception: %s", msg)
 	}
 	if out == nil || len(env.Result.Value) == 0 {
 		return nil
 	}
 	return json.Unmarshal(env.Result.Value, out)
+}
+
+func (c *cdpClient) evalJSON(expr string, out any) error {
+	return c.evalJSONTimeout(expr, out, 25*time.Second)
 }
 
 func inspectWithChrome(ctx context.Context, baseURL string, task tasks.Task, shotDir, videoPath string) (cdpResult, error) {

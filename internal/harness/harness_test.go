@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"slices"
 	"testing"
 )
@@ -33,8 +34,103 @@ func TestBuildCommandPresets(t *testing.T) {
 		t.Fatalf("unexpected custom argv: %v", argv)
 	}
 
+	argv, err = BuildCommand(LaunchOpts{
+		Harness: "omp",
+		Profile: "local",
+		Model:   "local/example-model",
+		Effort:  "high",
+		Prompt:  "Build Dusk Regatta",
+	})
+	if err != nil {
+		t.Fatalf("omp BuildCommand: %v", err)
+	}
+	wantOmp := []string{"omp", "--profile", "local", "--model", "local/example-model", "--thinking", "high", "Build Dusk Regatta"}
+	if !slices.Equal(argv, wantOmp) {
+		t.Fatalf("omp got %v, want %v", argv, wantOmp)
+	}
+
+	argv, err = BuildCommand(LaunchOpts{
+		Harness: "dsh",
+		Profile: "headless",
+		Yolo:    true,
+		Prompt:  "Build r-glass-counter",
+	})
+	if err != nil {
+		t.Fatalf("dsh headless BuildCommand: %v", err)
+	}
+	wantDshH := []string{"dsh", "--profile", "headless", "--approval-policy", "never", "Build r-glass-counter"}
+	if !slices.Equal(argv, wantDshH) {
+		t.Fatalf("dsh headless got %v, want %v", argv, wantDshH)
+	}
+
+	argv, err = BuildCommand(LaunchOpts{
+		Harness: "dsh",
+		Profile: "dsh-tui",
+		Prompt:  "Build r-glass-counter",
+	})
+	if err != nil {
+		t.Fatalf("dsh-tui BuildCommand: %v", err)
+	}
+	wantDshT := []string{"dsh", "--profile", "dsh-tui", "--", "Build r-glass-counter"}
+	if !slices.Equal(argv, wantDshT) {
+		t.Fatalf("dsh-tui got %v, want %v", argv, wantDshT)
+	}
+
 	argv, err = BuildCommand(LaunchOpts{Harness: "manual"})
 	if err != nil || argv != nil {
 		t.Fatalf("manual should return nil argv, got %v, err=%v", argv, err)
+	}
+}
+
+func TestBuildCommandHeadless(t *testing.T) {
+	cases := []struct {
+		opts LaunchOpts
+		want []string
+	}{
+		{
+			opts: LaunchOpts{Harness: "claude", Model: "model-claude", Effort: "high", Yolo: true, Headless: true, Prompt: "go"},
+			want: []string{"claude", "--model", "model-claude", "--effort", "high", "--dangerously-skip-permissions", "-p", "go"},
+		},
+		{
+			opts: LaunchOpts{Harness: "codex", Model: "model-codex", Effort: "high", Yolo: true, Headless: true, Prompt: "go"},
+			want: []string{"codex", "exec", "--model", "model-codex", "-c", "model_reasoning_effort=high", "--dangerously-bypass-approvals-and-sandbox", "go"},
+		},
+		{
+			opts: LaunchOpts{Harness: "agy", Model: "model-agy", Yolo: true, Headless: true, Prompt: "go"},
+			want: []string{"agy", "--model", "model-agy", "--dangerously-skip-permissions", "--print", "go"},
+		},
+		{
+			opts: LaunchOpts{Harness: "omp", Model: "provider/model-omp", Effort: "high", Yolo: true, Headless: true, Prompt: "go"},
+			want: []string{"omp", "--model", "provider/model-omp", "--thinking", "high", "--auto-approve", "--approval-mode", "yolo", "-p", "go"},
+		},
+		{
+			opts: LaunchOpts{Harness: "dsh", Profile: "dsh-tui", Yolo: true, Headless: true, Prompt: "go"},
+			want: []string{"dsh", "--profile", "headless", "--approval-policy", "never", "go"},
+		},
+	}
+	for _, tc := range cases {
+		got, err := BuildCommand(tc.opts)
+		if err != nil {
+			t.Fatalf("%s headless err: %v", tc.opts.Harness, err)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("%s headless:\n got  %v\n want %v", tc.opts.Harness, got, tc.want)
+		}
+	}
+}
+
+func TestDetectModelsNoFabricatedStatic(t *testing.T) {
+	ctx := context.Background()
+	for _, h := range []string{"agy", "omp", "codex", "claude", "dsh"} {
+		ms := DetectModels(ctx, h)
+		t.Logf("%s: %d live models", h, len(ms))
+		for i, m := range ms {
+			if m.ID == "claude-opus-4-6" || m.ID == "claude-sonnet-4-6" {
+				t.Fatalf("found fabricated static model %q in %s", m.ID, h)
+			}
+			if i < 4 {
+				t.Logf("  [%d] id=%q profile=%q efforts=%v", i, m.ID, m.Profile, m.Efforts)
+			}
+		}
 	}
 }

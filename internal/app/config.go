@@ -1,4 +1,4 @@
-// Package app provides the submission launch contract shared by preview and app gate.
+// Package app provides the submission launch contract shared by preview, shot, check, and eval.
 package app
 
 import (
@@ -24,6 +24,7 @@ type ConfigCheck struct {
 	Present     bool     `json:"present"`
 	Valid       bool     `json:"valid"`
 	MissingKeys []string `json:"missing_keys"`
+	FileName    string   `json:"file_name,omitempty"`
 }
 
 func ParseConfig(data []byte) (Config, ConfigCheck, error) {
@@ -31,24 +32,37 @@ func ParseConfig(data []byte) (Config, ConfigCheck, error) {
 	check := ConfigCheck{Present: true, MissingKeys: []string{}}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
-		return c, check, errors.New("lmark.json must be a JSON object")
+		return c, check, errors.New("realism.json / lmark.json must be a JSON object")
 	}
 	var problems []error
 	for _, f := range []struct {
-		name string
-		dest any
+		name     string
+		dest     any
+		optional bool
 	}{
-		{"install", &c.Install}, {"build", &c.Build}, {"test", &c.Test},
-		{"serve", &c.Serve}, {"port", &c.Port}, {"entry", &c.Entry},
+		{"install", &c.Install, false},
+		{"build", &c.Build, false},
+		{"test", &c.Test, true}, // Optional for kind="scene" (conformance comes from realism-bench check)
+		{"serve", &c.Serve, false},
+		{"port", &c.Port, false},
+		{"entry", &c.Entry, false},
 	} {
 		raw, ok := fields[f.name]
 		if !ok {
-			check.MissingKeys = append(check.MissingKeys, f.name)
+			if !f.optional {
+				check.MissingKeys = append(check.MissingKeys, f.name)
+			}
 			continue
 		}
-		if string(raw) == "null" || json.Unmarshal(raw, f.dest) != nil {
+		if string(raw) == "null" {
+			if !f.optional {
+				problems = append(problems, fmt.Errorf("invalid %q", f.name))
+			}
+			continue
+		}
+		if json.Unmarshal(raw, f.dest) != nil {
 			problems = append(problems, fmt.Errorf("invalid %q", f.name))
-		} else if s, ok := f.dest.(*string); ok && strings.TrimSpace(*s) == "" {
+		} else if s, ok := f.dest.(*string); ok && strings.TrimSpace(*s) == "" && !f.optional {
 			problems = append(problems, fmt.Errorf("empty %q", f.name))
 		}
 	}
@@ -71,6 +85,7 @@ func ParseConfig(data []byte) (Config, ConfigCheck, error) {
 	return c, check, errors.Join(problems...)
 }
 
+// ReadConfig loads realism.json (preferred) or legacy lmark.json from work.
 func ReadConfig(work string) (Config, ConfigCheck, error) {
 	check := ConfigCheck{MissingKeys: []string{}}
 	root, err := os.OpenRoot(work)
@@ -78,18 +93,29 @@ func ReadConfig(work string) (Config, ConfigCheck, error) {
 		return Config{}, check, err
 	}
 	defer root.Close()
-	info, err := root.Lstat("lmark.json")
-	if errors.Is(err, os.ErrNotExist) {
-		return Config{}, check, errors.New("workspace has no lmark.json")
+
+	var fileName string
+	var info os.FileInfo
+	for _, cand := range []string{"realism.json", "lmark.json"} {
+		st, err := root.Lstat(cand)
+		if err == nil {
+			fileName = cand
+			info = st
+			break
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return Config{}, check, err
+		}
 	}
-	if err != nil {
-		return Config{}, check, err
+	if fileName == "" {
+		return Config{}, check, errors.New("workspace has no realism.json (or legacy lmark.json)")
 	}
 	check.Present = true
+	check.FileName = fileName
 	if !info.Mode().IsRegular() {
-		return Config{}, check, errors.New("lmark.json must be a regular file")
+		return Config{}, check, fmt.Errorf("%s must be a regular file", fileName)
 	}
-	f, err := root.Open("lmark.json")
+	f, err := root.Open(fileName)
 	if err != nil {
 		return Config{}, check, err
 	}
@@ -100,7 +126,9 @@ func ReadConfig(work string) (Config, ConfigCheck, error) {
 		return Config{}, check, err
 	}
 	if len(data) > maxSize {
-		return Config{}, check, errors.New("lmark.json exceeds 1 MiB")
+		return Config{}, check, fmt.Errorf("%s exceeds 1 MiB", fileName)
 	}
-	return ParseConfig(data)
+	cfg, parsedCheck, err := ParseConfig(data)
+	parsedCheck.FileName = fileName
+	return cfg, parsedCheck, err
 }

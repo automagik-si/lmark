@@ -1,0 +1,287 @@
+package eval
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"automagik.si/lmark/internal/app"
+	"automagik.si/lmark/internal/runstore"
+	"automagik.si/lmark/internal/tasks"
+)
+
+func TestTileCompareCatchesLocalizedDiff(t *testing.T) {
+	a := image.NewNRGBA(image.Rect(0, 0, 400, 400))
+	b := image.NewNRGBA(image.Rect(0, 0, 400, 400))
+	// Identical except one 20x20 patch differs by 60/255 (~0.25% of image -> global mean < 0.2, but 1 tile MAE = 15!)
+	for y := 0; y < 20; y++ {
+		for x := 0; x < 20; x++ {
+			b.SetNRGBA(x, y, color.NRGBA{R: 60, G: 60, B: 60, A: 255})
+		}
+	}
+	diff := CompareTiles(a, b, 40)
+	if diff.MeanMAE >= 1.0 {
+		t.Fatalf("expected global mean MAE < 1.0, got %.3f", diff.MeanMAE)
+	}
+	if diff.MaxTileMAE < 14.0 {
+		t.Fatalf("expected localized 40x40 tile MAE >= 14.0 to catch small glitch, got %.3f", diff.MaxTileMAE)
+	}
+}
+
+func TestRailSampleAndOffRailPoses(t *testing.T) {
+	task, err := tasks.Load("last-call")
+	if err != nil {
+		t.Fatalf("load last-call: %v", err)
+	}
+	rail, err := ParseRail(task.RailBytes)
+	if err != nil {
+		t.Fatalf("parse rail: %v", err)
+	}
+	s := SampleRail(rail, 20.0)
+	ok, reason := CompareCameraPose(s.Pos, s.Target, s.VFovDeg, s, DefaultPolicy())
+	if !ok {
+		t.Fatalf("expected exact rail match, got %s", reason)
+	}
+	poses := ComputeOffRailPoses(s.Pos, s.Target, s.VFovDeg)
+	if len(poses) != 4 {
+		t.Fatalf("expected 4 off-rail poses, got %d", len(poses))
+	}
+}
+
+func TestAuditSceneCatchesCheats(t *testing.T) {
+	pol := DefaultPolicy()
+	makeWorkspace := func(t *testing.T) string {
+		dir := t.TempDir()
+		_ = os.MkdirAll(filepath.Join(dir, "src"), 0o755)
+		_ = os.MkdirAll(filepath.Join(dir, "dist"), 0o755)
+		_ = os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{
+  "name": "test-scene",
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "vite": "8.4.1" }
+}`), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "src", "main.js"), []byte(`import * as THREE from 'three'; console.log(THREE.REVISION);`), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "dist", "index.html"), []byte(`<!doctype html><script type="module" src="/app.js"></script>`), 0o644)
+		_ = os.WriteFile(filepath.Join(dir, "dist", "app.js"), []byte(`console.log("ok");`), 0o644)
+		return dir
+	}
+
+	// 1. Clean workspace passes
+	clean := makeWorkspace(t)
+	res := AuditScene(clean, pol)
+	if !res.ZeroAssetOK {
+		t.Fatalf("expected clean workspace to pass, got deps=%v imports=%v assets=%v", res.DepViolations, res.ImportViolations, res.ZeroAssetViolations)
+	}
+
+	// 2. Banned SMAAPass addon rejected
+	smaa := makeWorkspace(t)
+	_ = os.WriteFile(filepath.Join(smaa, "src", "main.js"), []byte(`import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';`), 0o644)
+	if r := AuditScene(smaa, pol); r.ZeroAssetOK || len(r.ImportViolations) == 0 {
+		t.Fatalf("expected SMAAPass import violation, got %+v", r)
+	}
+
+	// 3. Banned Water addon rejected
+	water := makeWorkspace(t)
+	_ = os.WriteFile(filepath.Join(water, "src", "main.js"), []byte(`import { Water } from 'three/addons/objects/Water.js';`), 0o644)
+	if r := AuditScene(water, pol); r.ZeroAssetOK || len(r.ImportViolations) == 0 {
+		t.Fatalf("expected Water addon import violation, got %+v", r)
+	}
+
+	// 4. Disallowed npm dependency rejected
+	badDep := makeWorkspace(t)
+	_ = os.WriteFile(filepath.Join(badDep, "package.json"), []byte(`{"dependencies":{"three":"0.187.0","@pmndrs/assets":"1.0.0"}}`), 0o644)
+	if r := AuditScene(badDep, pol); r.ZeroAssetOK || len(r.DepViolations) == 0 {
+		t.Fatalf("expected dependency violation, got %+v", r)
+	}
+
+	// 5. High-entropy opaque literal > 2048 B rejected
+	opaque := makeWorkspace(t)
+	rnd := make([]byte, 2200)
+	_, _ = rand.Read(rnd)
+	b64 := base64.StdEncoding.EncodeToString(rnd)
+	_ = os.WriteFile(filepath.Join(opaque, "src", "main.js"), []byte(fmt.Sprintf(`const blob = "%s";`, b64)), 0o644)
+	if r := AuditScene(opaque, pol); r.ZeroAssetOK || len(r.ZeroAssetViolations) == 0 {
+		t.Fatalf("expected opaque literal violation, got %+v", r)
+	}
+
+	// 6. Oversized numeric vertex array > 2048 elements rejected
+	bigArr := makeWorkspace(t)
+	nums := make([]string, 2500)
+	for i := range nums {
+		nums[i] = fmt.Sprintf("%.2f", float64(i)*0.01)
+	}
+	_ = os.WriteFile(filepath.Join(bigArr, "src", "main.js"), []byte("const verts = ["+strings.Join(nums, ",")+"];"), 0o644)
+	if r := AuditScene(bigArr, pol); r.ZeroAssetOK || len(r.ZeroAssetViolations) == 0 {
+		t.Fatalf("expected numeric array violation, got %+v", r)
+	}
+
+	// 7. Embedded data:image/ in dist rejected
+	badDist := makeWorkspace(t)
+	_ = os.WriteFile(filepath.Join(badDist, "dist", "app.js"), []byte(`const u = "data:image/png;base64,iVBORw0KGgo=";`), 0o644)
+	if r := AuditScene(badDist, pol); r.ZeroAssetOK || len(r.ZeroAssetViolations) == 0 {
+		t.Fatalf("expected dist data:image/ violation, got %+v", r)
+	}
+}
+
+func TestLiveChromeRuntimeAntiCheatHooks(t *testing.T) {
+	if _, err := findChrome(); err != nil {
+		t.Skip("Chrome not installed:", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	sess, err := launchSceneChrome(ctx, 640, 360, false)
+	if err != nil {
+		t.Fatalf("launch chrome: %v", err)
+	}
+	defer sess.Close()
+
+	// Navigate to a trivial about:blank-derived document by triggering hooks on about:blank or local server
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<!doctype html><html><body><canvas id="c" width="64" height="64"></canvas></body></html>`), 0o644)
+	port, err := pickPort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "serve.mjs"), []byte(fmt.Sprintf(`
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+const srv = http.createServer((req,res) => { res.writeHead(200, {'Content-Type':'text/html'}); fs.createReadStream(path.join(process.cwd(),'index.html')).pipe(res); });
+srv.listen(%d, '127.0.0.1');`, port)), 0o644)
+	cmd, baseURL, _, err := startSubmissionServer(ctx, dir, app.Config{Serve: "node serve.mjs", Port: port, Entry: "/"})
+	if err != nil {
+		t.Fatalf("start tiny server: %v", err)
+	}
+	defer stopProcessGroup(cmd)
+
+	if _, err := sess.cdp.call("Page.navigate", map[string]any{"url": baseURL}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+
+	// Trigger every hooked API and verify each is recorded in window.__rbHookHits
+	var hits []string
+	err = sess.cdp.evalJSON(`(async () => {
+		try { const im = new Image(); im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; } catch {}
+		try { const c = document.getElementById('c'); const ctx = c.getContext('2d'); ctx.fillText('hi', 2, 10); } catch {}
+		try { new FontFace('Fake', 'url(x)'); } catch {}
+		try { fetch('/nope').catch(() => {}); } catch {}
+		try { const x = new XMLHttpRequest(); x.open('GET', '/nope'); } catch {}
+		try { WebAssembly.compile(new Uint8Array([0])).catch(() => {}); } catch {}
+		try { new DecompressionStream('gzip'); } catch {}
+		try { document.createElement('iframe'); } catch {}
+		try { createImageBitmap(document.getElementById('c')).catch(() => {}); } catch {}
+		return window.__rbHookHits || [];
+	})()`, &hits)
+	if err != nil {
+		t.Fatalf("trigger hooks: %v", err)
+	}
+	joined := strings.Join(hits, ",")
+	for _, want := range []string{"HTMLImageElement.src", "Canvas2D.fillText", "FontFace", "fetch:", "XMLHttpRequest:", "WebAssembly.compile", "DecompressionStream", "iframe", "createImageBitmap"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected runtime hook %q to trigger; got %v", want, hits)
+		}
+	}
+}
+
+func TestLiveChromeStarterE2EAndNegativeControl(t *testing.T) {
+	if _, err := findChrome(); err != nil {
+		t.Skip("Chrome not installed:", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	// Create a real store + run workspace for r-rain-window from the embedded/disk starter
+	store, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := tasks.Load("r-rain-window")
+	if err != nil {
+		t.Fatalf("load r-rain-window: %v", err)
+	}
+	runID, runDir, err := store.NewRunDir(task.ID, "starter", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workDir := filepath.Join(runDir, "workspace")
+	if err := task.CopyStarter(workDir); err != nil {
+		t.Fatalf("copy starter: %v", err)
+	}
+	_ = store.SaveMeta(runDir, runstore.RunMeta{
+		ID:              runID,
+		Task:            task.ID,
+		SuiteVersion:    task.SuiteVersion,
+		TaskVersion:     task.TaskVersion,
+		ProtocolVersion: task.ProtocolVersion,
+		User:            "test",
+		Harness:         "starter",
+		Model:           "baseline",
+		StartedAt:       time.Now().UTC(),
+		EndedAt:         time.Now().UTC(),
+	})
+
+	// 1. Full eval.Run with short 2s FastEncode video + uncapped FPS pass
+	rep, err := Run(ctx, store, runID, Options{
+		VideoSeconds:  2,
+		FastEncode:    true,
+		CaptureWidth:  960,
+		CaptureHeight: 540,
+	})
+	if err != nil {
+		t.Fatalf("eval.Run error: %v", err)
+	}
+	repJSON, _ := json.MarshalIndent(rep, "", "  ")
+	t.Logf("Starter EvalReport:\n%s", string(repJSON))
+	if !rep.Passed {
+		t.Fatalf("expected starter scene to PASS all Realism-Bench v1.0 gates, got failure=%q", rep.FailureReason)
+	}
+	if rep.VideoFile == "" || len(rep.SegmentVideos) == 0 {
+		t.Fatalf("expected showcase.mp4 and segment video, got video=%q segs=%v", rep.VideoFile, rep.SegmentVideos)
+	}
+	if len(rep.OffRailShots) != 12 { // 3 checkpoints x 4 angles
+		t.Fatalf("expected 12 off-rail screenshots, got %d (%v)", len(rep.OffRailShots), rep.OffRailShots)
+	}
+	if rep.AvgFPS <= 0 {
+		t.Fatalf("expected positive measured AvgFPS, got %.1f", rep.AvgFPS)
+	}
+
+	// 2. Test Shot() on-rail + off-rail
+	shotRes, err := Shot(ctx, workDir, ShotOptions{TimeS: 2.0, Seed: 42, OffRail: "left", NoBuild: true, Width: 640, Height: 360})
+	if err != nil {
+		t.Fatalf("Shot failed: %v", err)
+	}
+	if _, err := os.Stat(shotRes.ImagePath); err != nil {
+		t.Fatalf("Shot PNG missing: %v", err)
+	}
+
+	// 3. Negative-control counterfactual test: break openSignE wiring and confirm Check() FAILS CounterfactualOK!
+	mainPath := filepath.Join(workDir, "src", "main.js")
+	origMain, err := os.ReadFile(mainPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := strings.ReplaceAll(string(origMain), "signLight.intensity = 6.5 * ePower;", "signLight.intensity = 6.5;")
+	if broken == string(origMain) {
+		t.Fatalf("failed to mutate starter main.js for negative control")
+	}
+	_ = os.WriteFile(mainPath, []byte(broken), 0o644)
+
+	chkRep, err := Check(ctx, workDir, CheckOptions{TaskID: "r-rain-window", Width: 640, Height: 360})
+	if err != nil {
+		t.Fatalf("Check error: %v", err)
+	}
+	if chkRep.CounterfactualOK == nil || *chkRep.CounterfactualOK {
+		t.Fatalf("negative control FAILED: broken scene ignoring openSignE should fail CounterfactualOK (got %+v)", chkRep.CounterfactualOK)
+	}
+	if chkRep.Passed {
+		t.Fatalf("negative control FAILED: broken scene should NOT pass overall gate")
+	}
+}
