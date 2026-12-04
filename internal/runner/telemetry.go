@@ -477,7 +477,9 @@ func CollectUsage(opts TelemetryOpts, startedAt, endedAt time.Time, isLocal bool
 	case "claude":
 		u = parseClaudeSessionUsage(opts.WorkDir, startedAt, endedAt)
 	case "codex":
-		u = parseCodexSessionUsage(opts.WorkDir, startedAt, endedAt)
+		u = parseCodexSessionUsage(opts.WorkDir, opts.Model, startedAt, endedAt)
+	case "agy":
+		u = parseAgySessionUsage(opts.WorkDir, opts.Model, startedAt, endedAt)
 	}
 	if u == nil {
 		u = &runstore.UsageInfo{}
@@ -540,24 +542,22 @@ func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time)
 	if strings.TrimSpace(profile) != "" {
 		base = filepath.Join(home, ".omp", "profiles", profile, "agent", "sessions")
 	}
+	// omp encodes paths relative to $HOME with leading "-" (e.g. "-.realism-bench-runs-<task>-<slug>-workspace")
+	runSlug := filepath.Base(filepath.Dir(filepath.Clean(workDir)))
 	encoded := encodeSessionDir(workDir)
-	candidates, _ := filepath.Glob(filepath.Join(base, "*"+encoded+"*", "*.jsonl"))
+	candidates, _ := filepath.Glob(filepath.Join(base, "*"+runSlug+"*", "*.jsonl"))
 	if len(candidates) == 0 {
-		candidates, _ = filepath.Glob(filepath.Join(base, "*", "*.jsonl"))
+		candidates, _ = filepath.Glob(filepath.Join(base, "*"+encoded+"*", "*.jsonl"))
 	}
 
-	winStart := startedAt.Add(-5 * time.Second)
-	winEnd := endedAt.Add(15 * time.Second)
+	winStart := startedAt.Add(-10 * time.Second)
+	winEnd := endedAt.Add(30 * time.Second)
 
 	var out runstore.UsageInfo
 	var matched bool
 	for _, fp := range candidates {
 		st, err := os.Stat(fp)
 		if err != nil || st.ModTime().Before(winStart) || st.ModTime().After(winEnd) {
-			continue
-		}
-		if len(candidates) > 1 && !strings.Contains(fp, encoded) {
-			// Ensure we only read sessions matching this workspace if falling back to wildcard
 			continue
 		}
 		f, err := os.Open(fp)
@@ -627,6 +627,7 @@ func parseClaudeSessionUsage(workDir string, startedAt, endedAt time.Time) *runs
 
 	type msgUsage struct {
 		in, cacheRead, cacheCreate, out int64
+		model                           string
 		cost                            float64
 	}
 	byMsg := map[string]msgUsage{}
@@ -652,6 +653,7 @@ func parseClaudeSessionUsage(workDir string, startedAt, endedAt time.Time) *runs
 				TotalCostUSD float64 `json:"total_cost_usd"`
 				Message      struct {
 					ID    string `json:"id"`
+					Model string `json:"model"`
 					Usage struct {
 						InputTokens              int64 `json:"input_tokens"`
 						CacheCreationInputTokens int64 `json:"cache_creation_input_tokens"`
@@ -683,6 +685,9 @@ func parseClaudeSessionUsage(workDir string, startedAt, endedAt time.Time) *runs
 					cur.cacheCreate = u.CacheCreationInputTokens
 					cur.cacheRead = u.CacheReadInputTokens
 					cur.out = u.OutputTokens
+					if rec.Message.Model != "" {
+						cur.model = rec.Message.Model
+					}
 				}
 				if rec.CostUSD > cur.cost {
 					cur.cost = rec.CostUSD
@@ -696,24 +701,119 @@ func parseClaudeSessionUsage(workDir string, startedAt, endedAt time.Time) *runs
 		return nil
 	}
 	var out runstore.UsageInfo
+	var directCost, tableCost float64
 	for _, mu := range byMsg {
 		out.InputTokens += mu.in + mu.cacheCreate
 		out.CachedInputTokens += mu.cacheRead
 		out.OutputTokens += mu.out
-		out.CostUSD += mu.cost
+		directCost += mu.cost
+		if mu.cost == 0 && mu.model != "" {
+			if c, ok := estimateWithCacheWrite(mu.model, mu.in, mu.cacheRead, mu.cacheCreate, mu.out, false); ok {
+				tableCost += c
+			}
+		}
 	}
-	if anonCost > out.CostUSD {
-		out.CostUSD = anonCost
+	if anonCost > directCost {
+		directCost = anonCost
 	}
 	out.TotalTokens = out.InputTokens + out.CachedInputTokens + out.OutputTokens
-	if out.CostUSD > 0 {
+	if directCost > 0 {
+		out.CostUSD = directCost
 		out.CostSource = "harness"
+	} else if tableCost > 0 {
+		out.CostUSD = tableCost
+		out.CostSource = "pricing_table"
 	}
 	return &out
 }
 
-// parseCodexSessionUsage reads Codex rollout JSONL logs matching workDir and returns the final total_token_usage.
-func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runstore.UsageInfo {
+// parseAgySessionUsage reads Antigravity CLI transcripts matching workDir and sums token usage & list-price cost.
+func parseAgySessionUsage(workDir, fallbackModel string, startedAt, endedAt time.Time) *runstore.UsageInfo {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	winStart := startedAt.Add(-10 * time.Second)
+	winEnd := endedAt.Add(30 * time.Second)
+	cleanWork := filepath.ToSlash(filepath.Clean(workDir))
+	// Also match by trailing "<task>/<slug>" run folder in case symlinks differ
+	runTail := ""
+	if parts := strings.Split(cleanWork, "/"); len(parts) >= 3 && parts[len(parts)-1] == "workspace" {
+		runTail = parts[len(parts)-3] + "/" + parts[len(parts)-2]
+	}
+
+	var candidates []string
+	for _, root := range []string{"antigravity-cli", "antigravity"} {
+		m1, _ := filepath.Glob(filepath.Join(home, ".gemini", root, "brain", "*", ".system_generated", "logs", "transcript.jsonl"))
+		candidates = append(candidates, m1...)
+	}
+
+	var best *runstore.UsageInfo
+	for _, fp := range candidates {
+		st, err := os.Stat(fp)
+		if err != nil || st.ModTime().Before(winStart) || st.ModTime().After(winEnd) {
+			continue
+		}
+		f, err := os.Open(fp)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		var u runstore.UsageInfo
+		var costSum float64
+		matchedDir := false
+		for sc.Scan() {
+			line := sc.Text()
+			if !matchedDir {
+				if strings.Contains(line, cleanWork) || (runTail != "" && strings.Contains(line, runTail)) {
+					matchedDir = true
+				}
+			}
+			if !strings.Contains(line, `"input_tokens"`) {
+				continue
+			}
+			var rec struct {
+				Model           string `json:"model"`
+				InputTokens     int64  `json:"input_tokens"`
+				CacheReadTokens int64  `json:"cache_read_tokens"`
+				OutputTokens    int64  `json:"output_tokens"`
+				ThinkingTokens  int64  `json:"thinking_tokens"`
+			}
+			if json.Unmarshal([]byte(line), &rec) != nil {
+				continue
+			}
+			u.InputTokens += rec.InputTokens
+			u.CachedInputTokens += rec.CacheReadTokens
+			u.OutputTokens += rec.OutputTokens
+			u.ReasoningTokens += rec.ThinkingTokens
+			m := rec.Model
+			if m == "" {
+				m = fallbackModel
+			}
+			if c, ok := estimateWithCacheWrite(m, rec.InputTokens, rec.CacheReadTokens, 0, rec.OutputTokens, false); ok {
+				costSum += c
+			}
+		}
+		_ = f.Close()
+		if matchedDir && (u.InputTokens > 0 || u.CachedInputTokens > 0 || u.OutputTokens > 0) {
+			u.TotalTokens = u.InputTokens + u.CachedInputTokens + u.OutputTokens
+			if costSum > 0 {
+				u.CostUSD = round5(costSum)
+				u.CostSource = "pricing_table"
+			}
+			if best == nil || u.TotalTokens > best.TotalTokens {
+				cp := u
+				best = &cp
+			}
+		}
+	}
+	return best
+}
+
+// parseCodexSessionUsage reads Codex rollout JSONL logs matching workDir and computes exact
+// per-turn token deltas with >272K long-context pricing awareness (matching worthit).
+func parseCodexSessionUsage(workDir, fallbackModel string, startedAt, endedAt time.Time) *runstore.UsageInfo {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -726,8 +826,8 @@ func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runst
 		candidates = append(candidates, more...)
 	}
 
-	winStart := startedAt.Add(-5 * time.Second)
-	winEnd := endedAt.Add(15 * time.Second)
+	winStart := startedAt.Add(-10 * time.Second)
+	winEnd := endedAt.Add(30 * time.Second)
 	cleanWork := filepath.Clean(workDir)
 
 	var best *runstore.UsageInfo
@@ -743,6 +843,10 @@ func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runst
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 		cwdMatch := false
+		curModel := fallbackModel
+		var prevIn, prevCR, prevOut int64
+		var hasPrev bool
+		var costSum float64
 		var last runstore.UsageInfo
 		hasTok := false
 		for sc.Scan() {
@@ -750,9 +854,10 @@ func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runst
 			var header struct {
 				Type    string `json:"type"`
 				Payload struct {
-					Type string `json:"type"`
-					CWD  string `json:"cwd"`
-					Info *struct {
+					Type  string `json:"type"`
+					CWD   string `json:"cwd"`
+					Model string `json:"model"`
+					Info  *struct {
 						TotalTokenUsage *struct {
 							InputTokens           int64 `json:"input_tokens"`
 							CachedInputTokens     int64 `json:"cached_input_tokens"`
@@ -760,6 +865,9 @@ func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runst
 							ReasoningOutputTokens int64 `json:"reasoning_output_tokens"`
 							TotalTokens           int64 `json:"total_tokens"`
 						} `json:"total_token_usage"`
+						LastTokenUsage *struct {
+							InputTokens int64 `json:"input_tokens"`
+						} `json:"last_token_usage"`
 					} `json:"info"`
 				} `json:"payload"`
 			}
@@ -773,9 +881,43 @@ func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runst
 					break
 				}
 			}
+			if header.Type == "turn_context" && header.Payload.Model != "" {
+				curModel = header.Payload.Model
+			}
 			if header.Type == "event_msg" && header.Payload.Type == "token_count" && header.Payload.Info != nil && header.Payload.Info.TotalTokenUsage != nil {
 				tu := header.Payload.Info.TotalTokenUsage
-				// Codex input_tokens includes cached_input_tokens; separate non-cached vs cached cleanly.
+				if hasPrev && tu.InputTokens == prevIn && tu.CachedInputTokens == prevCR && tu.OutputTokens == prevOut {
+					continue
+				}
+				var dInAll, dCR, dOut int64
+				if !hasPrev {
+					dInAll, dCR, dOut = tu.InputTokens, tu.CachedInputTokens, tu.OutputTokens
+					hasPrev = true
+				} else {
+					if tu.InputTokens > prevIn {
+						dInAll = tu.InputTokens - prevIn
+					}
+					if tu.CachedInputTokens > prevCR {
+						dCR = tu.CachedInputTokens - prevCR
+					}
+					if tu.OutputTokens > prevOut {
+						dOut = tu.OutputTokens - prevOut
+					}
+				}
+				prevIn, prevCR, prevOut = tu.InputTokens, tu.CachedInputTokens, tu.OutputTokens
+
+				dIn := dInAll - dCR
+				if dIn < 0 {
+					dIn = dInAll
+				}
+				ctxIn := dInAll
+				if header.Payload.Info.LastTokenUsage != nil && header.Payload.Info.LastTokenUsage.InputTokens > 0 {
+					ctxIn = header.Payload.Info.LastTokenUsage.InputTokens
+				}
+				if c, ok := estimateWithCacheWrite(curModel, dIn, dCR, 0, dOut, ctxIn > 272000); ok {
+					costSum += c
+				}
+
 				nonCached := tu.InputTokens - tu.CachedInputTokens
 				if nonCached < 0 {
 					nonCached = tu.InputTokens
@@ -792,6 +934,10 @@ func parseCodexSessionUsage(workDir string, startedAt, endedAt time.Time) *runst
 		}
 		_ = f.Close()
 		if cwdMatch && hasTok {
+			if costSum > 0 {
+				last.CostUSD = round5(costSum)
+				last.CostSource = "pricing_table"
+			}
 			cp := last
 			best = &cp
 		}
@@ -807,44 +953,82 @@ func encodeSessionDir(workDir string) string {
 
 func encodeClaudeDir(workDir string) string {
 	clean := filepath.Clean(workDir)
-	return strings.ReplaceAll(clean, "/", "-")
+	clean = strings.ReplaceAll(clean, "/", "-")
+	return strings.ReplaceAll(clean, ".", "-")
 }
 
-// EstimateCloudCostUSD computes an estimated API USD cost from token counts using public
-// list prices ($ per 1M tokens) when a harness reports tokens without a direct dollar total.
+// EstimateCloudCostUSD computes an estimated API USD cost from token counts using published
+// list prices ($ per 1M tokens, aligned with worthit core/prices.json) when a harness
+// reports tokens without a direct dollar total.
 func EstimateCloudCostUSD(model string, inputTok, cachedTok, outputTok int64) (float64, bool) {
+	return estimateWithCacheWrite(model, inputTok, cachedTok, 0, outputTok, false)
+}
+
+func estimateWithCacheWrite(model string, inputTok, cacheReadTok, cacheWriteTok, outputTok int64, longCtx bool) (float64, bool) {
 	m := strings.ToLower(strings.TrimSpace(model))
-	type rate struct{ in, cached, out float64 } // USD per 1M tokens
+	if slash := strings.LastIndex(m, "/"); slash >= 0 {
+		m = m[slash+1:]
+	}
+	for _, suf := range []string{"-minimal", "-low", "-medium", "-high", "-xhigh", "-max"} {
+		if strings.HasSuffix(m, suf) {
+			m = strings.TrimSuffix(m, suf)
+			break
+		}
+	}
+	type rate struct {
+		in, cacheRead, cacheWrite, out float64
+		lcIn, lcCacheRead, lcOut       float64
+	}
 	var r rate
 	matched := true
 	switch {
-	case strings.Contains(m, "opus"):
-		r = rate{15.0, 1.5, 75.0}
-	case strings.Contains(m, "sonnet"):
-		r = rate{3.0, 0.30, 15.0}
+	case strings.Contains(m, "claude-opus-5-5"):
+		r = rate{in: 4.0, cacheRead: 0.20, cacheWrite: 5.0, out: 20.0}
+	case strings.Contains(m, "claude-opus-5") || strings.Contains(m, "claude-opus-4-5") || strings.Contains(m, "claude-opus-4-6") || strings.Contains(m, "claude-opus-4-7") || strings.Contains(m, "claude-opus-4-8"):
+		r = rate{in: 5.0, cacheRead: 0.50, cacheWrite: 6.25, out: 25.0}
+	case strings.Contains(m, "claude-sonnet-5"):
+		r = rate{in: 2.0, cacheRead: 0.10, cacheWrite: 2.50, out: 10.0}
+	case strings.Contains(m, "claude-sonnet-4") || strings.Contains(m, "sonnet"):
+		r = rate{in: 3.0, cacheRead: 0.30, cacheWrite: 3.75, out: 15.0}
+	case strings.Contains(m, "claude-haiku-5-5"):
+		r = rate{in: 0.10, cacheRead: 0.01, cacheWrite: 0.125, out: 0.50}
 	case strings.Contains(m, "haiku"):
-		r = rate{0.80, 0.08, 4.0}
+		r = rate{in: 1.0, cacheRead: 0.10, cacheWrite: 1.25, out: 5.0}
+	case strings.Contains(m, "opus"):
+		r = rate{in: 5.0, cacheRead: 0.50, cacheWrite: 6.25, out: 25.0}
 	case strings.Contains(m, "deepseek"):
-		r = rate{0.27, 0.07, 1.10}
+		r = rate{in: 0.27, cacheRead: 0.07, cacheWrite: 0.27, out: 1.10}
+	case strings.Contains(m, "gemini-4"):
+		r = rate{in: 2.0, cacheRead: 0.10, cacheWrite: 2.0, out: 10.0}
 	case strings.Contains(m, "gemini") && strings.Contains(m, "flash"):
-		r = rate{0.15, 0.0375, 0.60}
+		r = rate{in: 0.15, cacheRead: 0.0375, cacheWrite: 0.15, out: 0.60}
 	case strings.Contains(m, "gemini"):
-		r = rate{1.25, 0.3125, 10.0}
-	case strings.Contains(m, "gpt-5") || strings.Contains(m, "gpt-6"):
-		r = rate{2.0, 0.20, 8.0}
+		r = rate{in: 2.0, cacheRead: 0.10, cacheWrite: 2.0, out: 10.0}
+	case strings.Contains(m, "gpt-6"):
+		r = rate{in: 2.0, cacheRead: 0.10, cacheWrite: 2.50, out: 10.0, lcIn: 4.0, lcCacheRead: 0.20, lcOut: 15.0}
+	case strings.Contains(m, "gpt-5"):
+		r = rate{in: 2.0, cacheRead: 0.20, cacheWrite: 2.50, out: 10.0}
 	case strings.Contains(m, "gpt-4o-mini") || strings.Contains(m, "o4-mini"):
-		r = rate{0.60, 0.15, 2.40}
+		r = rate{in: 0.60, cacheRead: 0.15, cacheWrite: 0.60, out: 2.40}
 	case strings.Contains(m, "gpt-4o") || strings.Contains(m, "o3"):
-		r = rate{2.50, 1.25, 10.0}
+		r = rate{in: 2.50, cacheRead: 1.25, cacheWrite: 2.50, out: 10.0}
 	case strings.Contains(m, "qwen"):
-		r = rate{0.40, 0.10, 1.60}
+		r = rate{in: 0.40, cacheRead: 0.10, cacheWrite: 0.40, out: 1.60}
 	default:
 		matched = false
 	}
 	if !matched {
 		return 0, false
 	}
-	usd := (float64(inputTok)*r.in + float64(cachedTok)*r.cached + float64(outputTok)*r.out) / 1e6
+	inR, crR, outR := r.in, r.cacheRead, r.out
+	if longCtx && r.lcIn > 0 {
+		inR, crR, outR = r.lcIn, r.lcCacheRead, r.lcOut
+	}
+	cwR := r.cacheWrite
+	if cwR == 0 {
+		cwR = inR
+	}
+	usd := (float64(inputTok)*inR + float64(cacheReadTok)*crR + float64(cacheWriteTok)*cwR + float64(outputTok)*outR) / 1e6
 	return usd, usd > 0
 }
 

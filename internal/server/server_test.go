@@ -722,3 +722,18 @@ func TestHonestScoringCraftVsTuringAndTelemetry(t *testing.T) {
 		t.Fatalf("deployment=local filter failed: %+v", locLB.Rows)
 	}
 }
+
+
+func TestSystemKeyMergesRedundantEffortSuffix(t *testing.T) {
+	a := runstore.RunMeta{User: "u", Harness: "agy", Model: "model-alpha-high", Effort: ""}
+	b := runstore.RunMeta{User: "u", Harness: "agy", Model: "model-alpha-high", Effort: "high"}
+	c := runstore.RunMeta{User: "u", Harness: "codex", Model: "model-beta", Effort: "high"}
+	d := runstore.RunMeta{User: "u", Harness: "codex", Model: "model-beta", Effort: "xhigh"}
+
+	if a.SystemKey() != b.SystemKey() {
+		t.Fatalf("expected redundant trailing effort to merge: %q vs %q", a.SystemKey(), b.SystemKey())
+	}
+	if c.SystemKey() == d.SystemKey() {
+		t.Fatalf("expected distinct efforts to stay separate: %q vs %q", c.SystemKey(), d.SystemKey())
+	}
+}

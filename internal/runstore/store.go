@@ -77,10 +77,13 @@ type RunMeta struct {
 }
 
 // SystemKey uniquely identifies the evaluated configuration for leaderboard grouping.
+// If Model already embeds the trailing "-<effort>" suffix (e.g. "model-high" with effort="high"),
+// the redundant effort segment is omitted so identical configurations merge cleanly.
 func (m RunMeta) SystemKey() string {
 	parts := []string{m.User, m.Harness, m.Model}
-	if m.Effort != "" {
-		parts = append(parts, m.Effort)
+	eff := strings.TrimSpace(m.Effort)
+	if eff != "" && !strings.HasSuffix(strings.ToLower(strings.TrimSpace(m.Model)), "-"+strings.ToLower(eff)) {
+		parts = append(parts, eff)
 	}
 	return strings.Join(parts, " / ")
 }
