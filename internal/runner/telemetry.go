@@ -542,12 +542,20 @@ func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time)
 	if strings.TrimSpace(profile) != "" {
 		base = filepath.Join(home, ".omp", "profiles", profile, "agent", "sessions")
 	}
-	// omp encodes paths relative to $HOME with leading "-" (e.g. "-.realism-bench-runs-<task>-<slug>-workspace")
-	runSlug := filepath.Base(filepath.Dir(filepath.Clean(workDir)))
-	encoded := encodeSessionDir(workDir)
-	candidates, _ := filepath.Glob(filepath.Join(base, "*"+runSlug+"*", "*.jsonl"))
+	// omp encodes paths relative to $HOME with leading "-" (e.g. "-.realism-bench-runs-<task>-<slug>-workspace").
+	// Match "<task>-<slug>" so parallel panes launched in the same second never collide across scenes.
+	cleanWork := filepath.Clean(workDir)
+	runDir := filepath.Dir(cleanWork)
+	runSlug := filepath.Base(runDir)
+	taskSlug := filepath.Base(filepath.Dir(runDir))
+	taskAndRun := taskSlug + "-" + runSlug
+	encoded := encodeSessionDir(cleanWork)
+	candidates, _ := filepath.Glob(filepath.Join(base, "*"+taskAndRun+"*", "*.jsonl"))
 	if len(candidates) == 0 {
 		candidates, _ = filepath.Glob(filepath.Join(base, "*"+encoded+"*", "*.jsonl"))
+	}
+	if len(candidates) == 0 {
+		candidates, _ = filepath.Glob(filepath.Join(base, "*"+runSlug+"*", "*.jsonl"))
 	}
 
 	winStart := startedAt.Add(-10 * time.Second)
