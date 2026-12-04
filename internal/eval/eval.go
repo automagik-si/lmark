@@ -45,12 +45,17 @@ func Run(ctx context.Context, store *runstore.Store, runID string, opts Options)
 	if err != nil {
 		return runstore.EvalReport{}, err
 	}
-	task, _ := tasks.Load(bundle.Meta.Task)
+	suiteVer := bundle.Meta.SuiteVersion
+	if suiteVer == "" || suiteVer == "legacy-0.1" {
+		suiteVer = tasks.DefaultSuiteVersion
+	}
+	task, _ := tasks.LoadForSuite(bundle.Meta.Task, suiteVer)
 	if task.ID == "" {
 		task = tasks.Task{
-			ID:    bundle.Meta.Task,
-			Kind:  "app",
-			Video: tasks.VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
+			ID:           bundle.Meta.Task,
+			Kind:         "app",
+			SuiteVersion: suiteVer,
+			Video:        tasks.VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
 		}
 	}
 	if task.IsScene() {

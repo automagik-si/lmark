@@ -1,4 +1,4 @@
-// Package tasks loads built-in and on-disk Realism-Bench v1.0 task definitions and starter templates.
+// Package tasks loads built-in and on-disk Realism-Bench v1.0 / v2.0 task definitions and starter templates.
 package tasks
 
 import (
@@ -14,6 +14,27 @@ import (
 
 	builtintasks "automagik.si/lmark/tasks"
 )
+
+const (
+	DefaultSuiteVersion = "1.0"
+	SuiteVersionV1      = "1.0"
+	SuiteVersionV2      = "2.0"
+)
+
+// NormalizeSuiteVersion canonicalizes user-provided suite version strings ("1", "v1.0", "2", "v2.0")
+// into "1.0" or "2.0".
+func NormalizeSuiteVersion(v string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(v))
+	s = strings.TrimPrefix(s, "v")
+	switch s {
+	case "", "1", "1.0":
+		return SuiteVersionV1, nil
+	case "2", "2.0":
+		return SuiteVersionV2, nil
+	default:
+		return "", fmt.Errorf("unsupported suite version %q (supported: 1.0, 2.0)", v)
+	}
+}
 
 type VideoSpec struct {
 	Mode      string `json:"mode"`       // "bench" or "walkthrough"
@@ -132,6 +153,14 @@ func hasTaskDefs(dir string) bool {
 }
 
 func List() ([]Task, error) {
+	return ListForSuite(DefaultSuiteVersion)
+}
+
+func ListForSuite(suiteVersion string) ([]Task, error) {
+	suite, err := NormalizeSuiteVersion(suiteVersion)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]Task{}
 	if dir := FindTasksDir(); dir != "" {
 		if entries, err := os.ReadDir(dir); err == nil {
@@ -139,7 +168,7 @@ func List() ([]Task, error) {
 				if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
 					continue
 				}
-				if t, err := loadFromDir(filepath.Join(dir, e.Name())); err == nil {
+				if t, err := loadFromDir(filepath.Join(dir, e.Name()), suite); err == nil {
 					seen[t.ID] = t
 				}
 			}
@@ -151,7 +180,7 @@ func List() ([]Task, error) {
 				if !e.IsDir() || strings.HasPrefix(e.Name(), "_") {
 					continue
 				}
-				if t, err := loadFromFS(bFS, e.Name()); err == nil {
+				if t, err := loadFromFS(bFS, e.Name(), suite); err == nil {
 					if _, exists := seen[t.ID]; !exists {
 						seen[t.ID] = t
 					}
@@ -191,6 +220,14 @@ func taskSortRank(t Task) int {
 }
 
 func Load(idOrPromptPath string) (Task, error) {
+	return LoadForSuite(idOrPromptPath, DefaultSuiteVersion)
+}
+
+func LoadForSuite(idOrPromptPath, suiteVersion string) (Task, error) {
+	suite, err := NormalizeSuiteVersion(suiteVersion)
+	if err != nil {
+		return Task{}, err
+	}
 	if st, err := os.Stat(idOrPromptPath); err == nil && !st.IsDir() {
 		raw, err := os.ReadFile(idOrPromptPath)
 		if err != nil {
@@ -198,24 +235,25 @@ func Load(idOrPromptPath string) (Task, error) {
 		}
 		base := strings.TrimSuffix(filepath.Base(idOrPromptPath), filepath.Ext(idOrPromptPath))
 		return Task{
-			ID:           sanitizeID(base),
-			Title:        base,
-			Kind:         "custom",
-			SuiteVersion: "1.0",
-			TaskVersion:  "1.0",
-			Summary:      "Custom prompt from " + idOrPromptPath,
-			Prompt:       string(raw),
-			Rubric:       defaultCustomRubric,
-			Video:        VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
+			ID:              sanitizeID(base),
+			Title:           base,
+			Kind:            "custom",
+			SuiteVersion:    suite,
+			TaskVersion:     suite,
+			ProtocolVersion: suite,
+			Summary:         "Custom prompt from " + idOrPromptPath,
+			Prompt:          string(raw),
+			Rubric:          defaultCustomRubric,
+			Video:           VideoSpec{Mode: "walkthrough", DurationS: 12, FPS: 20, Width: 1280, Height: 720},
 		}, nil
 	}
 	if dir := FindTasksDir(); dir != "" {
-		if t, err := loadFromDir(filepath.Join(dir, idOrPromptPath)); err == nil {
+		if t, err := loadFromDir(filepath.Join(dir, idOrPromptPath), suite); err == nil {
 			return t, nil
 		}
 	}
 	if bFS := builtintasks.BuiltinFS(); bFS != nil {
-		if t, err := loadFromFS(bFS, idOrPromptPath); err == nil {
+		if t, err := loadFromFS(bFS, idOrPromptPath, suite); err == nil {
 			return t, nil
 		}
 	}
@@ -260,7 +298,7 @@ func (t Task) CopyStarter(workDir string) error {
 	return nil
 }
 
-func loadFromFS(fsys fs.FS, id string) (Task, error) {
+func loadFromFS(fsys fs.FS, id, suiteVersion string) (Task, error) {
 	raw, err := fs.ReadFile(fsys, path.Join(id, "task.json"))
 	if err != nil {
 		return Task{}, err
@@ -276,9 +314,21 @@ func loadFromFS(fsys fs.FS, id string) (Task, error) {
 	if pf == "" {
 		pf = "PROMPT.md"
 	}
-	pBytes, err := fs.ReadFile(fsys, path.Join(id, pf))
-	if err != nil {
-		return Task{}, fmt.Errorf("read embedded prompt for %s: %w", t.ID, err)
+	var pBytes []byte
+	if suiteVersion == SuiteVersionV2 {
+		if v2Bytes, v2Err := fs.ReadFile(fsys, path.Join(id, "PROMPT_v2.md")); v2Err == nil {
+			pBytes = v2Bytes
+			t.PromptFile = "PROMPT_v2.md"
+		}
+		t.SuiteVersion = SuiteVersionV2
+		t.TaskVersion = SuiteVersionV2
+		t.ProtocolVersion = SuiteVersionV2
+	}
+	if len(pBytes) == 0 {
+		pBytes, err = fs.ReadFile(fsys, path.Join(id, pf))
+		if err != nil {
+			return Task{}, fmt.Errorf("read embedded prompt for %s: %w", t.ID, err)
+		}
 	}
 	t.Prompt = string(pBytes)
 
@@ -300,7 +350,7 @@ func loadFromFS(fsys fs.FS, id string) (Task, error) {
 	return t, nil
 }
 
-func loadFromDir(td string) (Task, error) {
+func loadFromDir(td, suiteVersion string) (Task, error) {
 	raw, err := os.ReadFile(filepath.Join(td, "task.json"))
 	if err != nil {
 		return Task{}, err
@@ -317,9 +367,21 @@ func loadFromDir(td string) (Task, error) {
 	if pf == "" {
 		pf = "PROMPT.md"
 	}
-	pBytes, err := os.ReadFile(filepath.Join(td, pf))
-	if err != nil {
-		return Task{}, fmt.Errorf("read prompt for %s: %w", t.ID, err)
+	var pBytes []byte
+	if suiteVersion == SuiteVersionV2 {
+		if v2Bytes, v2Err := os.ReadFile(filepath.Join(td, "PROMPT_v2.md")); v2Err == nil {
+			pBytes = v2Bytes
+			t.PromptFile = "PROMPT_v2.md"
+		}
+		t.SuiteVersion = SuiteVersionV2
+		t.TaskVersion = SuiteVersionV2
+		t.ProtocolVersion = SuiteVersionV2
+	}
+	if len(pBytes) == 0 {
+		pBytes, err = os.ReadFile(filepath.Join(td, pf))
+		if err != nil {
+			return Task{}, fmt.Errorf("read prompt for %s: %w", t.ID, err)
+		}
 	}
 	t.Prompt = string(pBytes)
 

@@ -1,29 +1,47 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
 	"golang.org/x/term"
+
+	"automagik.si/lmark/internal/client"
+	"automagik.si/lmark/internal/config"
+	"automagik.si/lmark/internal/runner"
+	"automagik.si/lmark/internal/runstore"
+	"automagik.si/lmark/internal/tasks"
 )
 
 type paneResultSummary struct {
-	Scene        string  `json:"scene"`
-	RunID        string  `json:"run_id,omitempty"`
-	Passed       bool    `json:"passed"`
-	Evaled       bool    `json:"evaled"`
-	AvgFPS       float64 `json:"avg_fps,omitempty"`
-	Realtime     bool    `json:"realtime"`
-	WallS        float64 `json:"wall_s,omitempty"`
-	SubmittedURL string  `json:"submitted_url,omitempty"`
-	Error        string  `json:"error,omitempty"`
+	Scene                string  `json:"scene"`
+	RunID                string  `json:"run_id,omitempty"`
+	SuiteVersion         string  `json:"suite_version,omitempty"`
+	Passed               bool    `json:"passed"`
+	Evaled               bool    `json:"evaled"`
+	AvgFPS               float64 `json:"avg_fps,omitempty"`
+	Realtime             bool    `json:"realtime"`
+	WallS                float64 `json:"wall_s,omitempty"`
+	SubagentsSpawned     int     `json:"subagents_spawned,omitempty"`
+	MaxParallelSubagents int     `json:"max_parallel_subagents,omitempty"`
+	ModularFiles         int     `json:"modular_files,omitempty"`
+	OutputTokens         int64   `json:"output_tokens,omitempty"`
+	EffectiveTokPerSec   float64 `json:"effective_tok_per_s,omitempty"`
+	CostUSD              float64 `json:"cost_usd,omitempty"`
+	EnergyWh             float64 `json:"energy_wh,omitempty"`
+	SubmittedURL         string  `json:"submitted_url,omitempty"`
+	Error                string  `json:"error,omitempty"`
 }
 
 func writePaneSummaryIfActive(res paneResultSummary) {
@@ -38,27 +56,38 @@ func writePaneSummaryIfActive(res paneResultSummary) {
 	_ = os.WriteFile(filepath.Join(dir, res.Scene+".json"), raw, 0o644)
 }
 
+func writeAgentDoneIfActive(sceneID string) {
+	dir := strings.TrimSpace(os.Getenv("REALISM_BENCH_SUITE_DIR"))
+	if dir == "" || sceneID == "" {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dir, sceneID+".agent_done"), []byte("1\n"), 0o644)
+}
+
 type SuitePaneOpts struct {
-	Harness     string
-	Profile     string
-	Model       string
-	Effort      string
-	User        string
-	CustomCmd   string
-	Yolo        bool
-	Headless    bool
-	DisableHUD  bool
-	NoEval      bool
-	NoSubmit    bool
-	ForceSub    bool
-	VideoSec    int
-	Spawner     string // auto | tmux | wezterm | kitty | iterm | terminal | ghostty
-	IsLocal     bool
-	CostUSD     float64
-	PowerCmd    string
-	Watts       float64
-	KWhRate     float64
-	VLLMMetrics string
+	SuiteVersion string // "1.0" | "2.0"
+	SuiteID      string
+	Concurrency  int
+	Harness      string
+	Profile      string
+	Model        string
+	Effort       string
+	User         string
+	CustomCmd    string
+	Yolo         bool
+	Headless     bool
+	DisableHUD   bool
+	NoEval       bool
+	NoSubmit     bool
+	ForceSub     bool
+	VideoSec     int
+	Spawner      string // auto | headless | tmux | wezterm | kitty | iterm | terminal | ghostty
+	IsLocal      bool
+	CostUSD      float64
+	PowerCmd     string
+	Watts        float64
+	KWhRate      float64
+	VLLMMetrics  string
 }
 
 type PaneJob struct {
@@ -91,9 +120,22 @@ func sceneShortLabel(id string) string {
 
 func BuildPaneJobs(sceneIDs []string, opts SuitePaneOpts) []PaneJob {
 	jobs := make([]PaneJob, 0, len(sceneIDs))
+	suiteVer := strings.TrimSpace(opts.SuiteVersion)
+	if suiteVer == "" {
+		suiteVer = tasks.DefaultSuiteVersion
+	}
 	for _, id := range sceneIDs {
 		lbl := sceneShortLabel(id)
 		args := []string{"run", id, "--harness", opts.Harness}
+		if suiteVer != tasks.DefaultSuiteVersion {
+			args = append(args, "--suite", suiteVer)
+		}
+		if opts.SuiteID != "" {
+			args = append(args, "--suite-id", opts.SuiteID)
+		}
+		if opts.Concurrency > 0 {
+			args = append(args, "--suite-concurrency", fmt.Sprintf("%d", opts.Concurrency))
+		}
 		if opts.Profile != "" {
 			args = append(args, "--profile", opts.Profile)
 		}
@@ -145,7 +187,7 @@ func BuildPaneJobs(sceneIDs []string, opts SuitePaneOpts) []PaneJob {
 			args = append(args, "--kwh-rate", fmt.Sprintf("%.4f", opts.KWhRate))
 		}
 		if opts.VLLMMetrics != "" {
-			args = append(args, "--vllm-metrics", opts.VLLMMetrics)
+			args = append(args, "--metrics-url", opts.VLLMMetrics)
 		}
 		jobs = append(jobs, PaneJob{
 			SceneID: id,
@@ -239,7 +281,391 @@ func detectPaneSpawner(requested string) (string, error) {
 			}
 		}
 	}
-	return "", fmt.Errorf("no pane spawner found (install tmux via `brew install tmux` or `apt install tmux` for 5-pane parallel runs, or pass --sequential)")
+	return "", fmt.Errorf("no pane spawner found (install tmux via `brew install tmux` or `apt install tmux` for 5-pane parallel runs, pass --parallel for headless parallel workers, or pass --sequential)")
+}
+
+type SuiteRunReport struct {
+	SuiteID            string               `json:"suite_id"`
+	SuiteVersion       string               `json:"suite_version"`
+	Harness            string               `json:"harness"`
+	Profile            string               `json:"profile,omitempty"`
+	Model              string               `json:"model,omitempty"`
+	Concurrency        int                  `json:"concurrency"`
+	StartedAt          time.Time            `json:"started_at"`
+	EndedAt            time.Time            `json:"ended_at"`
+	CodingWallSeconds  float64              `json:"coding_wall_s"`
+	TotalWallSeconds   float64              `json:"total_wall_s"`
+	SumSceneWallS      float64              `json:"sum_scene_wall_s"`
+	ParallelSpeedup    float64              `json:"parallel_speedup,omitempty"`
+	AggregateGenTokens int64                `json:"aggregate_gen_tokens,omitempty"`
+	AggregateTokPerSec float64              `json:"aggregate_tok_per_s,omitempty"`
+	TotalEnergyWh      float64              `json:"total_energy_wh,omitempty"`
+	AvgWatts           float64              `json:"avg_watts,omitempty"`
+	PeakWatts          float64              `json:"peak_watts,omitempty"`
+	EnergySource       string               `json:"energy_source,omitempty"`
+	Results            []*paneResultSummary `json:"results"`
+}
+
+// RunHeadlessParallelSuite executes all scenes concurrently as in-process managed child workers
+// (no tmux or GUI required), writing per-scene logs, serializing Chrome GPU evals via eval.lock,
+// sharing a single rig-level power & inference metrics monitor, and recording suite speedup.
+func RunHeadlessParallelSuite(ctx context.Context, sceneIDs []string, opts SuitePaneOpts) error {
+	if len(sceneIDs) == 0 {
+		return fmt.Errorf("no scenes to launch")
+	}
+	suiteCtx, cancelSuite := signal.NotifyContext(ctx, shutdownSignals()...)
+	defer cancelSuite()
+	ctx = suiteCtx
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		exe = "realism-bench"
+	}
+	store, err := runstore.OpenDefault()
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	suiteVer := strings.TrimSpace(opts.SuiteVersion)
+	if suiteVer == "" {
+		suiteVer = tasks.DefaultSuiteVersion
+	}
+	conc := opts.Concurrency
+	if conc <= 0 || conc > len(sceneIDs) {
+		conc = len(sceneIDs)
+	}
+	suiteID := strings.TrimSpace(opts.SuiteID)
+	if suiteID == "" {
+		tag := sanitizeTmuxName(opts.Model)
+		if opts.Model == "" && opts.Profile != "" {
+			tag = sanitizeTmuxName(opts.Profile)
+		}
+		suiteID = fmt.Sprintf("suite-%s-%s", time.Now().Format("20060102-150405"), tag)
+	}
+	suiteDir := filepath.Join(store.Root, "suites", suiteID)
+	if err := os.MkdirAll(suiteDir, 0o755); err != nil {
+		return fmt.Errorf("create suite dir: %w", err)
+	}
+
+	shouldSubmit := !opts.NoSubmit && (opts.ForceSub || (strings.TrimSpace(cfg.CloudURL) != "" && strings.TrimSpace(cfg.CloudToken) != ""))
+
+	// Start ONE rig-level EnergyMonitor & inference /metrics snapshot so 5 parallel scenes
+	// never spawn redundant SSH power pollers or 5x-overcount shared GPU energy.
+	telOpts := runner.TelemetryOpts{
+		Harness:         opts.Harness,
+		Profile:         opts.Profile,
+		Model:           opts.Model,
+		IsLocalOverride: opts.IsLocal,
+		PowerCmd:        opts.PowerCmd,
+		ManualWatts:     opts.Watts,
+		KWhRateUSD:      opts.KWhRate,
+		VLLMMetricsURL:  opts.VLLMMetrics,
+	}
+	isLocal, metricsURL := runner.DetectLocalEndpoint(telOpts)
+	metricsBefore := runner.ScrapeInferenceMetrics(metricsURL)
+	suiteEnergyMon := runner.StartEnergyMonitor(telOpts, isLocal)
+
+	childOpts := opts
+	childOpts.SuiteVersion = suiteVer
+	childOpts.SuiteID = suiteID
+	childOpts.Concurrency = conc
+	childOpts.Headless = true
+	childOpts.DisableHUD = true
+	childOpts.NoSubmit = true
+	childOpts.ForceSub = false
+	childOpts.PowerCmd = ""
+	childOpts.Watts = 0
+	childOpts.VLLMMetrics = ""
+	if isLocal {
+		childOpts.IsLocal = true
+	}
+
+	jobs := BuildPaneJobs(sceneIDs, childOpts)
+	suiteStart := time.Now()
+
+	fmt.Printf("▶ Running Realism-Bench v%s headless parallel suite (%d scenes, concurrency=%d, suite_id=%s)\n",
+		suiteVer, len(jobs), conc, suiteID)
+	fmt.Printf("  Logs: %s  (GPU eval serialized via eval.lock)\n", suiteDir)
+
+	var (
+		mu              sync.Mutex
+		agentDoneMap    = make(map[string]bool, len(jobs))
+		codingWallS     float64
+		suiteEnergy     *runstore.EnergyInfo
+		metricsAfter    runner.MetricsSnapshot
+		telemetryStop   sync.Once
+		results         = make([]*paneResultSummary, len(jobs))
+		hardErrors      []string
+	)
+
+	stopSuiteTelemetry := func() {
+		telemetryStop.Do(func() {
+			codingWallS = time.Since(suiteStart).Seconds()
+			suiteEnergy = suiteEnergyMon.Stop(codingWallS)
+			metricsAfter = runner.ScrapeInferenceMetrics(metricsURL)
+		})
+	}
+	markAgentDone := func(sceneID string) {
+		mu.Lock()
+		if !agentDoneMap[sceneID] {
+			agentDoneMap[sceneID] = true
+		}
+		allDone := len(agentDoneMap) >= len(jobs)
+		mu.Unlock()
+		if allDone {
+			stopSuiteTelemetry()
+		}
+	}
+
+	watchStop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-watchStop:
+				return
+			case <-ticker.C:
+				for _, j := range jobs {
+					if _, err := os.Stat(filepath.Join(suiteDir, j.SceneID+".agent_done")); err == nil {
+						markAgentDone(j.SceneID)
+					}
+				}
+			}
+		}
+	}()
+
+	sem := make(chan struct{}, conc)
+	var wg sync.WaitGroup
+
+	for idx, job := range jobs {
+		wg.Add(1)
+		go func(i int, j PaneJob) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			ts := time.Now().Format("15:04:05")
+			logPath := filepath.Join(suiteDir, j.SceneID+".log")
+			fmt.Printf("[%s] ▶ [%s] %s started\n", ts, j.Label, j.SceneID)
+
+			logFile, lerr := os.Create(logPath)
+			cmd := exec.CommandContext(ctx, exe, j.Args...)
+			env := append(os.Environ(), "REALISM_BENCH_SUITE_DIR="+suiteDir)
+			if suiteEnergyMon != nil {
+				env = append(env, "REALISM_BENCH_SKIP_POWER=1")
+			}
+			if metricsBefore.OK || metricsURL != "" {
+				env = append(env, "REALISM_BENCH_SKIP_METRICS=1")
+			}
+			cmd.Env = env
+			if lerr == nil {
+				cmd.Stdout = logFile
+				cmd.Stderr = logFile
+			}
+			runErr := cmd.Run()
+			if logFile != nil {
+				_ = logFile.Close()
+			}
+			markAgentDone(j.SceneID)
+
+			var sum *paneResultSummary
+			if raw, rerr := os.ReadFile(filepath.Join(suiteDir, j.SceneID+".json")); rerr == nil {
+				var parsed paneResultSummary
+				if json.Unmarshal(raw, &parsed) == nil {
+					sum = &parsed
+				}
+			}
+			if sum == nil {
+				sum = &paneResultSummary{
+					Scene:        j.SceneID,
+					SuiteVersion: suiteVer,
+				}
+			}
+			if runErr != nil && sum.Error == "" {
+				sum.Error = runErr.Error()
+			}
+
+			mu.Lock()
+			results[i] = sum
+			if sum.Error != "" {
+				hardErrors = append(hardErrors, fmt.Sprintf("%s: %s", j.SceneID, sum.Error))
+			}
+			mu.Unlock()
+
+			doneTS := time.Now().Format("15:04:05")
+			status := "DONE"
+			if sum.Error != "" {
+				status = "ERR (" + sum.Error + ")"
+			} else if sum.Evaled {
+				if sum.Passed {
+					status = fmt.Sprintf("PASS · %.1f FPS", sum.AvgFPS)
+				} else {
+					status = "FAIL"
+				}
+			}
+			orchNote := ""
+			if sum.SubagentsSpawned > 0 || sum.ModularFiles > 0 {
+				orchNote = fmt.Sprintf(" · %d subagents (peak %d) · %d mods", sum.SubagentsSpawned, sum.MaxParallelSubagents, sum.ModularFiles)
+			}
+			fmt.Printf("[%s] ✓ [%s] %s — %s · %.0fs%s\n", doneTS, j.Label, j.SceneID, status, sum.WallS, orchNote)
+		}(idx, job)
+	}
+
+	wg.Wait()
+	close(watchStop)
+	stopSuiteTelemetry()
+
+	totalSuiteWallS := time.Since(suiteStart).Seconds()
+	if codingWallS <= 0 {
+		codingWallS = totalSuiteWallS
+	}
+
+	// Compute sum of per-scene coding wall seconds for speedup & fair rig energy apportionment.
+	var sumSceneWallS float64
+	var harnessOutTokens int64
+	for _, r := range results {
+		if r != nil && r.RunID != "" && r.WallS > 0 {
+			sumSceneWallS += r.WallS
+			harnessOutTokens += r.OutputTokens
+		}
+	}
+	var deltaPrompt, deltaGen int64
+	if metricsBefore.OK && metricsAfter.OK {
+		if dp := int64(math.Round(metricsAfter.PromptTokens - metricsBefore.PromptTokens)); dp > 0 {
+			deltaPrompt = dp
+		}
+		if dg := int64(math.Round(metricsAfter.GenTokens - metricsBefore.GenTokens)); dg > 0 {
+			deltaGen = dg
+		}
+	}
+
+	// Backfill exact suite_wall_s, apportioned rig EnergyWh, and fallback engine tokens onto each run's meta.json.
+	for _, r := range results {
+		if r == nil || r.RunID == "" {
+			continue
+		}
+		bundle, lerr := store.Load(r.RunID)
+		if lerr != nil {
+			continue
+		}
+		share := 1.0 / float64(len(results))
+		if sumSceneWallS > 0 && bundle.Meta.WallSeconds > 0 {
+			share = bundle.Meta.WallSeconds / sumSceneWallS
+		}
+
+		if bundle.Meta.Orchestration == nil {
+			bundle.Meta.Orchestration = &runstore.OrchestrationInfo{}
+		}
+		bundle.Meta.Orchestration.SuiteID = suiteID
+		bundle.Meta.Orchestration.SuiteConcurrency = conc
+		bundle.Meta.Orchestration.SuiteWallSeconds = math.Round(codingWallS*10) / 10
+
+		if suiteEnergy != nil && suiteEnergy.EnergyWh > 0 {
+			sceneWh := math.Round(suiteEnergy.EnergyWh*share*1000) / 1000
+			sceneElec := math.Round((sceneWh/1000.0)*suiteEnergy.KWhRateUSD*100000) / 100000
+			bundle.Meta.Energy = &runstore.EnergyInfo{
+				EnergyWh:       sceneWh,
+				AvgWatts:       suiteEnergy.AvgWatts,
+				PeakWatts:      suiteEnergy.PeakWatts,
+				Samples:        suiteEnergy.Samples,
+				KWhRateUSD:     suiteEnergy.KWhRateUSD,
+				ElectricityUSD: sceneElec,
+				Source:         suiteEnergy.Source,
+			}
+			r.EnergyWh = sceneWh
+			if bundle.Meta.Usage == nil && isLocal {
+				bundle.Meta.Usage = &runstore.UsageInfo{IsLocal: true}
+			}
+			if bundle.Meta.Usage != nil && bundle.Meta.Usage.IsLocal && bundle.Meta.Usage.CostUSD == 0 && sceneElec > 0 {
+				bundle.Meta.Usage.CostUSD = sceneElec
+				bundle.Meta.Usage.CostSource = "electricity"
+				r.CostUSD = sceneElec
+			}
+		}
+
+		if (deltaPrompt > 0 || deltaGen > 0) && (bundle.Meta.Usage == nil || (bundle.Meta.Usage.InputTokens == 0 && bundle.Meta.Usage.OutputTokens == 0)) {
+			if bundle.Meta.Usage == nil {
+				bundle.Meta.Usage = &runstore.UsageInfo{IsLocal: true}
+			}
+			bundle.Meta.Usage.InputTokens = int64(math.Round(float64(deltaPrompt) * share))
+			bundle.Meta.Usage.OutputTokens = int64(math.Round(float64(deltaGen) * share))
+			bundle.Meta.Usage.TotalTokens = bundle.Meta.Usage.InputTokens + bundle.Meta.Usage.OutputTokens
+			if bundle.Meta.Usage.OutputTokens > 0 && bundle.Meta.WallSeconds > 0 {
+				bundle.Meta.Orchestration.EffectiveTokPerSec = math.Round((float64(bundle.Meta.Usage.OutputTokens)/bundle.Meta.WallSeconds)*10) / 10
+				r.OutputTokens = bundle.Meta.Usage.OutputTokens
+				r.EffectiveTokPerSec = bundle.Meta.Orchestration.EffectiveTokPerSec
+			}
+		}
+
+		_ = store.SaveMeta(bundle.Dir, bundle.Meta)
+
+		if shouldSubmit && r.Error == "" {
+			fmt.Printf("▶ Auto-submitting %s to %s…\n", bundle.Meta.ID, cfg.CloudURL)
+			res, serr := client.Submit(cfg.CloudURL, cfg.CloudToken, bundle)
+			if serr != nil {
+				fmt.Fprintf(os.Stderr, "WARN: auto-submit failed for %s: %v\n", bundle.Meta.ID, serr)
+			} else {
+				bundle.Meta.SubmittedURL = res.URL
+				_ = store.SaveMeta(bundle.Dir, bundle.Meta)
+				r.SubmittedURL = res.URL
+			}
+		}
+		// Refresh summary JSON on disk with backfilled values
+		if raw, merr := json.Marshal(r); merr == nil {
+			_ = os.WriteFile(filepath.Join(suiteDir, r.Scene+".json"), raw, 0o644)
+		}
+	}
+
+	aggGen := deltaGen
+	if aggGen == 0 {
+		aggGen = harnessOutTokens
+	}
+	var aggTokS float64
+	if aggGen > 0 && codingWallS > 0 {
+		aggTokS = math.Round((float64(aggGen)/codingWallS)*10) / 10
+	}
+	var speedup float64
+	if sumSceneWallS > 0 && codingWallS > 0 {
+		speedup = math.Round((sumSceneWallS/codingWallS)*100) / 100
+	}
+
+	report := SuiteRunReport{
+		SuiteID:            suiteID,
+		SuiteVersion:       suiteVer,
+		Harness:            opts.Harness,
+		Profile:            opts.Profile,
+		Model:              opts.Model,
+		Concurrency:        conc,
+		StartedAt:          suiteStart.UTC(),
+		EndedAt:            time.Now().UTC(),
+		CodingWallSeconds:  math.Round(codingWallS*10) / 10,
+		TotalWallSeconds:   math.Round(totalSuiteWallS*10) / 10,
+		SumSceneWallS:      math.Round(sumSceneWallS*10) / 10,
+		ParallelSpeedup:    speedup,
+		AggregateGenTokens: aggGen,
+		AggregateTokPerSec: aggTokS,
+		Results:            results,
+	}
+	if suiteEnergy != nil {
+		report.TotalEnergyWh = suiteEnergy.EnergyWh
+		report.AvgWatts = suiteEnergy.AvgWatts
+		report.PeakWatts = suiteEnergy.PeakWatts
+		report.EnergySource = suiteEnergy.Source
+	}
+	if raw, err := json.MarshalIndent(report, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(suiteDir, "suite.json"), append(raw, '\n'), 0o644)
+	}
+
+	printParallelSuiteSummary(jobs, suiteDir, &report)
+
+	if len(hardErrors) > 0 {
+		return fmt.Errorf("%d/%d scene(s) errored: %s", len(hardErrors), len(jobs), strings.Join(hardErrors, "; "))
+	}
+	return nil
 }
 
 // SpawnParallelPanes launches one independent terminal pane per scene so all 5 agents run
@@ -434,19 +860,23 @@ func spawnTmuxPanes(exe string, jobs []PaneJob, opts SuitePaneOpts, insideTmux b
 		return nil
 	}
 
-	printParallelSuiteSummary(jobs, suiteDir)
+	printParallelSuiteSummary(jobs, suiteDir, nil)
 	if suiteDir != "" {
 		_ = os.RemoveAll(suiteDir)
 	}
 	return nil
 }
 
-func printParallelSuiteSummary(jobs []PaneJob, suiteDir string) {
+func printParallelSuiteSummary(jobs []PaneJob, suiteDir string, report *SuiteRunReport) {
 	if suiteDir == "" {
 		return
 	}
 	var found int
 	results := make([]*paneResultSummary, len(jobs))
+	suiteVer := "1.0"
+	if report != nil && report.SuiteVersion != "" {
+		suiteVer = report.SuiteVersion
+	}
 	for i, j := range jobs {
 		raw, err := os.ReadFile(filepath.Join(suiteDir, j.SceneID+".json"))
 		if err != nil {
@@ -456,18 +886,21 @@ func printParallelSuiteSummary(jobs []PaneJob, suiteDir string) {
 		if json.Unmarshal(raw, &s) == nil {
 			results[i] = &s
 			found++
+			if s.SuiteVersion != "" {
+				suiteVer = s.SuiteVersion
+			}
 		}
 	}
 	if found == 0 {
 		return
 	}
-	fmt.Println("\n━━━ Realism-Bench v1.0 Parallel Suite Summary ━━━")
+	fmt.Printf("\n━━━ Realism-Bench v%s Parallel Suite Summary ━━━\n", suiteVer)
 	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "SCENE\tGATE\tPERF\tWALL\tCLOUD URL")
+	fmt.Fprintln(tw, "SCENE\tGATE\tPERF\tWALL\tSUBAGENTS\tMODS\tTOK/S\tCOST / ENERGY\tCLOUD URL")
 	for i, j := range jobs {
 		r := results[i]
 		if r == nil {
-			fmt.Fprintf(tw, "%s (%s)\t-\t-\t-\t-\n", j.Label, j.SceneID)
+			fmt.Fprintf(tw, "%s (%s)\t-\t-\t-\t-\t-\t-\t-\t-\n", j.Label, j.SceneID)
 			continue
 		}
 		gate := "PENDING"
@@ -492,13 +925,50 @@ func printParallelSuiteSummary(jobs []PaneJob, suiteDir string) {
 		if r.WallS > 0 {
 			wall = fmt.Sprintf("%.0fs", r.WallS)
 		}
+		subs := "-"
+		if r.SubagentsSpawned > 0 {
+			subs = fmt.Sprintf("%d (peak %d)", r.SubagentsSpawned, r.MaxParallelSubagents)
+		}
+		mods := "-"
+		if r.ModularFiles > 0 {
+			mods = fmt.Sprintf("%d", r.ModularFiles)
+		}
+		toks := "-"
+		if r.EffectiveTokPerSec > 0 {
+			toks = fmt.Sprintf("%.1f", r.EffectiveTokPerSec)
+		}
+		econ := "-"
+		if r.EnergyWh > 0 {
+			if r.EnergyWh < 1.0 {
+				econ = fmt.Sprintf("%.2f Wh", r.EnergyWh)
+			} else {
+				econ = fmt.Sprintf("%.1f Wh", r.EnergyWh)
+			}
+		} else if r.CostUSD > 0 {
+			econ = fmt.Sprintf("$%.3f", r.CostUSD)
+		}
 		url := r.SubmittedURL
 		if url == "" {
 			url = "-"
 		}
-		fmt.Fprintf(tw, "%s (%s)\t%s\t%s\t%s\t%s\n", j.Label, j.SceneID, gate, perf, wall, url)
+		fmt.Fprintf(tw, "%s (%s)\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", j.Label, j.SceneID, gate, perf, wall, subs, mods, toks, econ, url)
 	}
 	_ = tw.Flush()
+	if report != nil {
+		var parts []string
+		parts = append(parts, fmt.Sprintf("Suite coding wall: %.1fs (total w/ eval: %.1fs)", report.CodingWallSeconds, report.TotalWallSeconds))
+		if report.ParallelSpeedup > 0 {
+			parts = append(parts, fmt.Sprintf("Speedup: %.2fx (sum %.1fs)", report.ParallelSpeedup, report.SumSceneWallS))
+		}
+		if report.AggregateTokPerSec > 0 {
+			parts = append(parts, fmt.Sprintf("Aggregate: %.1f tok/s (%d gen tok)", report.AggregateTokPerSec, report.AggregateGenTokens))
+		}
+		if report.TotalEnergyWh > 0 {
+			parts = append(parts, fmt.Sprintf("Rig energy: %.2f Wh (%.0fW avg, %s)", report.TotalEnergyWh, report.AvgWatts, report.EnergySource))
+		}
+		fmt.Println("  " + strings.Join(parts, "  ·  "))
+		fmt.Printf("  Report: %s\n", filepath.Join(suiteDir, "suite.json"))
+	}
 	fmt.Println("")
 }
 

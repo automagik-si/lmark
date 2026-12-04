@@ -18,6 +18,7 @@ interface Props {
 
 export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [suite, setSuite] = useState("1.0");
   const [task, setTask] = useState("");
   const [completeOnly, setCompleteOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -34,7 +35,7 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
   useEffect(() => {
     setLoading(true);
     const params = new URLSearchParams();
-    params.set("suite", "1.0");
+    params.set("suite", suite);
     if (task) params.set("task", task);
     if (completeOnly && task === "") params.set("complete", "1");
     fetch(`/api/v1/leaderboard?${params.toString()}`)
@@ -42,7 +43,10 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
       .then((d: LeaderboardResponse) => setData(d))
       .catch(() => setData(null))
       .finally(() => setLoading(false));
-  }, [task, completeOnly]);
+  }, [suite, task, completeOnly]);
+
+  const hasV2 = (data?.suite_versions || []).includes("2.0");
+  const isV2 = suite === "2.0";
 
   const rows = (data?.rows || []).filter((r) => {
     if (!search.trim()) return true;
@@ -72,6 +76,25 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
       </div>
 
       <div className="filters">
+        {hasV2 && (
+          <div style={{ display: "inline-flex", gap: 6 }}>
+            <button
+              type="button"
+              className={`toggle-pill ${suite === "1.0" ? "active" : ""}`}
+              onClick={() => setSuite("1.0")}
+            >
+              v1.0 Standard
+            </button>
+            <button
+              type="button"
+              className={`toggle-pill ${suite === "2.0" ? "active" : ""}`}
+              onClick={() => setSuite("2.0")}
+            >
+              v2.0 Parallel
+            </button>
+          </div>
+        )}
+
         <select className="select" value={task} onChange={(e) => setTask(e.target.value)}>
           <option value="">All 5 Scenes (Overall)</option>
           {tasks
@@ -124,6 +147,7 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
                   <th>Human Rating</th>
                   <th>Looked Real</th>
                   <th>Time · Cost</th>
+                  {isV2 && <th>Teamwork</th>}
                   <th>Smoothness</th>
                   <th></th>
                 </tr>
@@ -134,6 +158,7 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
                   const sHuman = r.score_human ?? 0;
                   const sGate = r.score_gate ?? 0;
                   const sPerf = r.score_perf ?? 0;
+                  const sSpeedOrch = (r.score_speed ?? 0) + (r.score_orch ?? 0);
                   const foolRate = r.fooling_rate ?? 0;
                   const foolN = r.fooling_total ?? r.reality_votes ?? 0;
                   const scDone = r.scenes_completed ?? 0;
@@ -173,10 +198,13 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
                           </span>
                           <span className="score-max">/ 10,000</span>
                         </div>
-                        <div className="score-bar" title="Human score · Verified rules · Smooth video">
+                        <div className="score-bar" title={isV2 ? "Human score · Verified rules · Smooth video · Speed & teamwork" : "Human score · Verified rules · Smooth video"}>
                           <div className="seg-human" style={{ width: `${(sHuman / 10000) * 100}%` }} />
                           <div className="seg-gate" style={{ width: `${(sGate / 10000) * 100}%` }} />
                           <div className="seg-perf" style={{ width: `${(sPerf / 10000) * 100}%` }} />
+                          {sSpeedOrch > 0 && (
+                            <div className="seg-speed" style={{ width: `${(sSpeedOrch / 10000) * 100}%` }} />
+                          )}
                         </div>
                       </td>
 
@@ -278,6 +306,27 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
                           </div>
                         )}
                       </td>
+
+                      {isV2 && (
+                        <td>
+                          {r.is_reality ? (
+                            <span className="muted">—</span>
+                          ) : (r.max_parallel_subagents ?? 0) > 0 ? (
+                            <div>
+                              <strong>{r.max_parallel_subagents} parallel helpers</strong>
+                              <div className="muted">
+                                {r.parallel_speedup && r.parallel_speedup > 1.15
+                                  ? `${r.parallel_speedup.toFixed(1)}× suite speedup`
+                                  : r.avg_modular_files
+                                    ? `${Math.round(r.avg_modular_files)} modules`
+                                    : "modular"}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="muted">Single agent</span>
+                          )}
+                        </td>
+                      )}
 
                       <td>
                         {r.is_reality ? (

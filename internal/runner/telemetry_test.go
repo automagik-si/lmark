@@ -5,6 +5,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -94,5 +96,115 @@ func TestIsLocalBaseURLAndDeriveMetrics(t *testing.T) {
 	}
 	if got := deriveMetricsURL("http://127.0.0.1:18000/v1/"); got != "http://127.0.0.1:18000/metrics" {
 		t.Fatalf("deriveMetricsURL = %q", got)
+	}
+}
+
+func TestScrapeInferenceMetricsSGLangAndLlamaCpp(t *testing.T) {
+	sglangBody := `# HELP sglang:prompt_tokens_total Total prompt tokens
+sglang:prompt_tokens_total{model_name="qwen4"} 42500
+sglang:generation_tokens_total{model_name="qwen4"} 9800
+`
+	s1 := parsePrometheusTokenMetrics(sglangBody)
+	if !s1.OK || s1.Engine != "sglang" || s1.PromptTokens != 42500 || s1.GenTokens != 9800 {
+		t.Fatalf("unexpected sglang snapshot: %+v", s1)
+	}
+
+	llamaBody := `llamacpp:prompt_tokens_total 12000
+llamacpp:tokens_predicted_total 3400
+`
+	s2 := parsePrometheusTokenMetrics(llamaBody)
+	if !s2.OK || s2.Engine != "llamacpp" || s2.PromptTokens != 12000 || s2.GenTokens != 3400 {
+		t.Fatalf("unexpected llamacpp snapshot: %+v", s2)
+	}
+}
+
+func TestParseOrchestrationAllHarnessesAndModules(t *testing.T) {
+	tmp := t.TempDir()
+
+	// 1. omp: 1 task call with 4 parallel tasks + 4 nested subagent logs
+	ompTop := filepath.Join(tmp, "omp-session.jsonl")
+	ompSub1 := filepath.Join(tmp, "omp-sub1.jsonl")
+	ompSub2 := filepath.Join(tmp, "omp-sub2.jsonl")
+	if err := os.WriteFile(ompTop, []byte(
+		`{"type":"message","message":{"role":"assistant","content":[{"type":"thinking"},{"type":"toolCall","name":"task","arguments":{"tasks":[{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}]}}]}}`+"\n"+
+			`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","name":"bash","arguments":{}},{"type":"toolCall","name":"read","arguments":{}}]}}`+"\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ompSub1, []byte(`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","name":"write","arguments":{}}]}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ompSub2, []byte(`{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","name":"write","arguments":{}}]}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oOmp := parseOmpOrchestrationFiles([]string{ompTop}, []string{ompSub1, ompSub2})
+	if oOmp == nil || oOmp.SubagentsSpawned != 4 || oOmp.MaxParallelSubagents != 4 || oOmp.ParallelToolBatches != 2 || oOmp.ToolCallsTotal != 5 {
+		t.Fatalf("unexpected omp orchestration: %+v", oOmp)
+	}
+
+	// 2. claude: deduplicated streaming chunks for a 3-Agent parallel turn
+	claudeFile := filepath.Join(tmp, "claude.jsonl")
+	if err := os.WriteFile(claudeFile, []byte(
+		`{"type":"assistant","cwd":"/work","message":{"id":"msg_1","content":[{"type":"tool_use","id":"tu_1","name":"Agent"}]}}`+"\n"+
+			`{"type":"assistant","cwd":"/work","message":{"id":"msg_1","content":[{"type":"tool_use","id":"tu_1","name":"Agent"},{"type":"tool_use","id":"tu_2","name":"Agent"},{"type":"tool_use","id":"tu_3","name":"Agent"}]}}`+"\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oClaude := parseClaudeOrchestrationFiles([]string{claudeFile}, "/work")
+	if oClaude == nil || oClaude.SubagentsSpawned != 3 || oClaude.MaxParallelSubagents != 3 || oClaude.ParallelToolBatches != 1 || oClaude.ToolCallsTotal != 3 {
+		t.Fatalf("unexpected claude orchestration: %+v", oClaude)
+	}
+
+	// 3. codex: 2 consecutive spawn_agent calls before function_call_output
+	codexFile := filepath.Join(tmp, "codex.jsonl")
+	if err := os.WriteFile(codexFile, []byte(
+		`{"type":"session_meta","payload":{"cwd":"/work"}}`+"\n"+
+			`{"type":"response_item","payload":{"type":"function_call","name":"spawn_agent"}}`+"\n"+
+			`{"type":"response_item","payload":{"type":"function_call","name":"spawn_agent"}}`+"\n"+
+			`{"type":"response_item","payload":{"type":"function_call_output"}}`+"\n"+
+			`{"type":"response_item","payload":{"type":"function_call","name":"exec_command"}}`+"\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oCodex := parseCodexOrchestrationFiles([]string{codexFile}, "/work")
+	if oCodex == nil || oCodex.SubagentsSpawned != 2 || oCodex.MaxParallelSubagents != 2 || oCodex.ParallelToolBatches != 1 || oCodex.ToolCallsTotal != 3 {
+		t.Fatalf("unexpected codex orchestration: %+v", oCodex)
+	}
+
+	// 4. agy: PLANNER_RESPONSE with 4 parallel invoke_subagent calls
+	agyFile := filepath.Join(tmp, "agy.jsonl")
+	if err := os.WriteFile(agyFile, []byte(
+		`{"type":"USER","text":"/work"}`+"\n"+
+			`{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"invoke_subagent"},{"name":"invoke_subagent"},{"name":"invoke_subagent"},{"name":"invoke_subagent"}]}`+"\n",
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oAgy := parseAgyOrchestrationFiles([]string{agyFile}, "/work")
+	if oAgy == nil || oAgy.SubagentsSpawned != 4 || oAgy.MaxParallelSubagents != 4 || oAgy.ParallelToolBatches != 1 || oAgy.ToolCallsTotal != 4 {
+		t.Fatalf("unexpected agy orchestration: %+v", oAgy)
+	}
+
+	// 5. Modular files counter ignores starter boilerplate and counts created modules
+	ws := filepath.Join(tmp, "ws")
+	for _, rel := range []string{
+		"src/main.js",
+		"src/realism/contract.js",
+		"src/realism/prng.js",
+		"src/realism/rail.js",
+		"src/scene/shared.js",
+		"src/modules/glassRain.js",
+		"src/modules/neonSign.js",
+		"src/modules/opticsPost.js",
+	} {
+		p := filepath.Join(ws, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("export {};\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := countModularFiles(ws); got != 4 {
+		t.Fatalf("countModularFiles = %d, want 4", got)
 	}
 }

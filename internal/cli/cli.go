@@ -40,7 +40,7 @@ func Main(binName, version string, args []string) {
 
 	switch args[1] {
 	case "-v", "--version", "version":
-		fmt.Printf("%s %s (Realism-Bench v1.0)\n", binName, version)
+		fmt.Printf("%s %s (Realism-Bench v1.0 / v2.0)\n", binName, version)
 	case "-h", "--help", "help":
 		printUsage(binName)
 	case "shot":
@@ -71,19 +71,19 @@ func Main(binName, version string, args []string) {
 }
 
 func printUsage(binName string) {
-	fmt.Printf(`%s — Realism-Bench v1.0 (Zero-Asset Procedural Reality Benchmark)
+	fmt.Printf(`%s — Realism-Bench v1.0 / v2.0 (Zero-Asset Procedural Reality Benchmark)
 
 Usage:
   %s                                      interactive wizard (pick scene, harness, model & run live)
   %s shot [--t 2.0] [--offrail left]      render a single frame PNG + console logs from current workspace
   %s check [--dir .] [--task <id>]        run full Zero-Asset + tile determinism + counterfactual gate
-  %s run <task|all> [flags]               run a scene (or 5 parallel panes with --all), auto-eval & auto-submit
+  %s run <task|all> [flags]               run a scene or all 5 scenes (--suite 1.0|2.0, --parallel, --headless)
   %s eval <run-id> [flags]                run full gate, capture BT.709 showcase.mp4 + segments & FPS
   %s judge <run-id> [flags]               run an independent agent rubric judge -> judge.json
   %s view [--addr 127.0.0.1:4173]         open the local Reality Test, Blind Arena & Leaderboard UI
   %s submit <run-id> [--cloud URL]        upload evaluated run + media to Realism-Bench server
   %s serve [--addr 0.0.0.0:8080]          host the Realism-Bench server (Reality Test + Arena + Leaderboard)
-  %s list [--task <id>] [--suite 1.0]     list runs in ~/.realism-bench/runs/
+  %s list [--task <id>] [--suite 1.0|2.0] list runs in ~/.realism-bench/runs/
   %s login [--user H] [--cloud URL]       save your handle and cloud submission endpoint
   %s --version                            print CLI version
 `, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName, binName)
@@ -166,20 +166,25 @@ func cmdCheck(ctx context.Context, args []string) error {
 func cmdRun(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ExitOnError)
 	var (
-		harnessID  = fs.String("harness", "", "agent harness (agy, claude, codex, omp, dsh, custom, manual)")
-		profile    = fs.String("profile", "", "optional harness profile (e.g. omp --profile custom)")
-		model      = fs.String("model", "", "model identifier")
-		effort     = fs.String("effort", "", "reasoning effort (e.g. high, xhigh)")
-		userHandle = fs.String("user", "", "user handle for leaderboard attribution")
-		customCmd  = fs.String("cmd", "", "custom command template ({prompt} or {prompt_file})")
-		allScenes  = fs.Bool("all", false, "run all 5 Realism-Bench v1.0 scenes in 5 parallel isolated panes")
-		sequential = fs.Bool("sequential", false, "with --all, run sequentially in current terminal instead of spawning 5 panes")
-		spawner    = fs.String("spawner", "auto", "parallel pane spawner: auto|tmux|wezterm|kitty|iterm|terminal|ghostty")
-		headless   = fs.Bool("headless", false, "run coding agent non-interactively (-p / exec / headless) and auto-exit when finished")
-		runsCount  = fs.Int("runs", 1, "number of independent trials to execute")
-		yolo       = fs.Bool("yolo", true, "run coding agent with loose/auto-approve permissions inside the isolated workspace (--yolo=false to prompt)")
-		noHUD      = fs.Bool("no-hud", false, "disable live PTY status bar")
-		noEval     = fs.Bool("no-eval", false, "skip automatic post-run evaluation")
+		harnessID   = fs.String("harness", "", "agent harness (agy, claude, codex, omp, dsh, custom, manual)")
+		profile     = fs.String("profile", "", "optional harness profile (e.g. omp --profile custom)")
+		model       = fs.String("model", "", "model identifier")
+		effort      = fs.String("effort", "", "reasoning effort (e.g. high, xhigh)")
+		userHandle  = fs.String("user", "", "user handle for leaderboard attribution")
+		customCmd   = fs.String("cmd", "", "custom command template ({prompt} or {prompt_file})")
+		suiteFlag   = fs.String("suite", tasks.DefaultSuiteVersion, "benchmark suite version: 1.0 (baseline) or 2.0 (parallel swarm)")
+		allScenes   = fs.Bool("all", false, "run all 5 Realism-Bench scenes in parallel")
+		parallel    = fs.Bool("parallel", false, "with --all, run all scenes concurrently as headless managed workers (no tmux/GUI required)")
+		concurrency = fs.Int("concurrency", 5, "max concurrent scene workers in --parallel mode")
+		sequential  = fs.Bool("sequential", false, "with --all, run sequentially in current terminal instead of parallel")
+		spawner     = fs.String("spawner", "auto", "parallel pane spawner: auto|headless|tmux|wezterm|kitty|iterm|terminal|ghostty")
+		headless    = fs.Bool("headless", false, "run coding agent non-interactively (-p / exec / headless) and auto-exit when finished")
+		suiteID     = fs.String("suite-id", "", "optional shared suite batch ID (auto-assigned for parallel suites)")
+		suiteConc   = fs.Int("suite-concurrency", 0, "concurrent scene count in suite batch (internal)")
+		runsCount   = fs.Int("runs", 1, "number of independent trials to execute")
+		yolo        = fs.Bool("yolo", true, "run coding agent with loose/auto-approve permissions inside the isolated workspace (--yolo=false to prompt)")
+		noHUD       = fs.Bool("no-hud", false, "disable live PTY status bar")
+		noEval      = fs.Bool("no-eval", false, "skip automatic post-run evaluation")
 		videoSec    = fs.Int("video-seconds", 0, "override showcase video capture duration (seconds)")
 		autoSubmit  = fs.Bool("submit", false, "force cloud submission after eval (automatic by default when cloud_token is configured)")
 		noSubmit    = fs.Bool("no-submit", false, "disable automatic cloud submission after eval")
@@ -188,11 +193,20 @@ func cmdRun(ctx context.Context, args []string) error {
 		powerCmd    = fs.String("power-cmd", "", "shell command returning live watts draw (e.g. remote nvidia-smi) for local energy integration")
 		manualWatts = fs.Float64("watts", 0, "measured average rig power draw in watts (for local energy Wh integration)")
 		kwhRate     = fs.Float64("kwh-rate", runner.DefaultKWhRateUSD, "electricity rate in USD/kWh for local energy cost estimate")
-		vllmMetrics = fs.String("vllm-metrics", "", "optional vLLM Prometheus /metrics URL for local token delta tracking")
+		metricsURL  = fs.String("metrics-url", "", "optional Prometheus /metrics URL for local token tracking (vLLM, SGLang, llama.cpp)")
+		vllmMetrics = fs.String("vllm-metrics", "", "alias for --metrics-url")
 	)
 	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
+	}
+	suiteVer, err := tasks.NormalizeSuiteVersion(*suiteFlag)
+	if err != nil {
+		return err
+	}
+	effMetricsURL := strings.TrimSpace(*metricsURL)
+	if effMetricsURL == "" {
+		effMetricsURL = strings.TrimSpace(*vllmMetrics)
 	}
 	var taskArg string
 	if len(posArgs) > 0 {
@@ -204,7 +218,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		*allScenes = true
 	}
 	if taskArg == "" && !*allScenes {
-		return fmt.Errorf("usage: realism-bench run <task-id|all|prompt.md> --harness <name> [--model <id>]")
+		return fmt.Errorf("usage: realism-bench run <task-id|all|prompt.md> --harness <name> [--suite 1.0|2.0] [--model <id>]")
 	}
 
 	cfg, err := config.Load()
@@ -228,7 +242,7 @@ func cmdRun(ctx context.Context, args []string) error {
 
 	var runTasks []tasks.Task
 	if *allScenes {
-		allList, err := tasks.List()
+		allList, err := tasks.ListForSuite(suiteVer)
 		if err != nil {
 			return err
 		}
@@ -241,7 +255,7 @@ func cmdRun(ctx context.Context, args []string) error {
 			return canonicalSceneOrder(runTasks[i].ID) < canonicalSceneOrder(runTasks[j].ID)
 		})
 		if len(runTasks) == 0 {
-			return fmt.Errorf("no v1.0 scenes found")
+			return fmt.Errorf("no v%s scenes found", suiteVer)
 		}
 		if !*sequential && *runsCount <= 1 {
 			sceneIDs := make([]string, 0, len(runTasks))
@@ -249,31 +263,42 @@ func cmdRun(ctx context.Context, args []string) error {
 				sceneIDs = append(sceneIDs, t.ID)
 			}
 			paneOpts := SuitePaneOpts{
-				Harness:     h,
-				Profile:     strings.TrimSpace(*profile),
-				Model:       strings.TrimSpace(*model),
-				Effort:      strings.TrimSpace(*effort),
-				User:        u,
-				CustomCmd:   *customCmd,
-				Yolo:        *yolo,
-				Headless:    *headless,
-				DisableHUD:  *noHUD,
-				NoEval:      *noEval,
-				NoSubmit:    *noSubmit,
-				ForceSub:    *autoSubmit,
-				VideoSec:    *videoSec,
-				Spawner:     *spawner,
-				IsLocal:     *isLocal,
-				CostUSD:     *costUSD,
-				PowerCmd:    strings.TrimSpace(*powerCmd),
-				Watts:       *manualWatts,
-				KWhRate:     *kwhRate,
-				VLLMMetrics: strings.TrimSpace(*vllmMetrics),
+				SuiteVersion: suiteVer,
+				SuiteID:      strings.TrimSpace(*suiteID),
+				Concurrency:  *concurrency,
+				Harness:      h,
+				Profile:      strings.TrimSpace(*profile),
+				Model:        strings.TrimSpace(*model),
+				Effort:       strings.TrimSpace(*effort),
+				User:         u,
+				CustomCmd:    *customCmd,
+				Yolo:         *yolo,
+				Headless:     *headless || *parallel,
+				DisableHUD:   *noHUD,
+				NoEval:       *noEval,
+				NoSubmit:     *noSubmit,
+				ForceSub:     *autoSubmit,
+				VideoSec:     *videoSec,
+				Spawner:      *spawner,
+				IsLocal:      *isLocal,
+				CostUSD:      *costUSD,
+				PowerCmd:     strings.TrimSpace(*powerCmd),
+				Watts:        *manualWatts,
+				KWhRate:      *kwhRate,
+				VLLMMetrics:  effMetricsURL,
+			}
+			if *parallel || strings.EqualFold(strings.TrimSpace(*spawner), "headless") {
+				return RunHeadlessParallelSuite(ctx, sceneIDs, paneOpts)
+			}
+			if *headless {
+				if _, derr := detectPaneSpawner(*spawner); derr != nil {
+					return RunHeadlessParallelSuite(ctx, sceneIDs, paneOpts)
+				}
 			}
 			return SpawnParallelPanes(paneOpts, BuildPaneJobs(sceneIDs, paneOpts))
 		}
 	} else {
-		t, err := tasks.Load(taskArg)
+		t, err := tasks.LoadForSuite(taskArg, suiteVer)
 		if err != nil {
 			return err
 		}
@@ -285,6 +310,8 @@ func cmdRun(ctx context.Context, args []string) error {
 	}
 
 	shouldSubmit := !*noSubmit && (*autoSubmit || (strings.TrimSpace(cfg.CloudURL) != "" && strings.TrimSpace(cfg.CloudToken) != ""))
+	skipPower := os.Getenv("REALISM_BENCH_SKIP_POWER") == "1"
+	skipMetrics := os.Getenv("REALISM_BENCH_SKIP_METRICS") == "1"
 
 	trials := *runsCount
 	if trials < 1 {
@@ -292,33 +319,39 @@ func cmdRun(ctx context.Context, args []string) error {
 	}
 	for sIdx, task := range runTasks {
 		if len(runTasks) > 1 {
-			fmt.Printf("\n━━━ Scene %d / %d: %s ━━━\n", sIdx+1, len(runTasks), task.ID)
+			fmt.Printf("\n━━━ Scene %d / %d: %s (suite v%s) ━━━\n", sIdx+1, len(runTasks), task.ID, task.SuiteVersion)
 		}
 		for trial := 1; trial <= trials; trial++ {
 			if trials > 1 {
 				fmt.Printf("\n━━━ Trial %d / %d (%s) ━━━\n", trial, trials, task.ID)
 			}
 			summary := paneResultSummary{
-				Scene: task.ID,
+				Scene:        task.ID,
+				SuiteVersion: task.SuiteVersion,
 			}
 			bundle, err := runner.Execute(ctx, store, runner.RunRequest{
-				Task:           task,
-				User:           u,
-				Harness:        h,
-				Profile:        strings.TrimSpace(*profile),
-				Model:          strings.TrimSpace(*model),
-				Effort:         strings.TrimSpace(*effort),
-				Yolo:           *yolo,
-				Headless:       *headless,
-				CustomCmd:      *customCmd,
-				DisableHUD:     *noHUD,
-				IsLocal:        *isLocal,
-				ManualCostUSD:  *costUSD,
-				PowerCmd:       strings.TrimSpace(*powerCmd),
-				ManualWatts:    *manualWatts,
-				KWhRateUSD:     *kwhRate,
-				VLLMMetricsURL: strings.TrimSpace(*vllmMetrics),
+				Task:             task,
+				User:             u,
+				Harness:          h,
+				Profile:          strings.TrimSpace(*profile),
+				Model:            strings.TrimSpace(*model),
+				Effort:           strings.TrimSpace(*effort),
+				Yolo:             *yolo,
+				Headless:         *headless,
+				CustomCmd:        *customCmd,
+				DisableHUD:       *noHUD,
+				IsLocal:          *isLocal,
+				ManualCostUSD:    *costUSD,
+				PowerCmd:         strings.TrimSpace(*powerCmd),
+				ManualWatts:      *manualWatts,
+				KWhRateUSD:       *kwhRate,
+				VLLMMetricsURL:   effMetricsURL,
+				SuiteID:          strings.TrimSpace(*suiteID),
+				SuiteConcurrency: *suiteConc,
+				SkipPower:        skipPower,
+				SkipMetrics:      skipMetrics,
 			})
+			writeAgentDoneIfActive(task.ID)
 			if err != nil {
 				summary.Error = err.Error()
 				writePaneSummaryIfActive(summary)
@@ -326,6 +359,19 @@ func cmdRun(ctx context.Context, args []string) error {
 			}
 			summary.RunID = bundle.Meta.ID
 			summary.WallS = bundle.Meta.WallSeconds
+			if bundle.Meta.Usage != nil {
+				summary.OutputTokens = bundle.Meta.Usage.OutputTokens
+				summary.CostUSD = bundle.Meta.Usage.CostUSD
+			}
+			if bundle.Meta.Energy != nil {
+				summary.EnergyWh = bundle.Meta.Energy.EnergyWh
+			}
+			if bundle.Meta.Orchestration != nil {
+				summary.SubagentsSpawned = bundle.Meta.Orchestration.SubagentsSpawned
+				summary.MaxParallelSubagents = bundle.Meta.Orchestration.MaxParallelSubagents
+				summary.ModularFiles = bundle.Meta.Orchestration.ModularFilesCreated
+				summary.EffectiveTokPerSec = bundle.Meta.Orchestration.EffectiveTokPerSec
+			}
 			if trials > 1 {
 				bundle.Meta.TrialIndex = trial
 				_ = store.SaveMeta(bundle.Dir, bundle.Meta)
@@ -338,14 +384,18 @@ func cmdRun(ctx context.Context, args []string) error {
 			signal.Stop(sigDrain)
 
 			extraTel := ""
+			if bundle.Meta.Orchestration != nil && (bundle.Meta.Orchestration.SubagentsSpawned > 0 || bundle.Meta.Orchestration.ModularFilesCreated > 0) {
+				extraTel += fmt.Sprintf(", subagents: %d (peak %d), mods: %d",
+					bundle.Meta.Orchestration.SubagentsSpawned, bundle.Meta.Orchestration.MaxParallelSubagents, bundle.Meta.Orchestration.ModularFilesCreated)
+			}
 			if bundle.Meta.Usage != nil && bundle.Meta.Usage.CostUSD > 0 {
 				extraTel += fmt.Sprintf(", cost: $%.3f (%s)", bundle.Meta.Usage.CostUSD, bundle.Meta.Usage.CostSource)
 			}
 			if bundle.Meta.Energy != nil && bundle.Meta.Energy.EnergyWh > 0 {
 				extraTel += fmt.Sprintf(", energy: %.2f Wh (%.0fW avg, %s)", bundle.Meta.Energy.EnergyWh, bundle.Meta.Energy.AvgWatts, bundle.Meta.Energy.Source)
 			}
-			fmt.Printf("\n✓ Run saved: %s (wall: %.1fs, files: %d, LOC: %d%s)\n",
-				bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC, extraTel)
+			fmt.Printf("\n✓ Run saved: %s (suite v%s, wall: %.1fs, files: %d, LOC: %d%s)\n",
+				bundle.Meta.ID, bundle.Meta.SuiteVersion, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC, extraTel)
 
 			if (!*noEval || shouldSubmit) && !runner.HasWorkspaceChanges(filepath.Join(bundle.Dir, "workspace")) {
 				err := fmt.Errorf("agent exited (code %d, %.1fs) without modifying the starter scene — skipping eval & cloud submit",
@@ -356,7 +406,7 @@ func cmdRun(ctx context.Context, args []string) error {
 			}
 
 			if !*noEval {
-				fmt.Println("▶ Running Realism-Bench v1.0 gate, frame-by-frame BT.709 capture & FPS pass...")
+				fmt.Printf("▶ Running Realism-Bench v%s gate, frame-by-frame BT.709 capture & FPS pass...\n", task.SuiteVersion)
 				evalCtx, evalCancel := signal.NotifyContext(ctx, shutdownSignals()...)
 				ev, err := eval.Run(evalCtx, store, bundle.Meta.ID, eval.Options{
 					VideoSeconds: *videoSec,
@@ -618,9 +668,13 @@ func cmdList(args []string) error {
 		return err
 	}
 	if *suiteFilter != "" {
+		normSuite := *suiteFilter
+		if ns, nerr := tasks.NormalizeSuiteVersion(*suiteFilter); nerr == nil {
+			normSuite = ns
+		}
 		var kept []runstore.RunBundle
 		for _, r := range runs {
-			if r.Meta.SuiteVersion == *suiteFilter {
+			if r.Meta.SuiteVersion == normSuite {
 				kept = append(kept, r)
 			}
 		}

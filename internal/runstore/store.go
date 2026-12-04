@@ -48,32 +48,48 @@ type EnergyInfo struct {
 	Source         string  `json:"source,omitempty"` // "nvidia-smi" | "rapl" | "hwmon" | "power-cmd" | "manual"
 }
 
+// OrchestrationInfo records parallel execution, subagent delegation, and modular architecture
+// telemetry observed during a run (key metric for Realism-Bench Suite v2.0).
+type OrchestrationInfo struct {
+	SuiteID              string  `json:"suite_id,omitempty"`
+	SuiteConcurrency     int     `json:"suite_concurrency,omitempty"`
+	SuiteWallSeconds     float64 `json:"suite_wall_s,omitempty"`
+	SubagentsSpawned     int     `json:"subagents_spawned,omitempty"`
+	MaxParallelSubagents int     `json:"max_parallel_subagents,omitempty"`
+	ParallelToolBatches  int     `json:"parallel_tool_batches,omitempty"`
+	ToolCallsTotal       int     `json:"tool_calls_total,omitempty"`
+	ModularFilesCreated  int     `json:"modular_files_created,omitempty"`
+	EffectiveTokPerSec   float64 `json:"effective_tok_per_s,omitempty"`
+	Source               string  `json:"source,omitempty"` // "omp" | "claude" | "codex" | "agy" | "workspace"
+}
+
 type RunMeta struct {
-	ID               string       `json:"id"`
-	Task             string       `json:"task"`
-	SuiteVersion     string       `json:"suite_version,omitempty"`
-	TaskVersion      string       `json:"task_version,omitempty"`
-	ProtocolVersion  string       `json:"protocol_version,omitempty"`
-	User             string       `json:"user"`
-	Harness          string       `json:"harness"`
-	HarnessVersion   string       `json:"harness_version,omitempty"`
-	Model            string       `json:"model"`
-	Effort           string       `json:"effort,omitempty"`
-	TrialIndex       int          `json:"trial_index,omitempty"`
-	ShotsUsed        int          `json:"shots_used,omitempty"`
-	AuthoringNetwork bool         `json:"authoring_network,omitempty"`
-	Command          string       `json:"command,omitempty"`
-	StartedAt        time.Time    `json:"started_at"`
-	EndedAt          time.Time    `json:"ended_at"`
-	WallSeconds      float64      `json:"wall_s"`
-	ExitCode         int          `json:"exit_code"`
-	FilesChanged     int          `json:"files_changed"`
-	SourceLOC        int          `json:"source_loc"`
-	Commits          int          `json:"commits"`
-	Hardware         HardwareInfo `json:"hardware"`
-	Usage            *UsageInfo   `json:"usage,omitempty"`
-	Energy           *EnergyInfo  `json:"energy,omitempty"`
-	SubmittedURL     string       `json:"submitted_url,omitempty"`
+	ID               string             `json:"id"`
+	Task             string             `json:"task"`
+	SuiteVersion     string             `json:"suite_version,omitempty"`
+	TaskVersion      string             `json:"task_version,omitempty"`
+	ProtocolVersion  string             `json:"protocol_version,omitempty"`
+	User             string             `json:"user"`
+	Harness          string             `json:"harness"`
+	HarnessVersion   string             `json:"harness_version,omitempty"`
+	Model            string             `json:"model"`
+	Effort           string             `json:"effort,omitempty"`
+	TrialIndex       int                `json:"trial_index,omitempty"`
+	ShotsUsed        int                `json:"shots_used,omitempty"`
+	AuthoringNetwork bool               `json:"authoring_network,omitempty"`
+	Command          string             `json:"command,omitempty"`
+	StartedAt        time.Time          `json:"started_at"`
+	EndedAt          time.Time          `json:"ended_at"`
+	WallSeconds      float64            `json:"wall_s"`
+	ExitCode         int                `json:"exit_code"`
+	FilesChanged     int                `json:"files_changed"`
+	SourceLOC        int                `json:"source_loc"`
+	Commits          int                `json:"commits"`
+	Hardware         HardwareInfo       `json:"hardware"`
+	Usage            *UsageInfo         `json:"usage,omitempty"`
+	Energy           *EnergyInfo        `json:"energy,omitempty"`
+	Orchestration    *OrchestrationInfo `json:"orchestration,omitempty"`
+	SubmittedURL     string             `json:"submitted_url,omitempty"`
 }
 
 // SystemKey uniquely identifies the evaluated configuration for leaderboard grouping.

@@ -350,9 +350,12 @@ func readLinuxHwmonWatts() (float64, bool) {
 }
 
 // DetectLocalEndpoint checks whether the harness/profile/model points to a local inference endpoint
-// and returns (isLocal, optional vLLM /metrics URL).
+// and returns (isLocal, optional Prometheus /metrics URL for vLLM, SGLang, or llama.cpp).
 func DetectLocalEndpoint(opts TelemetryOpts) (bool, string) {
 	metricsURL := strings.TrimSpace(opts.VLLMMetricsURL)
+	if metricsURL == "" {
+		metricsURL = strings.TrimSpace(os.Getenv("REALISM_BENCH_METRICS_URL"))
+	}
 	if metricsURL == "" {
 		metricsURL = strings.TrimSpace(os.Getenv("REALISM_BENCH_VLLM_METRICS"))
 	}
@@ -419,31 +422,45 @@ func deriveMetricsURL(baseURL string) string {
 	return trimmed + "/metrics"
 }
 
+// MetricsSnapshot holds cumulative token counters scraped from a local inference engine's
+// Prometheus /metrics endpoint (vLLM, SGLang, or llama.cpp / Strata).
+type MetricsSnapshot struct {
+	PromptTokens float64
+	GenTokens    float64
+	Engine       string // "vllm" | "sglang" | "llamacpp"
+	OK           bool
+}
+
 type vllmSnapshot struct {
 	promptTokens float64
 	genTokens    float64
 	ok           bool
 }
 
-func scrapeVLLMMetrics(metricsURL string) vllmSnapshot {
+// ScrapeInferenceMetrics scrapes Prometheus /metrics counters from vLLM, SGLang, or llama.cpp/Strata.
+func ScrapeInferenceMetrics(metricsURL string) MetricsSnapshot {
 	if metricsURL == "" {
-		return vllmSnapshot{}
+		return MetricsSnapshot{}
 	}
 	client := &http.Client{Timeout: 2 * time.Second}
 	resp, err := client.Get(metricsURL)
 	if err != nil {
-		return vllmSnapshot{}
+		return MetricsSnapshot{}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return vllmSnapshot{}
+		return MetricsSnapshot{}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 	if err != nil {
-		return vllmSnapshot{}
+		return MetricsSnapshot{}
 	}
-	var snap vllmSnapshot
-	for _, line := range strings.Split(string(body), "\n") {
+	return parsePrometheusTokenMetrics(string(body))
+}
+
+func parsePrometheusTokenMetrics(body string) MetricsSnapshot {
+	var snap MetricsSnapshot
+	for _, line := range strings.Split(body, "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -452,19 +469,48 @@ func scrapeVLLMMetrics(metricsURL string) vllmSnapshot {
 			continue
 		}
 		metric := fields[0]
+		// Strip Prometheus label set "{...}" when matching metric names
+		baseName := metric
+		if idx := strings.IndexByte(baseName, '{'); idx >= 0 {
+			baseName = baseName[:idx]
+		}
 		val, err := strconv.ParseFloat(fields[len(fields)-1], 64)
 		if err != nil {
 			continue
 		}
-		if strings.HasPrefix(metric, "vllm:prompt_tokens_total") {
-			snap.promptTokens += val
-			snap.ok = true
-		} else if strings.HasPrefix(metric, "vllm:generation_tokens_total") {
-			snap.genTokens += val
-			snap.ok = true
+		switch baseName {
+		case "vllm:prompt_tokens_total":
+			snap.PromptTokens += val
+			snap.Engine = "vllm"
+			snap.OK = true
+		case "vllm:generation_tokens_total":
+			snap.GenTokens += val
+			snap.Engine = "vllm"
+			snap.OK = true
+		case "sglang:prompt_tokens_total":
+			snap.PromptTokens += val
+			snap.Engine = "sglang"
+			snap.OK = true
+		case "sglang:generation_tokens_total":
+			snap.GenTokens += val
+			snap.Engine = "sglang"
+			snap.OK = true
+		case "llamacpp:prompt_tokens_total":
+			snap.PromptTokens += val
+			snap.Engine = "llamacpp"
+			snap.OK = true
+		case "llamacpp:tokens_predicted_total":
+			snap.GenTokens += val
+			snap.Engine = "llamacpp"
+			snap.OK = true
 		}
 	}
 	return snap
+}
+
+func scrapeVLLMMetrics(metricsURL string) vllmSnapshot {
+	s := ScrapeInferenceMetrics(metricsURL)
+	return vllmSnapshot{promptTokens: s.PromptTokens, genTokens: s.GenTokens, ok: s.OK}
 }
 
 // CollectUsage extracts token and cost telemetry after the harness finishes.
@@ -532,11 +578,12 @@ func CollectUsage(opts TelemetryOpts, startedAt, endedAt time.Time, isLocal bool
 	return u
 }
 
-// parseOmpSessionUsage reads omp session JSONL files created/modified during the run for workDir.
-func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time) *runstore.UsageInfo {
+// findOmpSessionFiles locates top-level omp session JSONL files and nested subagent JSONL files
+// created/modified during [startedAt, endedAt] for workDir.
+func findOmpSessionFiles(profile, workDir string, startedAt, endedAt time.Time) (topFiles []string, subagentFiles []string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	base := filepath.Join(home, ".omp", "agent", "sessions")
 	if strings.TrimSpace(profile) != "" {
@@ -560,14 +607,39 @@ func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time)
 
 	winStart := startedAt.Add(-10 * time.Second)
 	winEnd := endedAt.Add(30 * time.Second)
-
-	var out runstore.UsageInfo
-	var matched bool
+	seenSub := map[string]bool{}
 	for _, fp := range candidates {
 		st, err := os.Stat(fp)
 		if err != nil || st.ModTime().Before(winStart) || st.ModTime().After(winEnd) {
 			continue
 		}
+		topFiles = append(topFiles, fp)
+		// Subagent logs live inside a sibling directory matching the session filename stem.
+		subDir := strings.TrimSuffix(fp, ".jsonl")
+		if subMatches, err := filepath.Glob(filepath.Join(subDir, "*.jsonl")); err == nil {
+			for _, sf := range subMatches {
+				if filepath.Base(sf) == "changes.jsonl" || seenSub[sf] {
+					continue
+				}
+				seenSub[sf] = true
+				subagentFiles = append(subagentFiles, sf)
+			}
+		}
+	}
+	return topFiles, subagentFiles
+}
+
+// parseOmpSessionUsage reads omp session JSONL files (parent + subagents) for workDir.
+func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time) *runstore.UsageInfo {
+	topFiles, subFiles := findOmpSessionFiles(profile, workDir, startedAt, endedAt)
+	allFiles := append(append([]string{}, topFiles...), subFiles...)
+	if len(allFiles) == 0 {
+		return nil
+	}
+
+	var out runstore.UsageInfo
+	var matched bool
+	for _, fp := range allFiles {
 		f, err := os.Open(fp)
 		if err != nil {
 			continue
@@ -579,11 +651,12 @@ func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time)
 				Type    string `json:"type"`
 				Message struct {
 					Usage struct {
-						Input      int64 `json:"input"`
-						Output     int64 `json:"output"`
-						CacheRead  int64 `json:"cacheRead"`
-						CacheWrite int64 `json:"cacheWrite"`
-						Cost       struct {
+						Input           int64 `json:"input"`
+						Output          int64 `json:"output"`
+						CacheRead       int64 `json:"cacheRead"`
+						CacheWrite      int64 `json:"cacheWrite"`
+						ReasoningTokens int64 `json:"reasoningTokens"`
+						Cost            struct {
 							Total float64 `json:"total"`
 						} `json:"cost"`
 					} `json:"usage"`
@@ -603,6 +676,7 @@ func parseOmpSessionUsage(profile, workDir string, startedAt, endedAt time.Time)
 			out.InputTokens += u.Input + u.CacheWrite
 			out.CachedInputTokens += u.CacheRead
 			out.OutputTokens += u.Output
+			out.ReasoningTokens += u.ReasoningTokens
 			out.CostUSD += u.Cost.Total
 		}
 		_ = f.Close()
@@ -1042,3 +1116,513 @@ func estimateWithCacheWrite(model string, inputTok, cacheReadTok, cacheWriteTok,
 
 func round3(v float64) float64 { return math.Round(v*1000) / 1000 }
 func round5(v float64) float64 { return math.Round(v*100000) / 100000 }
+
+// CollectOrchestration inspects harness session logs and the workspace source tree to measure
+// real subagent parallelism, batched tool execution, modular architecture, and effective tok/s.
+func CollectOrchestration(opts TelemetryOpts, startedAt, endedAt time.Time, wallS float64, usage *runstore.UsageInfo, suiteID string, suiteConc int) *runstore.OrchestrationInfo {
+	var out *runstore.OrchestrationInfo
+	switch strings.ToLower(strings.TrimSpace(opts.Harness)) {
+	case "omp":
+		top, sub := findOmpSessionFiles(opts.Profile, opts.WorkDir, startedAt, endedAt)
+		out = parseOmpOrchestrationFiles(top, sub)
+	case "claude":
+		out = parseClaudeOrchestration(opts.WorkDir, startedAt, endedAt)
+	case "codex":
+		out = parseCodexOrchestration(opts.WorkDir, startedAt, endedAt)
+	case "agy":
+		out = parseAgyOrchestration(opts.WorkDir, startedAt, endedAt)
+	}
+	if out == nil {
+		out = &runstore.OrchestrationInfo{}
+	}
+
+	if opts.WorkDir != "" {
+		out.ModularFilesCreated = countModularFiles(opts.WorkDir)
+	}
+	if suiteID != "" {
+		out.SuiteID = suiteID
+	}
+	if suiteConc > 0 {
+		out.SuiteConcurrency = suiteConc
+	}
+	if usage != nil && usage.OutputTokens > 0 && wallS > 0 {
+		out.EffectiveTokPerSec = round1(float64(usage.OutputTokens) / wallS)
+	}
+	if out.Source == "" && out.ModularFilesCreated > 0 {
+		out.Source = "workspace"
+	}
+
+	if out.SuiteID == "" && out.SuiteConcurrency == 0 && out.SubagentsSpawned == 0 &&
+		out.MaxParallelSubagents == 0 && out.ParallelToolBatches == 0 && out.ToolCallsTotal == 0 &&
+		out.ModularFilesCreated == 0 && out.EffectiveTokPerSec == 0 {
+		return nil
+	}
+	return out
+}
+
+func isSubagentToolName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "task", "agent", "dispatch_agent", "spawn_agent", "spawn_agents_on_csv", "invoke_subagent", "subagent":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseOmpOrchestrationFiles(topFiles, subFiles []string) *runstore.OrchestrationInfo {
+	if len(topFiles) == 0 && len(subFiles) == 0 {
+		return nil
+	}
+	var out runstore.OrchestrationInfo
+	out.Source = "omp"
+
+	for _, fp := range topFiles {
+		f, err := os.Open(fp)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			var rec struct {
+				Type    string `json:"type"`
+				Message struct {
+					Role    string `json:"role"`
+					Content []struct {
+						Type      string          `json:"type"`
+						Name      string          `json:"name"`
+						Arguments json.RawMessage `json:"arguments"`
+					} `json:"content"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(sc.Bytes(), &rec) != nil {
+				continue
+			}
+			if rec.Type != "message" || rec.Message.Role != "assistant" {
+				continue
+			}
+			toolCallsInTurn := 0
+			subagentsInTurn := 0
+			for _, c := range rec.Message.Content {
+				if c.Type != "toolCall" {
+					continue
+				}
+				toolCallsInTurn++
+				out.ToolCallsTotal++
+				if isSubagentToolName(c.Name) {
+					n := 1
+					if len(c.Arguments) > 0 {
+						var args struct {
+							Tasks []json.RawMessage `json:"tasks"`
+						}
+						if json.Unmarshal(c.Arguments, &args) == nil && len(args.Tasks) > 0 {
+							n = len(args.Tasks)
+						}
+					}
+					subagentsInTurn += n
+				}
+			}
+			if subagentsInTurn > 0 {
+				out.SubagentsSpawned += subagentsInTurn
+				if subagentsInTurn > out.MaxParallelSubagents {
+					out.MaxParallelSubagents = subagentsInTurn
+				}
+			}
+			if subagentsInTurn >= 2 || toolCallsInTurn >= 2 {
+				out.ParallelToolBatches++
+			}
+		}
+		_ = f.Close()
+	}
+
+	// Count subagent tool calls too and use subagent log count as a verified floor.
+	for _, fp := range subFiles {
+		f, err := os.Open(fp)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			var rec struct {
+				Type    string `json:"type"`
+				Message struct {
+					Role    string `json:"role"`
+					Content []struct {
+						Type string `json:"type"`
+					} `json:"content"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(sc.Bytes(), &rec) != nil {
+				continue
+			}
+			if rec.Type != "message" || rec.Message.Role != "assistant" {
+				continue
+			}
+			inTurn := 0
+			for _, c := range rec.Message.Content {
+				if c.Type == "toolCall" {
+					inTurn++
+					out.ToolCallsTotal++
+				}
+			}
+			if inTurn >= 2 {
+				out.ParallelToolBatches++
+			}
+		}
+		_ = f.Close()
+	}
+
+	if len(subFiles) > out.SubagentsSpawned {
+		out.SubagentsSpawned = len(subFiles)
+		if out.MaxParallelSubagents == 0 {
+			out.MaxParallelSubagents = 1
+		}
+	}
+	return &out
+}
+
+func parseClaudeOrchestration(workDir string, startedAt, endedAt time.Time) *runstore.OrchestrationInfo {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	encoded := encodeClaudeDir(workDir)
+	projDir := filepath.Join(home, ".claude", "projects", encoded)
+	candidates, _ := filepath.Glob(filepath.Join(projDir, "*.jsonl"))
+	if len(candidates) == 0 {
+		candidates, _ = filepath.Glob(filepath.Join(home, ".claude", "projects", "*"+filepath.Base(workDir)+"*", "*.jsonl"))
+	}
+	winStart := startedAt.Add(-5 * time.Second)
+	winEnd := endedAt.Add(15 * time.Second)
+	var files []string
+	for _, fp := range candidates {
+		st, err := os.Stat(fp)
+		if err != nil || st.ModTime().Before(winStart) || st.ModTime().After(winEnd) {
+			continue
+		}
+		files = append(files, fp)
+	}
+	return parseClaudeOrchestrationFiles(files, workDir)
+}
+
+func parseClaudeOrchestrationFiles(files []string, workDir string) *runstore.OrchestrationInfo {
+	if len(files) == 0 {
+		return nil
+	}
+	type turnTools struct {
+		seenIDs   map[string]string // tool_use id -> name
+		anonCount int
+		anonSubs  int
+	}
+	byMsg := map[string]*turnTools{}
+	matched := false
+
+	for _, fp := range files {
+		f, err := os.Open(fp)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			var rec struct {
+				Type    string `json:"type"`
+				CWD     string `json:"cwd"`
+				Message struct {
+					ID      string `json:"id"`
+					Content []struct {
+						Type string `json:"type"`
+						ID   string `json:"id"`
+						Name string `json:"name"`
+					} `json:"content"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(sc.Bytes(), &rec) != nil || rec.Type != "assistant" {
+				continue
+			}
+			if workDir != "" && rec.CWD != "" && filepath.Clean(rec.CWD) != filepath.Clean(workDir) {
+				continue
+			}
+			key := rec.Message.ID
+			if key == "" {
+				key = strconv.Itoa(len(byMsg))
+			}
+			tt := byMsg[key]
+			if tt == nil {
+				tt = &turnTools{seenIDs: map[string]string{}}
+				byMsg[key] = tt
+			}
+			for _, c := range rec.Message.Content {
+				if c.Type != "tool_use" {
+					continue
+				}
+				matched = true
+				if c.ID != "" {
+					tt.seenIDs[c.ID] = c.Name
+				} else {
+					tt.anonCount++
+					if isSubagentToolName(c.Name) {
+						tt.anonSubs++
+					}
+				}
+			}
+		}
+		_ = f.Close()
+	}
+	if !matched {
+		return nil
+	}
+	out := &runstore.OrchestrationInfo{Source: "claude"}
+	for _, tt := range byMsg {
+		turnCalls := len(tt.seenIDs) + tt.anonCount
+		turnSubs := tt.anonSubs
+		for _, name := range tt.seenIDs {
+			if isSubagentToolName(name) {
+				turnSubs++
+			}
+		}
+		out.ToolCallsTotal += turnCalls
+		out.SubagentsSpawned += turnSubs
+		if turnSubs > out.MaxParallelSubagents {
+			out.MaxParallelSubagents = turnSubs
+		}
+		if turnSubs >= 2 || turnCalls >= 2 {
+			out.ParallelToolBatches++
+		}
+	}
+	return out
+}
+
+func parseCodexOrchestration(workDir string, startedAt, endedAt time.Time) *runstore.OrchestrationInfo {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	dayDir := filepath.Join(home, ".codex", "sessions", startedAt.Format("2006"), startedAt.Format("01"), startedAt.Format("02"))
+	candidates, _ := filepath.Glob(filepath.Join(dayDir, "*.jsonl"))
+	if endedAt.Format("2006-01-02") != startedAt.Format("2006-01-02") {
+		endDir := filepath.Join(home, ".codex", "sessions", endedAt.Format("2006"), endedAt.Format("01"), endedAt.Format("02"))
+		more, _ := filepath.Glob(filepath.Join(endDir, "*.jsonl"))
+		candidates = append(candidates, more...)
+	}
+	winStart := startedAt.Add(-10 * time.Second)
+	winEnd := endedAt.Add(30 * time.Second)
+	var files []string
+	for _, fp := range candidates {
+		st, err := os.Stat(fp)
+		if err != nil || st.ModTime().Before(winStart) || st.ModTime().After(winEnd) {
+			continue
+		}
+		files = append(files, fp)
+	}
+	return parseCodexOrchestrationFiles(files, workDir)
+}
+
+func parseCodexOrchestrationFiles(files []string, workDir string) *runstore.OrchestrationInfo {
+	if len(files) == 0 {
+		return nil
+	}
+	cleanWork := ""
+	if workDir != "" {
+		cleanWork = filepath.Clean(workDir)
+	}
+	var best *runstore.OrchestrationInfo
+	for _, fp := range files {
+		f, err := os.Open(fp)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		cwdMatch := cleanWork == ""
+		out := runstore.OrchestrationInfo{Source: "codex"}
+		batchCalls := 0
+		batchSubs := 0
+		flushBatch := func() {
+			if batchCalls >= 2 || batchSubs >= 2 {
+				out.ParallelToolBatches++
+			}
+			if batchSubs > out.MaxParallelSubagents {
+				out.MaxParallelSubagents = batchSubs
+			}
+			batchCalls = 0
+			batchSubs = 0
+		}
+		for sc.Scan() {
+			var rec struct {
+				Type    string `json:"type"`
+				Payload struct {
+					Type string `json:"type"`
+					CWD  string `json:"cwd"`
+					Name string `json:"name"`
+				} `json:"payload"`
+			}
+			if json.Unmarshal(sc.Bytes(), &rec) != nil {
+				continue
+			}
+			if rec.Type == "session_meta" {
+				if cleanWork != "" {
+					if filepath.Clean(rec.Payload.CWD) == cleanWork {
+						cwdMatch = true
+					} else if rec.Payload.CWD != "" {
+						cwdMatch = false
+						break
+					}
+				}
+			}
+			if rec.Type == "response_item" {
+				if rec.Payload.Type == "function_call" {
+					out.ToolCallsTotal++
+					batchCalls++
+					if isSubagentToolName(rec.Payload.Name) {
+						out.SubagentsSpawned++
+						batchSubs++
+					}
+				} else if rec.Payload.Type == "function_call_output" || rec.Payload.Type == "message" {
+					flushBatch()
+				}
+			}
+		}
+		flushBatch()
+		_ = f.Close()
+		if cwdMatch && out.ToolCallsTotal > 0 {
+			if best == nil || out.ToolCallsTotal > best.ToolCallsTotal {
+				cp := out
+				best = &cp
+			}
+		}
+	}
+	return best
+}
+
+func parseAgyOrchestration(workDir string, startedAt, endedAt time.Time) *runstore.OrchestrationInfo {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	winStart := startedAt.Add(-10 * time.Second)
+	winEnd := endedAt.Add(30 * time.Second)
+	var files []string
+	for _, root := range []string{"antigravity-cli", "antigravity"} {
+		m1, _ := filepath.Glob(filepath.Join(home, ".gemini", root, "brain", "*", ".system_generated", "logs", "transcript.jsonl"))
+		for _, fp := range m1 {
+			st, err := os.Stat(fp)
+			if err != nil || st.ModTime().Before(winStart) || st.ModTime().After(winEnd) {
+				continue
+			}
+			files = append(files, fp)
+		}
+	}
+	return parseAgyOrchestrationFiles(files, workDir)
+}
+
+func parseAgyOrchestrationFiles(files []string, workDir string) *runstore.OrchestrationInfo {
+	if len(files) == 0 {
+		return nil
+	}
+	cleanWork := ""
+	runTail := ""
+	if workDir != "" {
+		cleanWork = filepath.ToSlash(filepath.Clean(workDir))
+		if parts := strings.Split(cleanWork, "/"); len(parts) >= 3 && parts[len(parts)-1] == "workspace" {
+			runTail = parts[len(parts)-3] + "/" + parts[len(parts)-2]
+		}
+	}
+	var best *runstore.OrchestrationInfo
+	for _, fp := range files {
+		f, err := os.Open(fp)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+		matchedDir := cleanWork == ""
+		out := runstore.OrchestrationInfo{Source: "agy"}
+		for sc.Scan() {
+			line := sc.Text()
+			if !matchedDir {
+				if strings.Contains(line, cleanWork) || (runTail != "" && strings.Contains(line, runTail)) {
+					matchedDir = true
+				}
+			}
+			if !strings.Contains(line, `"tool_calls"`) {
+				continue
+			}
+			var rec struct {
+				Type      string `json:"type"`
+				ToolCalls []struct {
+					Name string `json:"name"`
+				} `json:"tool_calls"`
+			}
+			if json.Unmarshal([]byte(line), &rec) != nil || len(rec.ToolCalls) == 0 {
+				continue
+			}
+			turnCalls := len(rec.ToolCalls)
+			turnSubs := 0
+			for _, tc := range rec.ToolCalls {
+				if isSubagentToolName(tc.Name) {
+					turnSubs++
+				}
+			}
+			out.ToolCallsTotal += turnCalls
+			out.SubagentsSpawned += turnSubs
+			if turnSubs > out.MaxParallelSubagents {
+				out.MaxParallelSubagents = turnSubs
+			}
+			if turnSubs >= 2 || turnCalls >= 2 {
+				out.ParallelToolBatches++
+			}
+		}
+		_ = f.Close()
+		if matchedDir && out.ToolCallsTotal > 0 {
+			if best == nil || out.ToolCallsTotal > best.ToolCallsTotal {
+				cp := out
+				best = &cp
+			}
+		}
+	}
+	return best
+}
+
+// countModularFiles counts distinct first-party scene source modules created under workDir/src/
+// excluding starter boilerplate files (main.js and realism/* harness helpers).
+func countModularFiles(workDir string) int {
+	srcDir := filepath.Join(workDir, "src")
+	st, err := os.Stat(srcDir)
+	if err != nil || !st.IsDir() {
+		return 0
+	}
+	exts := map[string]bool{
+		".js": true, ".mjs": true, ".ts": true, ".glsl": true, ".wgsl": true,
+	}
+	starter := map[string]bool{
+		"main.js":             true,
+		"realism/contract.js": true,
+		"realism/prng.js":     true,
+		"realism/rail.js":     true,
+	}
+	count := 0
+	_ = filepath.WalkDir(srcDir, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !exts[strings.ToLower(filepath.Ext(d.Name()))] {
+			return nil
+		}
+		rel, err := filepath.Rel(srcDir, p)
+		if err != nil {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if starter[rel] {
+			return nil
+		}
+		count++
+		return nil
+	})
+	return count
+}

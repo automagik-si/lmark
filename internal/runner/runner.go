@@ -21,22 +21,26 @@ import (
 )
 
 type RunRequest struct {
-	Task           tasks.Task
-	User           string
-	Harness        string
-	Profile        string
-	Model          string
-	Effort         string
-	Yolo           bool
-	Headless       bool
-	CustomCmd      string
-	DisableHUD     bool
-	IsLocal        bool
-	ManualCostUSD  float64
-	PowerCmd       string
-	ManualWatts    float64
-	KWhRateUSD     float64
-	VLLMMetricsURL string
+	Task             tasks.Task
+	User             string
+	Harness          string
+	Profile          string
+	Model            string
+	Effort           string
+	Yolo             bool
+	Headless         bool
+	CustomCmd        string
+	DisableHUD       bool
+	IsLocal          bool
+	ManualCostUSD    float64
+	PowerCmd         string
+	ManualWatts      float64
+	KWhRateUSD       float64
+	VLLMMetricsURL   string
+	SuiteID          string
+	SuiteConcurrency int
+	SkipPower        bool
+	SkipMetrics      bool
 }
 
 // Execute prepares ~/.lmark/runs/<task>/<id>/workspace, runs the agent inside the HUD PTY,
@@ -117,8 +121,14 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 		VLLMMetricsURL:  req.VLLMMetricsURL,
 	}
 	isLocal, vllmMetricsURL := DetectLocalEndpoint(telOpts)
-	vllmBefore := scrapeVLLMMetrics(vllmMetricsURL)
-	energyMon := StartEnergyMonitor(telOpts, isLocal)
+	var vllmBefore vllmSnapshot
+	if !req.SkipMetrics {
+		vllmBefore = scrapeVLLMMetrics(vllmMetricsURL)
+	}
+	var energyMon *EnergyMonitor
+	if !req.SkipPower {
+		energyMon = StartEnergyMonitor(telOpts, isLocal)
+	}
 
 	var res hud.Result
 	if req.Harness == "manual" {
@@ -159,8 +169,12 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 	}
 
 	energyInfo := energyMon.Stop(res.WallS)
-	vllmAfter := scrapeVLLMMetrics(vllmMetricsURL)
+	var vllmAfter vllmSnapshot
+	if !req.SkipMetrics {
+		vllmAfter = scrapeVLLMMetrics(vllmMetricsURL)
+	}
 	usageInfo := CollectUsage(telOpts, res.StartedAt, res.EndedAt, isLocal, vllmBefore, vllmAfter, energyInfo)
+	orchInfo := CollectOrchestration(telOpts, res.StartedAt, res.EndedAt, res.WallS, usageInfo, req.SuiteID, req.SuiteConcurrency)
 
 	files, loc, commits := collectWorkspaceStats(workDir)
 	meta.EndedAt = res.EndedAt.UTC()
@@ -171,6 +185,7 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 	meta.Commits = commits
 	meta.Usage = usageInfo
 	meta.Energy = energyInfo
+	meta.Orchestration = orchInfo
 	if err := store.SaveMeta(runDir, meta); err != nil {
 		return runstore.RunBundle{}, err
 	}

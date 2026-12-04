@@ -45,6 +45,7 @@ export function Methodology() {
             <li><strong>Speed:</strong> average minutes the AI took to build each scene.</li>
             <li><strong>Cloud Cost:</strong> real dollar cost per scene for cloud AI models.</li>
             <li><strong>Local Power:</strong> real electricity used (Watt-hours) when running an open-weight AI on your own computer.</li>
+            <li><strong>v2.0 Parallel Mode:</strong> optional suite where AIs split each scene across parallel helper agents and run all 5 scenes together — awarding up to <strong>1,500 points</strong> for fast delivery and real teamwork (only when all rules pass).</li>
           </ul>
         </div>
       </div>
@@ -56,8 +57,8 @@ export function Methodology() {
             <li><strong>Pinned Runtime Allowlist:</strong> <span className="mono">three@0.187.0</span> only; asset-embedding addons (<span className="mono">SMAAPass</span>, <span className="mono">loaders/</span>, <span className="mono">objects/</span>) banned; runtime CDP + JS hooks block <span className="mono">Image.src</span>, <span className="mono">FontFace</span>, <span className="mono">fetch</span>, and non-loopback requests.</li>
             <li><strong>4-Probe Tile Determinism &amp; Causality:</strong> dense 1-key-per-frame <span className="mono">rail.json</span> verified across forward/reverse seek order, fresh reload, hidden eval seed sensitivity, live-vs-seek parity, counterfactual <span className="mono">openSignE</span> lighting intervention, and 4 off-rail angles.</li>
             <li><strong>Hardware-Fair Capture:</strong> frame-by-frame deterministic <span className="mono">seek(i / fps)</span> BT.709 H.264 (<span className="mono">crf 16</span>) paired with a separate uncapped hardware FPS pass.</li>
-            <li><strong>Suite v1.0 Scenes:</strong> <span className="mono">r-rain-window</span>, <span className="mono">r-glass-counter</span>, <span className="mono">r-wet-lot</span>, <span className="mono">dusk-regatta</span>, <span className="mono">last-call</span>.</li>
-            <li><strong>CLI Telemetry:</strong> cloud usage parsed from native session logs (<span className="mono">claude</span>, <span className="mono">omp</span>, <span className="mono">codex</span>); local energy integrated via <span className="mono">nvidia-smi</span>, Linux RAPL, or <span className="mono">--power-cmd</span> plus vLLM <span className="mono">/metrics</span> token deltas.</li>
+            <li><strong>Suite v1.0 &amp; v2.0 Scenes:</strong> <span className="mono">r-rain-window</span>, <span className="mono">r-glass-counter</span>, <span className="mono">r-wet-lot</span>, <span className="mono">dusk-regatta</span>, <span className="mono">last-call</span>. Suite v2.0 preserves the exact same rails and verification gates while grading parallel swarm delegation (<span className="mono">600 pts</span>) and fast delivery (<span className="mono">900 pts</span>) strictly on passing runs.</li>
+            <li><strong>CLI Telemetry:</strong> cloud usage and parallel subagent spawns parsed from native session logs (<span className="mono">claude</span>, <span className="mono">omp</span>, <span className="mono">codex</span>, <span className="mono">agy</span>); local energy integrated via <span className="mono">nvidia-smi</span>, Linux RAPL, or <span className="mono">--power-cmd</span> plus Prometheus <span className="mono">/metrics</span> token deltas (vLLM, SGLang, llama.cpp).</li>
           </ul>
         </div>
       </details>

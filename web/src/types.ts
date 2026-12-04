@@ -41,6 +41,19 @@ export interface EnergyInfo {
   source?: string; // "nvidia-smi" | "rapl" | "hwmon" | "power-cmd" | "manual"
 }
 
+export interface OrchestrationInfo {
+  suite_id?: string;
+  suite_concurrency?: number;
+  suite_wall_s?: number;
+  subagents_spawned?: number;
+  max_parallel_subagents?: number;
+  parallel_tool_batches?: number;
+  tool_calls_total?: number;
+  modular_files_created?: number;
+  effective_tok_per_s?: number;
+  source?: string;
+}
+
 export interface RunMeta {
   id: string;
   task: string;
@@ -64,6 +77,7 @@ export interface RunMeta {
   hardware: HardwareInfo;
   usage?: UsageInfo | null;
   energy?: EnergyInfo | null;
+  orchestration?: OrchestrationInfo | null;
   submitted_url?: string;
 }
 
@@ -184,6 +198,8 @@ export interface RunScoreSummary {
   turing?: number;
   gate: number;
   perf: number;
+  speed?: number;
+  orch?: number;
   avg_realism_tier?: number;
   tier_votes?: number;
   fooling_rate: number;
@@ -249,12 +265,18 @@ export interface SceneScore {
   score_turing?: number;
   score_gate: number;
   score_perf: number;
+  score_speed?: number;
+  score_orch?: number;
   passed: boolean;
   avg_fps?: number;
   realtime: boolean;
   wall_s?: number;
   cost_usd?: number;
   energy_wh?: number;
+  subagents_spawned?: number;
+  max_parallel_subagents?: number;
+  modular_files?: number;
+  effective_tok_per_s?: number;
   avg_realism_tier?: number;
   tier_votes?: number;
   runs: number;
@@ -283,6 +305,8 @@ export interface LeaderboardRow {
   score_turing?: number;
   score_gate: number;
   score_perf: number;
+  score_speed?: number;
+  score_orch?: number;
 
   scenes_completed: number;
   scenes_total: number;
@@ -317,6 +341,13 @@ export interface LeaderboardRow {
   counterfactual_rate?: number;
   avg_wall_s: number;
   total_wall_s?: number;
+  suite_wall_s?: number;
+  parallel_speedup?: number;
+
+  avg_subagents?: number;
+  max_parallel_subagents?: number;
+  avg_modular_files?: number;
+  effective_tok_per_s?: number;
 
   avg_cost_usd?: number;
   total_cost_usd?: number;

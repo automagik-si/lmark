@@ -137,7 +137,11 @@ func runWizard(ctx context.Context, binName string) error {
 	})
 	if len(v1SceneIDs) > 1 {
 		taskOpts = append(taskOpts, huh.NewOption(
-			fmt.Sprintf("[%-6s] %-16s %s", "SUITE", "all (5 scenes)", styleMuted.Render("Spawn 5 parallel isolated panes (R1-C2 · GPU lock · auto-submit)")),
+			fmt.Sprintf("[%-6s] %-16s %s", "SUITE", "all v2.0 (5)", styleMuted.Render("Parallel Swarm Edition (5 concurrent scenes + subagent delegation)")),
+			"__all_v2__",
+		))
+		taskOpts = append(taskOpts, huh.NewOption(
+			fmt.Sprintf("[%-6s] %-16s %s", "SUITE", "all v1.0 (5)", styleMuted.Render("Baseline Edition (5 parallel scenes · R1-C2 · GPU lock)")),
 			"__all_v1__",
 		))
 	}
@@ -220,14 +224,18 @@ func runWizard(ctx context.Context, binName string) error {
 	}
 
 	var chosenTasks []tasks.Task
-	if selectedTaskID == "__all_v1__" {
+	chosenSuiteVer := tasks.DefaultSuiteVersion
+	if selectedTaskID == "__all_v2__" || selectedTaskID == "__all_v1__" {
+		if selectedTaskID == "__all_v2__" {
+			chosenSuiteVer = tasks.SuiteVersionV2
+		}
 		for _, id := range v1SceneIDs {
-			if t, lerr := tasks.Load(id); lerr == nil {
+			if t, lerr := tasks.LoadForSuite(id, chosenSuiteVer); lerr == nil {
 				chosenTasks = append(chosenTasks, t)
 			}
 		}
 		if len(chosenTasks) == 0 {
-			return fmt.Errorf("no v1.0 scenes found")
+			return fmt.Errorf("no v%s scenes found", chosenSuiteVer)
 		}
 	} else if selectedTaskID == "__custom__" {
 		var promptPath string
@@ -413,15 +421,22 @@ func runWizard(ctx context.Context, binName string) error {
 			sceneIDs = append(sceneIDs, t.ID)
 		}
 		paneOpts := SuitePaneOpts{
-			Harness:   selectedHarness,
-			Profile:   profile,
-			Model:     model,
-			Effort:    effort,
-			User:      cfg.User,
-			CustomCmd: strings.TrimSpace(customCmd),
-			Yolo:      true,
-			Headless:  launchMode == "headless",
-			Spawner:   "auto",
+			SuiteVersion: chosenSuiteVer,
+			Concurrency:  len(sceneIDs),
+			Harness:      selectedHarness,
+			Profile:      profile,
+			Model:        model,
+			Effort:       effort,
+			User:         cfg.User,
+			CustomCmd:    strings.TrimSpace(customCmd),
+			Yolo:         true,
+			Headless:     launchMode == "headless",
+			Spawner:      "auto",
+		}
+		if paneOpts.Headless {
+			if _, derr := detectPaneSpawner(paneOpts.Spawner); derr != nil {
+				return RunHeadlessParallelSuite(ctx, sceneIDs, paneOpts)
+			}
 		}
 		return SpawnParallelPanes(paneOpts, BuildPaneJobs(sceneIDs, paneOpts))
 	}

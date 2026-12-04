@@ -67,3 +67,34 @@ func TestSplitPositionalAndFlagsDoesNotStealFlagValues(t *testing.T) {
 		t.Fatalf("unexpected mixed parse: pos=%v harness=%q", pos2, *h2)
 	}
 }
+
+func TestBuildPaneJobsSuiteV2AndParallelFlags(t *testing.T) {
+	scenes := []string{"r-rain-window", "last-call"}
+	jobs := BuildPaneJobs(scenes, SuitePaneOpts{
+		SuiteVersion: "2.0",
+		SuiteID:      "suite-test-01",
+		Concurrency:  5,
+		Harness:      "omp",
+		Profile:      "local-swarm",
+		Model:        "qwen4-35b",
+		Headless:     true,
+		IsLocal:      true,
+		VLLMMetrics:  "http://127.0.0.1:18000/metrics",
+	})
+	if len(jobs) != 2 {
+		t.Fatalf("expected 2 jobs, got %d", len(jobs))
+	}
+	cmd := buildPaneShellCommand("/usr/local/bin/realism-bench", jobs[0], "/tmp/s")
+	for _, want := range []string{
+		"'--suite'", "'2.0'",
+		"'--suite-id'", "'suite-test-01'",
+		"'--suite-concurrency'", "'5'",
+		"'--profile'", "'local-swarm'",
+		"'--local'",
+		"'--metrics-url'", "'http://127.0.0.1:18000/metrics'",
+	} {
+		if !strings.Contains(cmd, want) {
+			t.Fatalf("expected %s in cmd: %s", want, cmd)
+		}
+	}
+}

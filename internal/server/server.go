@@ -632,26 +632,32 @@ func activeScenesForFilter(taskFilter, tierFilter string, taskTiers map[string]s
 }
 
 type SceneScore struct {
-	ID             string  `json:"id"`
-	Label          string  `json:"label"`
-	Tier           string  `json:"tier,omitempty"`
-	Completed      bool    `json:"completed"`
-	Score          int     `json:"score"`
-	ScoreHuman     int     `json:"score_human"`
-	ScoreCraft     int     `json:"score_craft"`
-	ScoreTuring    int     `json:"score_turing"`
-	ScoreGate      int     `json:"score_gate"`
-	ScorePerf      int     `json:"score_perf"`
-	Passed         bool    `json:"passed"`
-	AvgFPS         float64 `json:"avg_fps,omitempty"`
-	Realtime       bool    `json:"realtime"`
-	WallS          float64 `json:"wall_s,omitempty"`
-	CostUSD        float64 `json:"cost_usd,omitempty"`
-	EnergyWh       float64 `json:"energy_wh,omitempty"`
-	AvgRealismTier float64 `json:"avg_realism_tier,omitempty"`
-	TierVotes      int     `json:"tier_votes,omitempty"`
-	Runs           int     `json:"runs"`
-	RunID          string  `json:"run_id,omitempty"`
+	ID                   string  `json:"id"`
+	Label                string  `json:"label"`
+	Tier                 string  `json:"tier,omitempty"`
+	Completed            bool    `json:"completed"`
+	Score                int     `json:"score"`
+	ScoreHuman           int     `json:"score_human"`
+	ScoreCraft           int     `json:"score_craft"`
+	ScoreTuring          int     `json:"score_turing"`
+	ScoreGate            int     `json:"score_gate"`
+	ScorePerf            int     `json:"score_perf"`
+	ScoreSpeed           int     `json:"score_speed,omitempty"`
+	ScoreOrch            int     `json:"score_orch,omitempty"`
+	Passed               bool    `json:"passed"`
+	AvgFPS               float64 `json:"avg_fps,omitempty"`
+	Realtime             bool    `json:"realtime"`
+	WallS                float64 `json:"wall_s,omitempty"`
+	CostUSD              float64 `json:"cost_usd,omitempty"`
+	EnergyWh             float64 `json:"energy_wh,omitempty"`
+	SubagentsSpawned     int     `json:"subagents_spawned,omitempty"`
+	MaxParallelSubagents int     `json:"max_parallel_subagents,omitempty"`
+	ModularFiles         int     `json:"modular_files,omitempty"`
+	EffectiveTokPerSec   float64 `json:"effective_tok_per_s,omitempty"`
+	AvgRealismTier       float64 `json:"avg_realism_tier,omitempty"`
+	TierVotes            int     `json:"tier_votes,omitempty"`
+	Runs                 int     `json:"runs"`
+	RunID                string  `json:"run_id,omitempty"`
 }
 
 type LeaderboardRow struct {
@@ -671,14 +677,16 @@ type LeaderboardRow struct {
 	IsLocal        bool    `json:"is_local,omitempty"`
 
 	// Headline Benchmark Score (0 – 10,000 pts)
-	// In single-scene mode: that scene's full 0–10,000 score.
-	// In All Scenes / Tier mode: equal-weight Suite Index across all active scenes (unrun scenes = 0).
+	// v1.0: Human 6,000 (Craft 3,000 + Turing 3,000) + Gate 2,500 + FPS 1,500
+	// v2.0: Human 5,000 (Craft 2,500 + Turing 2,500) + Gate 2,000 + FPS 1,500 + Speed 900 + Orchestration 600
 	Score       int `json:"score"`
-	ScoreHuman  int `json:"score_human"`  // 0 – 6,000 pts (Visual Craft 3,000 + Fooled-Me Turing 3,000)
-	ScoreCraft  int `json:"score_craft"`  // 0 – 3,000 pts (1–5 Realism Rating 2,000 + A/B Preference 1,000)
-	ScoreTuring int `json:"score_turing"` // 0 – 3,000 pts (Strict Fooled-Me % up to 50% ceiling)
-	ScoreGate   int `json:"score_gate"`   // 0 – 2,500 pts (Zero-Asset + Determinism + Counterfactual + 3D)
-	ScorePerf   int `json:"score_perf"`   // 0 – 1,500 pts (Hardware Real-Time FPS)
+	ScoreHuman  int `json:"score_human"`
+	ScoreCraft  int `json:"score_craft"`
+	ScoreTuring int `json:"score_turing"`
+	ScoreGate   int `json:"score_gate"`
+	ScorePerf   int `json:"score_perf"`
+	ScoreSpeed  int `json:"score_speed,omitempty"`
+	ScoreOrch   int `json:"score_orch,omitempty"`
 
 	// Equal-weight suite coverage & per-scene breakdown (R1..C2)
 	ScenesCompleted int          `json:"scenes_completed"`
@@ -716,6 +724,14 @@ type LeaderboardRow struct {
 	CounterfactualRate float64 `json:"counterfactual_rate,omitempty"`
 	AvgWallS           float64 `json:"avg_wall_s"`
 	TotalWallS         float64 `json:"total_wall_s,omitempty"`
+	SuiteWallS         float64 `json:"suite_wall_s,omitempty"`
+	ParallelSpeedup    float64 `json:"parallel_speedup,omitempty"`
+
+	// Axis 4 (v2.0): Parallel Swarm Orchestration
+	AvgSubagents         float64 `json:"avg_subagents,omitempty"`
+	MaxParallelSubagents int     `json:"max_parallel_subagents,omitempty"`
+	AvgModularFiles      float64 `json:"avg_modular_files,omitempty"`
+	EffectiveTokPerSec   float64 `json:"effective_tok_per_s,omitempty"`
 
 	// Efficiency & Economics (Cloud Cost USD + Local Energy Wh/Watts)
 	AvgCostUSD      float64 `json:"avg_cost_usd,omitempty"`
@@ -1000,8 +1016,13 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		// Deduplicate per (system, scene) by keeping the best run for that scene
 		sa := getSceneAgg(agg, b.Meta.Task)
 		sa.runs++
-		candPassed, candGate, candPerf, candFPS := evalTechScore(b.Eval)
+		candIsV2 := b.Meta.SuiteVersion == tasks.SuiteVersionV2
+		candPassed, candGate, candPerf, candFPS := evalTechScoreForSuite(b.Eval, candIsV2)
 		candTech := candGate + candPerf
+		if candIsV2 {
+			sp, oc := computeV2SpeedOrchScore(candPassed, b.Meta.WallSeconds, b.Meta.Orchestration)
+			candTech += sp + oc
+		}
 		if isBetterSceneRun(sa.bestRun, sa.bestPassed, sa.bestTech, sa.bestFPS, b, candPassed, candTech, candFPS) {
 			bCopy := b
 			sa.bestRun = &bCopy
@@ -1357,10 +1378,13 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Compute per-scene deduplicated breakdown (R1..C2) & equal-weight Suite Index
+		isV2Row := suiteFilter == tasks.SuiteVersionV2 || agg.meta.SuiteVersion == tasks.SuiteVersionV2
 		sceneScores := make([]SceneScore, 0, len(activeScenes))
-		var sumHuman, sumCraft, sumTuring, sumGate, sumPerf, sumCompletedTotal int
+		var sumHuman, sumCraft, sumTuring, sumGate, sumPerf, sumSpeed, sumOrch, sumCompletedTotal int
 		var bestWallSum, bestCostSum, bestEnergySum float64
 		var bestWallN, bestCostN, bestEnergyN int
+		var subSum, modSum, tokSSum, maxSuiteWallS float64
+		var subN, modN, tokSN, maxParSub int
 		completedCount := 0
 		lastCompletedTask := ""
 
@@ -1375,7 +1399,11 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				ss.Runs = sa.runs
 				completedCount++
 				lastCompletedTask = sm.ID
+				sceneV2 := isV2Row
 				if sa.bestRun != nil {
+					if sa.bestRun.Meta.SuiteVersion == tasks.SuiteVersionV2 {
+						sceneV2 = true
+					}
 					ss.RunID = sa.bestRun.Meta.ID
 					ss.WallS = sa.bestRun.Meta.WallSeconds
 					if ss.WallS > 0 {
@@ -1392,7 +1420,31 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 						bestEnergySum += ss.EnergyWh
 						bestEnergyN++
 					}
-					passed, gate, perf, fps := evalTechScore(sa.bestRun.Eval)
+					if orch := sa.bestRun.Meta.Orchestration; orch != nil {
+						ss.SubagentsSpawned = orch.SubagentsSpawned
+						ss.MaxParallelSubagents = orch.MaxParallelSubagents
+						ss.ModularFiles = orch.ModularFilesCreated
+						ss.EffectiveTokPerSec = orch.EffectiveTokPerSec
+						if orch.SubagentsSpawned > 0 || sceneV2 {
+							subSum += float64(orch.SubagentsSpawned)
+							subN++
+						}
+						if orch.MaxParallelSubagents > maxParSub {
+							maxParSub = orch.MaxParallelSubagents
+						}
+						if orch.ModularFilesCreated > 0 || sceneV2 {
+							modSum += float64(orch.ModularFilesCreated)
+							modN++
+						}
+						if orch.EffectiveTokPerSec > 0 {
+							tokSSum += orch.EffectiveTokPerSec
+							tokSN++
+						}
+						if orch.SuiteWallSeconds > maxSuiteWallS {
+							maxSuiteWallS = orch.SuiteWallSeconds
+						}
+					}
+					passed, gate, perf, fps := evalTechScoreForSuite(sa.bestRun.Eval, sceneV2)
 					ss.Passed = passed
 					ss.ScoreGate = gate
 					ss.ScorePerf = perf
@@ -1400,8 +1452,11 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 					if sa.bestRun.Eval != nil && sa.bestRun.Eval.Realtime != nil && *sa.bestRun.Eval.Realtime {
 						ss.Realtime = true
 					}
+					if sceneV2 {
+						ss.ScoreSpeed, ss.ScoreOrch = computeV2SpeedOrchScore(passed, sa.bestRun.Meta.WallSeconds, sa.bestRun.Meta.Orchestration)
+					}
 				}
-				// Per-scene human realism score (0..6000 = Craft 0..3000 + Turing 0..3000)
+				// Per-scene human realism score (v1.0: 0..6000; v2.0: 0..5000)
 				sceneRating := r.Rating
 				if scoreMode != "single_scene" {
 					if m, ok := sceneElo[sm.ID]; ok {
@@ -1419,32 +1474,39 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				if sa.foolTotal > 0 {
 					foolPct = (float64(sa.fooledCount) / float64(sa.foolTotal)) * 100.0
 				}
-				ss.ScoreCraft, ss.ScoreTuring = computeHumanScoreV2(
+				ss.ScoreCraft, ss.ScoreTuring = computeHumanScoreForSuite(
+					sceneV2,
 					sa.tierN, avgTier,
 					sa.arenaWins, sa.arenaLosses, sa.arenaTies, sceneRating,
 					sa.foolTotal, foolPct,
 				)
 				ss.ScoreHuman = ss.ScoreCraft + ss.ScoreTuring
-				ss.Score = ss.ScoreGate + ss.ScorePerf + ss.ScoreHuman
+				ss.Score = ss.ScoreGate + ss.ScorePerf + ss.ScoreHuman + ss.ScoreSpeed + ss.ScoreOrch
 
 				sumCraft += ss.ScoreCraft
 				sumTuring += ss.ScoreTuring
 				sumHuman += ss.ScoreHuman
 				sumGate += ss.ScoreGate
 				sumPerf += ss.ScorePerf
+				sumSpeed += ss.ScoreSpeed
+				sumOrch += ss.ScoreOrch
 				sumCompletedTotal += ss.Score
 			}
 			sceneScores = append(sceneScores, ss)
 		}
 
-		// Handle custom tasks outside canonical v1.0 when viewing All Scenes
+		// Handle custom tasks outside canonical scenes when viewing All Scenes
 		if completedCount == 0 && len(agg.byScene) > 0 {
 			for tid, sa := range agg.byScene {
 				if activeSceneSet[tid] || sa.runs == 0 {
 					continue
 				}
-				passed, gate, perf, _ := evalTechScore(sa.bestRun.Eval)
-				_ = passed
+				sceneV2 := isV2Row || (sa.bestRun != nil && sa.bestRun.Meta.SuiteVersion == tasks.SuiteVersionV2)
+				passed, gate, perf, _ := evalTechScoreForSuite(sa.bestRun.Eval, sceneV2)
+				var sp, oc int
+				if sceneV2 && sa.bestRun != nil {
+					sp, oc = computeV2SpeedOrchScore(passed, sa.bestRun.Meta.WallSeconds, sa.bestRun.Meta.Orchestration)
+				}
 				var avgTier, foolPct float64
 				if sa.tierN > 0 {
 					avgTier = sa.tierSum / float64(sa.tierN)
@@ -1452,13 +1514,15 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				if sa.foolTotal > 0 {
 					foolPct = (float64(sa.fooledCount) / float64(sa.foolTotal)) * 100.0
 				}
-				craft, turing := computeHumanScoreV2(sa.tierN, avgTier, sa.arenaWins, sa.arenaLosses, sa.arenaTies, r.Rating, sa.foolTotal, foolPct)
+				craft, turing := computeHumanScoreForSuite(sceneV2, sa.tierN, avgTier, sa.arenaWins, sa.arenaLosses, sa.arenaTies, r.Rating, sa.foolTotal, foolPct)
 				sumGate += gate
 				sumPerf += perf
 				sumCraft += craft
 				sumTuring += turing
 				sumHuman += craft + turing
-				sumCompletedTotal += gate + perf + craft + turing
+				sumSpeed += sp
+				sumOrch += oc
+				sumCompletedTotal += gate + perf + craft + turing + sp + oc
 				completedCount++
 				lastCompletedTask = tid
 			}
@@ -1467,6 +1531,22 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		if bestWallN > 0 {
 			r.TotalWallS = math.Round(bestWallSum*10) / 10
 			r.AvgWallS = math.Round((bestWallSum/float64(bestWallN))*10) / 10
+		}
+		if maxSuiteWallS > 0 {
+			r.SuiteWallS = math.Round(maxSuiteWallS*10) / 10
+			if r.TotalWallS > 0 {
+				r.ParallelSpeedup = math.Round((r.TotalWallS/r.SuiteWallS)*100) / 100
+			}
+		}
+		if subN > 0 {
+			r.AvgSubagents = math.Round((subSum/float64(subN))*10) / 10
+		}
+		r.MaxParallelSubagents = maxParSub
+		if modN > 0 {
+			r.AvgModularFiles = math.Round((modSum/float64(modN))*10) / 10
+		}
+		if tokSN > 0 {
+			r.EffectiveTokPerSec = math.Round((tokSSum/float64(tokSN))*10) / 10
 		}
 		if bestCostN > 0 {
 			r.TotalCostUSD = math.Round(bestCostSum*10000) / 10000
@@ -1494,7 +1574,9 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			r.ScoreHuman = r.ScoreCraft + r.ScoreTuring
 			r.ScoreGate = int(math.Round(float64(sumGate) / denom))
 			r.ScorePerf = int(math.Round(float64(sumPerf) / denom))
-			r.Score = r.ScoreHuman + r.ScoreGate + r.ScorePerf
+			r.ScoreSpeed = int(math.Round(float64(sumSpeed) / denom))
+			r.ScoreOrch = int(math.Round(float64(sumOrch) / denom))
+			r.Score = r.ScoreHuman + r.ScoreGate + r.ScorePerf + r.ScoreSpeed + r.ScoreOrch
 		} else {
 			computeRealismScore(&r)
 		}
@@ -1507,19 +1589,28 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 
 	// Add Reality reference row when real camera takes or real votes exist
 	if len(realTakes) > 0 || realClipVotes > 0 {
+		refV2 := suiteFilter == tasks.SuiteVersionV2
+		refGate, refPerf, refCraft, refTuring, refSpeed, refOrch := 2500, 1500, 3000, 3000, 0, 0
+		if refV2 {
+			refGate, refPerf, refCraft, refTuring, refSpeed, refOrch = 2000, 1500, 2500, 2500, 900, 600
+		}
 		realSceneScores := make([]SceneScore, 0, len(activeScenes))
 		for _, sm := range activeScenes {
 			realSceneScores = append(realSceneScores, SceneScore{
-				ID:         sm.ID,
-				Label:      sm.Label,
-				Tier:       sm.Tier,
-				Completed:  true,
-				Score:      10000,
-				ScoreHuman: 6000,
-				ScoreGate:  2500,
-				ScorePerf:  1500,
-				Passed:     true,
-				Realtime:   true,
+				ID:          sm.ID,
+				Label:       sm.Label,
+				Tier:        sm.Tier,
+				Completed:   true,
+				Score:       10000,
+				ScoreHuman:  refCraft + refTuring,
+				ScoreCraft:  refCraft,
+				ScoreTuring: refTuring,
+				ScoreGate:   refGate,
+				ScorePerf:   refPerf,
+				ScoreSpeed:  refSpeed,
+				ScoreOrch:   refOrch,
+				Passed:      true,
+				Realtime:    true,
 			})
 		}
 		rr := LeaderboardRow{
@@ -1559,11 +1650,13 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		if t, ok := btCounts[realitySysKey]; ok {
 			rr.Wins, rr.Losses, rr.Ties, rr.BothBad, rr.Votes = t.Wins, t.Losses, t.Ties, t.BothBad, t.Total()
 		}
-		rr.ScoreGate = 2500
-		rr.ScorePerf = 1500
-		rr.ScoreCraft = 3000
-		rr.ScoreTuring = 3000
-		rr.ScoreHuman = 6000
+		rr.ScoreGate = refGate
+		rr.ScorePerf = refPerf
+		rr.ScoreCraft = refCraft
+		rr.ScoreTuring = refTuring
+		rr.ScoreHuman = refCraft + refTuring
+		rr.ScoreSpeed = refSpeed
+		rr.ScoreOrch = refOrch
 		rr.Score = 10000
 		rows = append(rows, rr)
 	}
@@ -1717,7 +1810,26 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 		row.FoolingCILow = roundPct(lo)
 		row.FoolingCIHigh = roundPct(hi)
 	}
-	computeRealismScore(&row)
+	isV2Run := b.Meta.SuiteVersion == tasks.SuiteVersionV2
+	if isV2Run {
+		passed, gate, perf, _ := evalTechScoreForSuite(b.Eval, true)
+		sp, oc := computeV2SpeedOrchScore(passed, b.Meta.WallSeconds, b.Meta.Orchestration)
+		foolTot := row.FoolingTotal
+		if foolTot == 0 {
+			foolTot = row.RealityVotes
+		}
+		craft, turing := computeHumanScoreForSuite(true, row.TierVotes, row.AvgRealismTier, row.Wins, row.Losses, row.Ties, row.Rating, foolTot, row.FoolingRate)
+		row.ScoreGate = gate
+		row.ScorePerf = perf
+		row.ScoreCraft = craft
+		row.ScoreTuring = turing
+		row.ScoreHuman = craft + turing
+		row.ScoreSpeed = sp
+		row.ScoreOrch = oc
+		row.Score = gate + perf + craft + turing + sp + oc
+	} else {
+		computeRealismScore(&row)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"meta":  b.Meta,
 		"eval":  b.Eval,
@@ -1729,6 +1841,8 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 			"turing":           row.ScoreTuring,
 			"gate":             row.ScoreGate,
 			"perf":             row.ScorePerf,
+			"speed":            row.ScoreSpeed,
+			"orch":             row.ScoreOrch,
 			"avg_realism_tier": row.AvgRealismTier,
 			"tier_votes":       row.TierVotes,
 			"fooling_rate":     row.FoolingRate,
@@ -1851,13 +1965,109 @@ func inferProvider(harness, model string, isLocal bool) string {
 	}
 }
 
+// computeHumanScoreForSuite computes (Craft, Turing) for v1.0 (0..3,000 + 0..3,000 = 6,000)
+// or v2.0 (0..2,500 + 0..2,500 = 5,000), preserving v1.0 identically.
+func computeHumanScoreForSuite(
+	isV2 bool,
+	tierVotes int, avgTier float64,
+	arenaWins, arenaLosses, arenaTies int, ratingVal float64,
+	foolTotal int, foolingRate float64,
+) (craft int, turing int) {
+	c, t := computeHumanScoreV2(tierVotes, avgTier, arenaWins, arenaLosses, arenaTies, ratingVal, foolTotal, foolingRate)
+	if !isV2 {
+		return c, t
+	}
+	c2 := int(math.Round(float64(c) * 2500.0 / 3000.0))
+	t2 := int(math.Round(float64(t) * 2500.0 / 3000.0))
+	if c2 > 2500 {
+		c2 = 2500
+	}
+	if t2 > 2500 {
+		t2 = 2500
+	}
+	return c2, t2
+}
+
+// computeV2SpeedOrchScore computes Suite v2.0 Delivery Speed (0–900) and Parallel Swarm
+// Orchestration (0–600) points. Strictly returns (0, 0) if the technical conformance gate failed
+// so models can never game speed by submitting broken or empty scenes quickly.
+func computeV2SpeedOrchScore(passed bool, wallS float64, orch *runstore.OrchestrationInfo) (speed int, orchPts int) {
+	if !passed {
+		return 0, 0
+	}
+	// Delivery Speed (0–900): smooth log curve from <=3 min (180s -> 900) to >=45 min (2700s -> 0).
+	if wallS > 0 {
+		const minS = 180.0
+		const maxS = 2700.0
+		if wallS <= minS {
+			speed = 900
+		} else if wallS < maxS {
+			frac := 1.0 - math.Log(wallS/minS)/math.Log(maxS/minS)
+			if frac < 0 {
+				frac = 0
+			}
+			if frac > 1 {
+				frac = 1
+			}
+			speed = int(math.Round(frac * 900.0))
+		}
+	}
+	if orch == nil {
+		return speed, 0
+	}
+	// Parallel Subagents (0–400)
+	subPts := 0
+	switch {
+	case orch.MaxParallelSubagents >= 4:
+		subPts = 400
+	case orch.MaxParallelSubagents == 3:
+		subPts = 275
+	case orch.MaxParallelSubagents == 2:
+		subPts = 150
+	case orch.SubagentsSpawned >= 2:
+		subPts = orch.SubagentsSpawned * 50
+		if subPts > 150 {
+			subPts = 150
+		}
+	case orch.SubagentsSpawned == 1:
+		subPts = 50
+	}
+	// Modular Architecture (0–100)
+	modPts := 0
+	if orch.ModularFilesCreated >= 3 {
+		modPts = 100
+	} else if orch.ModularFilesCreated == 2 {
+		modPts = 50
+	}
+	// Parallel Execution & Suite Concurrency (0–100)
+	parPts := 0
+	if orch.SuiteConcurrency >= 4 || orch.ParallelToolBatches >= 3 {
+		parPts = 100
+	} else if orch.SuiteConcurrency >= 2 || orch.ParallelToolBatches >= 2 {
+		parPts = 50
+	}
+	orchPts = subPts + modPts + parPts
+	if orchPts > 600 {
+		orchPts = 600
+	}
+	return speed, orchPts
+}
+
 func evalTechScore(ev *runstore.EvalReport) (passed bool, gate int, perf int, avgFPS float64) {
+	return evalTechScoreForSuite(ev, false)
+}
+
+func evalTechScoreForSuite(ev *runstore.EvalReport, isV2 bool) (passed bool, gate int, perf int, avgFPS float64) {
 	if ev == nil {
 		return false, 0, 0, 0
 	}
 	passed = ev.Passed
 	if passed {
-		gate = 2500
+		if isV2 {
+			gate = 2000
+		} else {
+			gate = 2500
+		}
 	}
 	avgFPS = ev.AvgFPS
 	if !ev.SoftwareGL {

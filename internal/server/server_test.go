@@ -737,3 +737,133 @@ func TestSystemKeyMergesRedundantEffortSuffix(t *testing.T) {
 		t.Fatalf("expected distinct efforts to stay separate: %q vs %q", c.SystemKey(), d.SystemKey())
 	}
 }
+
+func TestSuiteV2SpeedOrchestrationScoringAndIsolation(t *testing.T) {
+	store, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := true
+	seed := func(suiteVer, model string, passed bool, wallS float64, orch *runstore.OrchestrationInfo) string {
+		id, dir, err := store.NewRunDir("r-rain-window", "omp", model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveMeta(dir, runstore.RunMeta{
+			ID:            id,
+			Task:          "r-rain-window",
+			SuiteVersion:  suiteVer,
+			User:          "tester",
+			Harness:       "omp",
+			Model:         model,
+			StartedAt:     time.Now().UTC(),
+			EndedAt:       time.Now().UTC(),
+			WallSeconds:   wallS,
+			Orchestration: orch,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveEval(dir, runstore.EvalReport{
+			RunID:        id,
+			Task:         "r-rain-window",
+			SuiteVersion: suiteVer,
+			Passed:       passed,
+			AvgFPS:       60.0,
+			Realtime:     &rt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	seed("1.0", "model-v1-baseline", true, 180.0, nil)
+	v2PassID := seed("2.0", "model-v2-swarm-pass", true, 180.0, &runstore.OrchestrationInfo{
+		SuiteID:              "suite-test",
+		SuiteConcurrency:     5,
+		SuiteWallSeconds:     210.0,
+		SubagentsSpawned:     4,
+		MaxParallelSubagents: 4,
+		ParallelToolBatches:  3,
+		ModularFilesCreated:  5,
+		EffectiveTokPerSec:   142.5,
+		Source:               "omp",
+	})
+	seed("2.0", "model-v2-fast-fail", false, 45.0, &runstore.OrchestrationInfo{
+		SuiteID:              "suite-fail",
+		SuiteConcurrency:     5,
+		SubagentsSpawned:     4,
+		MaxParallelSubagents: 4,
+		ParallelToolBatches:  3,
+		ModularFilesCreated:  4,
+		Source:               "omp",
+	})
+
+	srv := server.New(server.Options{Store: store})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. v1.0 leaderboard is strictly isolated & uses frozen v1.0 weights (Gate=2500, Perf=1500, Speed=0, Orch=0)
+	resp1, err := http.Get(ts.URL + "/api/v1/leaderboard?suite=1.0&task=r-rain-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lb1 struct {
+		SuiteVersions []string                `json:"suite_versions"`
+		Rows          []server.LeaderboardRow `json:"rows"`
+	}
+	_ = json.NewDecoder(resp1.Body).Decode(&lb1)
+	_ = resp1.Body.Close()
+	if len(lb1.Rows) != 1 || lb1.Rows[0].Model != "model-v1-baseline" {
+		t.Fatalf("v1.0 isolation failed: %+v", lb1.Rows)
+	}
+	if lb1.Rows[0].ScoreGate != 2500 || lb1.Rows[0].ScorePerf != 1500 || lb1.Rows[0].ScoreSpeed != 0 || lb1.Rows[0].ScoreOrch != 0 || lb1.Rows[0].Score != 4000 {
+		t.Fatalf("v1.0 scoring drifted: %+v", lb1.Rows[0])
+	}
+
+	// 2. v2.0 leaderboard awards Gate=2000 + Perf=1500 + Speed=900 + Orch=600 = 5000 on pass, and 0 Speed/Orch on fail!
+	resp2, err := http.Get(ts.URL + "/api/v1/leaderboard?suite=2.0&task=r-rain-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lb2 struct {
+		Rows []server.LeaderboardRow `json:"rows"`
+	}
+	_ = json.NewDecoder(resp2.Body).Decode(&lb2)
+	_ = resp2.Body.Close()
+	if len(lb2.Rows) != 2 {
+		t.Fatalf("expected 2 v2.0 rows, got %d", len(lb2.Rows))
+	}
+	passRow := lb2.Rows[0]
+	failRow := lb2.Rows[1]
+	if passRow.Model != "model-v2-swarm-pass" || passRow.ScoreGate != 2000 || passRow.ScorePerf != 1500 ||
+		passRow.ScoreSpeed != 900 || passRow.ScoreOrch != 600 || passRow.Score != 5000 {
+		t.Fatalf("unexpected v2.0 passing row score: %+v", passRow)
+	}
+	if passRow.AvgSubagents != 4 || passRow.MaxParallelSubagents != 4 || passRow.AvgModularFiles != 5 || passRow.SuiteWallS != 210 {
+		t.Fatalf("unexpected v2.0 orchestration telemetry: %+v", passRow)
+	}
+	if failRow.Model != "model-v2-fast-fail" || failRow.ScoreGate != 0 || failRow.ScoreSpeed != 0 || failRow.ScoreOrch != 0 {
+		t.Fatalf("failing v2.0 run must receive 0 speed & 0 orchestration points, got: %+v", failRow)
+	}
+
+	// 3. RunDetail exposes v2.0 speed & orch breakdown
+	detResp, err := http.Get(ts.URL + "/api/v1/runs/" + v2PassID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var det struct {
+		Score struct {
+			Total int `json:"total"`
+			Gate  int `json:"gate"`
+			Perf  int `json:"perf"`
+			Speed int `json:"speed"`
+			Orch  int `json:"orch"`
+		} `json:"score"`
+	}
+	_ = json.NewDecoder(detResp.Body).Decode(&det)
+	_ = detResp.Body.Close()
+	if det.Score.Total != 5000 || det.Score.Gate != 2000 || det.Score.Speed != 900 || det.Score.Orch != 600 {
+		t.Fatalf("unexpected v2 RunDetail score: %+v", det.Score)
+	}
+}

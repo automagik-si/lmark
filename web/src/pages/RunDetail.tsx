@@ -147,6 +147,16 @@ export function RunDetail({ runID, onBack }: Props) {
                 {ev?.avg_fps ? `${Math.round(ev.avg_fps)} fps${ev.realtime ? " (Smooth)" : ""}` : "—"}
               </strong>
             </div>
+            {(meta.suite_version === "2.0" || (meta.orchestration?.subagents_spawned ?? 0) > 0) && (
+              <div className="kv-item">
+                <span className="muted">Parallel Teamwork</span>
+                <strong>
+                  {(meta.orchestration?.max_parallel_subagents ?? 0) > 0
+                    ? `${meta.orchestration?.max_parallel_subagents} parallel helpers · ${meta.orchestration?.modular_files_created ?? 0} modules`
+                    : "Single agent"}
+                </strong>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -172,6 +182,23 @@ export function RunDetail({ runID, onBack }: Props) {
               <span className="muted">Tokens</span>
               <strong className="mono">{formatTokens(meta.usage?.total_tokens)}</strong>
             </div>
+            {meta.orchestration && (
+              <>
+                <div className="kv-item">
+                  <span className="muted">Subagents (Peak)</span>
+                  <strong className="mono">
+                    {meta.orchestration.subagents_spawned ?? 0} ({meta.orchestration.max_parallel_subagents ?? 0})
+                  </strong>
+                </div>
+                <div className="kv-item">
+                  <span className="muted">Modules / Tok/s</span>
+                  <strong className="mono">
+                    {meta.orchestration.modular_files_created ?? 0} /{" "}
+                    {meta.orchestration.effective_tok_per_s ? `${meta.orchestration.effective_tok_per_s.toFixed(1)}` : "—"}
+                  </strong>
+                </div>
+              </>
+            )}
             <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
               <span className="muted">Hardware</span>
               <strong className="mono" style={{ fontSize: 12 }}>

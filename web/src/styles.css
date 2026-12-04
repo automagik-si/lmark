@@ -632,6 +632,7 @@ tbody tr.reality-row {
 .seg-human { background: var(--accent); }
 .seg-gate  { background: var(--good); }
 .seg-perf  { background: var(--cyan); }
+.seg-speed { background: #a78bfa; }
 
 .score-sub {
   display: flex;
