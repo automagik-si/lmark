@@ -61,25 +61,28 @@ export function Methodology() {
         </div>
 
         <div className="proto-card">
-          <h3>5. Realism Score &amp; Equal-Weight Suite Index (0 – 10,000)</h3>
+          <h3>5. Honest Realism Score &amp; Equal-Weight Suite Index (0 – 10,000)</h3>
           <p>
-            Each scene is scored out of <strong>10,000 pts</strong> (anchored to <strong>Real Camera Footage = 10,000</strong>), and the overall <strong>All Scenes</strong> Suite Index is the equal-weight average across all 5 v1.0 scenes (20% = 2,000 pts each · unrun scenes count as 0 · duplicate runs use your best run per scene):
+            Each scene is scored out of <strong>10,000 pts</strong> (anchored to <strong>Real Camera Footage = 10,000</strong>), and <strong>All Scenes</strong> averages equally across all 5 v1.0 scenes (20% each · unrun = 0 · best run per scene):
           </p>
           <ul>
-            <li><strong>Human Realism (0 – 6,000 pts):</strong> single-clip Reality Test fooling rate up to the 50% indistinguishability ceiling (4,500 pts) + A/B Arena Elo / vs-Reality win rate (1,500 pts).</li>
-            <li><strong>Conformance Gate (0 – 2,500 pts):</strong> passing Zero-Asset, Rail, 4-probe Determinism, Counterfactual causality, Motion, and 4-angle Off-Rail 3D.</li>
+            <li><strong>Visual Realism Craft (0 – 3,000 pts):</strong> single-clip 1–5 Realism Ladder (0–2,000 pts) + blind A/B preference Elo (0–1,000 pts; losing never grants free points). Ranks relative CGI craft honestly even at 0% fooling.</li>
+            <li><strong>Reality Fooling / Turing Bonus (0 – 3,000 pts):</strong> earned <em>strictly</em> when a human explicitly marks tier <strong>5 · Fooled Me</strong> or checks the separate <em>&ldquo;actually looked real&rdquo;</em> box in A/B Compare (50% fooled = full 3,000 pts).</li>
+            <li><strong>Conformance Gate (0 – 2,500 pts):</strong> Zero-Asset, Rail, 4-probe Determinism, Counterfactual causality, Motion, and 4-angle Off-Rail 3D.</li>
             <li><strong>Real-Time Graphics (0 – 1,500 pts):</strong> hardware-verified FPS scaling (0–60 FPS = 1,200 pts) + Real-Time badge bonus (+300 pts; 0 if SwiftShader).</li>
           </ul>
         </div>
 
         <div className="proto-card">
-          <h3>6. Immutable Suite Versioning</h3>
+          <h3>6. Task Time, Cloud Cost &amp; Local Energy Telemetry</h3>
           <p>
-            Following the Artificial Analysis versioning standard, every run, vote, and leaderboard row is permanently stamped with <span className="mono">(suite_version, task_version, protocol_version)</span>.
+            Realism-Bench tracks the full efficiency frontier alongside visual quality — inspired by Artificial Analysis:
           </p>
           <ul>
-            <li><strong>v1.0 Active Ladder:</strong> Tier R (<span className="mono">r-rain-window</span>, <span className="mono">r-glass-counter</span>, <span className="mono">r-wet-lot</span>) + Tier C (<span className="mono">dusk-regatta</span>, <span className="mono">last-call</span>).</li>
-            <li>Future harder scenes (daylight human/foliage/wildlife) ship as <strong>v2.0+</strong> without mutating v1.0 scores.</li>
+            <li><strong>Time per Task:</strong> wall-clock duration (<span className="mono">wall_s</span>) from prompt dispatch to completion on every run.</li>
+            <li><strong>Cloud API Cost (USD):</strong> extracted from native harness session logs (<span className="mono">claude</span>, <span className="mono">omp</span>, <span className="mono">codex</span>) or transparent token pricing fallback — never fabricated.</li>
+            <li><strong>Local Model Energy (Wh &amp; W):</strong> live GPU/rig power integration via <span className="mono">nvidia-smi</span>, Linux RAPL, or remote <span className="mono">--power-cmd</span> plus vLLM <span className="mono">/metrics</span> token deltas and optional electricity cost (<span className="mono">--kwh-rate</span>).</li>
+            <li><strong>Immutable Suite v1.0:</strong> Tier R (<span className="mono">r-rain-window</span>, <span className="mono">r-glass-counter</span>, <span className="mono">r-wet-lot</span>) + Tier C (<span className="mono">dusk-regatta</span>, <span className="mono">last-call</span>).</li>
           </ul>
         </div>
       </div>

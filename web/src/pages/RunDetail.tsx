@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { RunBundle } from "../types";
-import { formatTime } from "../types";
+import { formatTime, formatTokens, formatUSD, formatWh } from "../types";
 
 interface Props {
   runID: string;
@@ -133,9 +133,9 @@ export function RunDetail({ runID, onBack }: Props) {
                 <div className="axis-fill seg-human" style={{ width: `${(score.human / 6000) * 100}%` }} />
               </div>
               <span className="muted mono">
-                {score.reality_votes > 0
-                  ? `${score.fooling_rate.toFixed(1)}% fooled (${score.fooling_ci_low.toFixed(0)}–${score.fooling_ci_high.toFixed(0)}% CI, n=${score.reality_votes})`
-                  : "Judge this clip on Reality Test to unlock"}
+                {(score.tier_votes ?? 0) > 0 || score.reality_votes > 0
+                  ? `Craft ${(score.craft ?? 0).toLocaleString()}/3k · Turing ${(score.turing ?? 0).toLocaleString()}/3k${score.avg_realism_tier ? ` · ${score.avg_realism_tier.toFixed(2)}/5` : ""} · ${score.fooling_rate.toFixed(1)}% fooled (n=${score.reality_votes})`
+                  : "Rate this clip on Human Eval or A/B Compare to unlock"}
               </span>
             </div>
 
@@ -245,6 +245,25 @@ export function RunDetail({ runID, onBack }: Props) {
               <span className="muted">Wall / Build</span>
               <strong className="mono">
                 {formatTime(meta.wall_s)} / {ev ? `${ev.build_s}s` : "—"}
+              </strong>
+            </div>
+            <div className="kv-item">
+              <span className="muted">{meta.energy?.energy_wh ? "Local Energy / Power" : "Cost / Tokens"}</span>
+              <strong className="mono">
+                {meta.energy?.energy_wh ? (
+                  <>
+                    ⚡ {formatWh(meta.energy.energy_wh)} ({meta.energy.avg_watts?.toFixed(0) ?? "—"}W · {formatUSD(meta.energy.electricity_usd)})
+                  </>
+                ) : meta.usage?.cost_usd ? (
+                  <>
+                    {formatUSD(meta.usage.cost_usd)} ({meta.usage.cost_source || "measured"})
+                    {meta.usage.total_tokens ? ` · ${formatTokens(meta.usage.total_tokens)} tok` : ""}
+                  </>
+                ) : meta.usage?.total_tokens ? (
+                  <>{formatTokens(meta.usage.total_tokens)} tok ({meta.usage.is_local ? "local" : "cloud"})</>
+                ) : (
+                  "—"
+                )}
               </strong>
             </div>
             <div className="kv-item">

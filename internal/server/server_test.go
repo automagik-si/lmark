@@ -521,3 +521,204 @@ func TestVoterDeduplicationStopsRepeatingAndMarksAllDone(t *testing.T) {
 		t.Fatalf("expected arena all_done=true after voting on all matchups, got %+v", pDone)
 	}
 }
+
+
+func TestHonestScoringCraftVsTuringAndTelemetry(t *testing.T) {
+	st, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rCloud := seedRun(t, st, "r-rain-window", "demo", "claude", "claude-sonnet-4", 60.0, 88.0)
+	rCloud.Meta.SuiteVersion = "1.0"
+	rCloud.Meta.WallSeconds = 600
+	rCloud.Meta.Usage = &runstore.UsageInfo{
+		InputTokens:  120000,
+		OutputTokens: 18000,
+		TotalTokens:  138000,
+		CostUSD:      1.25,
+		CostSource:   "harness",
+	}
+	if err := st.SaveMeta(rCloud.Dir, rCloud.Meta); err != nil {
+		t.Fatal(err)
+	}
+
+	rLocal := seedRun(t, st, "r-rain-window", "demo", "omp", "local/Qwen/Qwen4-35B-A3B", 55.0, 82.0)
+	rLocal.Meta.SuiteVersion = "1.0"
+	rLocal.Meta.WallSeconds = 420
+	rLocal.Meta.Usage = &runstore.UsageInfo{
+		InputTokens:    95000,
+		OutputTokens:   14000,
+		TotalTokens:    109000,
+		CostUSD:        0.0031,
+		CostSource:     "electricity",
+		IsLocal:        true,
+	}
+	rLocal.Meta.Energy = &runstore.EnergyInfo{
+		EnergyWh:       20.5,
+		AvgWatts:       175.7,
+		PeakWatts:      190.2,
+		Samples:        100,
+		KWhRateUSD:     0.15,
+		ElectricityUSD: 0.0031,
+		Source:         "power-cmd",
+	}
+	if err := st.SaveMeta(rLocal.Dir, rLocal.Meta); err != nil {
+		t.Fatal(err)
+	}
+
+	wfs, err := web.DistFS()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(server.Options{Store: st, WebFS: wfs, AllowSubmit: true})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. A/B Compare: pick Clip A as better craft, with BOTH fooled flags FALSE!
+	pResp, err := http.Get(ts.URL + "/api/v1/arena/pair?task=r-rain-window&voter=judge-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pair struct {
+		Available bool   `json:"available"`
+		PairID    string `json:"pair_id"`
+	}
+	_ = json.NewDecoder(pResp.Body).Decode(&pair)
+	_ = pResp.Body.Close()
+	if !pair.Available {
+		t.Fatal("expected available pair")
+	}
+
+	ab, _ := json.Marshal(map[string]any{
+		"pair_id":  pair.PairID,
+		"outcome":  "A",
+		"fooled_a": false,
+		"fooled_b": false,
+		"voter":    "judge-1",
+	})
+	avr, err := http.Post(ts.URL+"/api/v1/arena/vote", "application/json", bytes.NewReader(ab))
+	if err != nil || avr.StatusCode != 200 {
+		t.Fatalf("arena vote failed: %v %v", err, avr)
+	}
+	var avResp struct {
+		FooledA bool `json:"fooled_a"`
+		FooledB bool `json:"fooled_b"`
+		RevealA struct {
+			Meta struct {
+				Model string `json:"model"`
+			} `json:"meta"`
+		} `json:"reveal_a"`
+		RevealB struct {
+			Meta struct {
+				Model string `json:"model"`
+			} `json:"meta"`
+		} `json:"reveal_b"`
+	}
+	_ = json.NewDecoder(avr.Body).Decode(&avResp)
+	_ = avr.Body.Close()
+	winnerModel := avResp.RevealA.Meta.Model
+	loserModel := avResp.RevealB.Meta.Model
+
+	// 2. Single-Clip 1-5 Realism Ladder: rate BOTH clips as tier 3 (Good 3D / CG, NOT fooled!)
+	for step := 0; step < 2; step++ {
+		nr, _ := http.Get(ts.URL + "/api/v1/reality/next?task=r-rain-window&voter=judge-1")
+		var ch struct {
+			Available   bool   `json:"available"`
+			ChallengeID string `json:"challenge_id"`
+		}
+		_ = json.NewDecoder(nr.Body).Decode(&ch)
+		_ = nr.Body.Close()
+		if !ch.Available {
+			t.Fatalf("expected clip at step %d", step)
+		}
+		vb, _ := json.Marshal(map[string]any{
+			"challenge_id": ch.ChallengeID,
+			"realism_tier": 3,
+			"voter":        "judge-1",
+		})
+		vr, err := http.Post(ts.URL+"/api/v1/reality/vote", "application/json", bytes.NewReader(vb))
+		if err != nil || vr.StatusCode != 200 {
+			t.Fatalf("tier vote failed: %v %v", err, vr)
+		}
+		var vres struct {
+			Guess       string `json:"guess"`
+			RealismTier int    `json:"realism_tier"`
+			Correct     bool   `json:"correct"`
+		}
+		_ = json.NewDecoder(vr.Body).Decode(&vres)
+		_ = vr.Body.Close()
+		if vres.Guess != "ai" || vres.RealismTier != 3 || !vres.Correct {
+			t.Fatalf("tier 3 must record guess=ai, correct=true (not fooled), got %+v", vres)
+		}
+	}
+
+	// 3. Query leaderboard for single scene and verify EVERY honest invariant!
+	lbResp, err := http.Get(ts.URL + "/api/v1/leaderboard?suite=1.0&task=r-rain-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lb struct {
+		Rows []struct {
+			Model          string  `json:"model"`
+			Provider       string  `json:"provider"`
+			IsLocal        bool    `json:"is_local"`
+			ScoreCraft     int     `json:"score_craft"`
+			ScoreTuring    int     `json:"score_turing"`
+			AvgRealismTier float64 `json:"avg_realism_tier"`
+			FoolingRate    float64 `json:"fooling_rate"`
+			FooledCount    int     `json:"fooled_count"`
+			Wins           int     `json:"wins"`
+			Losses         int     `json:"losses"`
+			AvgCostUSD     float64 `json:"avg_cost_usd"`
+			HasCost        bool    `json:"has_cost"`
+			AvgEnergyWh    float64 `json:"avg_energy_wh"`
+			HasEnergy      bool    `json:"has_energy"`
+		} `json:"rows"`
+	}
+	_ = json.NewDecoder(lbResp.Body).Decode(&lb)
+	_ = lbResp.Body.Close()
+	if len(lb.Rows) != 2 {
+		t.Fatalf("expected 2 rows, got %d", len(lb.Rows))
+	}
+	byModel := map[string]int{}
+	for i, r := range lb.Rows {
+		byModel[r.Model] = i
+		// Neither model should EVER have fooling > 0 or Turing > 0!
+		if r.FoolingRate != 0 || r.FooledCount != 0 || r.ScoreTuring != 0 {
+			t.Fatalf("model %s wrongly marked fooled: rate=%.1f count=%d turing=%d", r.Model, r.FoolingRate, r.FooledCount, r.ScoreTuring)
+		}
+		if r.AvgRealismTier != 3.0 {
+			t.Fatalf("model %s expected avg_realism_tier=3.0, got %.2f", r.Model, r.AvgRealismTier)
+		}
+	}
+	winRow := lb.Rows[byModel[winnerModel]]
+	loseRow := lb.Rows[byModel[loserModel]]
+	if winRow.ScoreCraft <= loseRow.ScoreCraft {
+		t.Fatalf("A/B winner (%d) should have higher craft score than loser (%d)", winRow.ScoreCraft, loseRow.ScoreCraft)
+	}
+	// Loser has 0 wins & 1 loss, so craft must come ONLY from tier 3 (=1000 pts), zero free arena points!
+	if loseRow.ScoreCraft != 1000 {
+		t.Fatalf("loser expected exactly 1000 craft pts (tier 3 only, 0 from losing A/B), got %d", loseRow.ScoreCraft)
+	}
+
+	cloudRow := lb.Rows[byModel["claude-sonnet-4"]]
+	localRow := lb.Rows[byModel["local/Qwen/Qwen4-35B-A3B"]]
+	if cloudRow.Provider != "Anthropic" || cloudRow.IsLocal || !cloudRow.HasCost || cloudRow.AvgCostUSD != 1.25 {
+		t.Fatalf("unexpected cloud telemetry row: %+v", cloudRow)
+	}
+	if localRow.Provider != "Alibaba" || !localRow.IsLocal || !localRow.HasEnergy || localRow.AvgEnergyWh != 20.5 {
+		t.Fatalf("unexpected local telemetry row: %+v", localRow)
+	}
+
+	// 4. Verify deployment=local filter returns only the local model
+	locResp, _ := http.Get(ts.URL + "/api/v1/leaderboard?suite=1.0&deployment=local")
+	var locLB struct {
+		Rows []struct{ Model string `json:"model"` } `json:"rows"`
+	}
+	_ = json.NewDecoder(locResp.Body).Decode(&locLB)
+	_ = locResp.Body.Close()
+	if len(locLB.Rows) != 1 || locLB.Rows[0].Model != "local/Qwen/Qwen4-35B-A3B" {
+		t.Fatalf("deployment=local filter failed: %+v", locLB.Rows)
+	}
+}

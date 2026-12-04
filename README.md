@@ -56,10 +56,13 @@ realism-bench check                          # run full Zero-Asset + tile determ
 realism-bench run r-rain-window --harness agy --model gemini-3-pro --effort high --yolo
 realism-bench run last-call     --harness custom --cmd 'my-agent --prompt {prompt}'
 
+# Local model with live GPU power integration (Wh / W) and vLLM /metrics token tracking
+realism-bench run all --sequential --headless --harness omp --profile qwen4 --model local/Qwen4-35B-A3B --local --power-cmd "nvidia-smi --query-gpu=power.draw --format=csv,noheader,nounits"
+
 # Re-evaluate, capture deterministic frame-by-frame BT.709 showcase.mp4 + segments + separate FPS pass
 realism-bench eval <run-id>
 
-# Launch local Reality Test (/), Blind A/B Arena (/arena), Leaderboard (/leaderboard), Protocol (/methodology)
+# Launch local Leaderboard & Analytics (/), Blind A/B Compare (/arena), Human Eval 1–5 (/eval), Protocol (/methodology)
 realism-bench view
 
 # Submit evaluated run + media to Realism-Bench server

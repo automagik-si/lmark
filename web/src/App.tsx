@@ -6,31 +6,31 @@ import { RealityTest } from "./pages/RealityTest";
 import { RunDetail } from "./pages/RunDetail";
 
 type Route =
-  | { page: "reality" }
-  | { page: "arena"; task: string }
   | { page: "leaderboard" }
+  | { page: "arena"; task: string }
+  | { page: "eval" }
   | { page: "methodology" }
   | { page: "run"; id: string };
 
 function parseLocation(): Route {
   const p = window.location.pathname.replace(/\/+$/, "") || "/";
   if (p === "/arena") return { page: "arena", task: "" };
-  if (p === "/leaderboard") return { page: "leaderboard" };
+  if (p === "/eval" || p === "/reality") return { page: "eval" };
   if (p === "/methodology") return { page: "methodology" };
   if (p.startsWith("/runs/")) {
     return { page: "run", id: decodeURIComponent(p.slice("/runs/".length)) };
   }
-  return { page: "reality" };
+  return { page: "leaderboard" };
 }
 
 function routePath(r: Route): string {
   switch (r.page) {
-    case "reality":
+    case "leaderboard":
       return "/";
     case "arena":
       return "/arena";
-    case "leaderboard":
-      return "/leaderboard";
+    case "eval":
+      return "/eval";
     case "methodology":
       return "/methodology";
     case "run":
@@ -58,29 +58,29 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <div className="brand" onClick={() => navigate({ page: "reality" })}>
+        <div className="brand" onClick={() => navigate({ page: "leaderboard" })}>
           <span className="brand-mark">RB</span>
           <span>Realism-Bench</span>
-          <span className="brand-ver">v1.0</span>
+          <span className="brand-ver">v1.1</span>
         </div>
         <nav className="nav">
           <button
-            className={`nav-btn ${route.page === "reality" ? "active" : ""}`}
-            onClick={() => navigate({ page: "reality" })}
+            className={`nav-btn ${route.page === "leaderboard" ? "active" : ""}`}
+            onClick={() => navigate({ page: "leaderboard" })}
           >
-            Reality Test
+            Leaderboard &amp; Analytics
           </button>
           <button
             className={`nav-btn ${route.page === "arena" ? "active" : ""}`}
             onClick={() => navigate({ page: "arena", task: "" })}
           >
-            A/B Arena
+            A/B Compare
           </button>
           <button
-            className={`nav-btn ${route.page === "leaderboard" ? "active" : ""}`}
-            onClick={() => navigate({ page: "leaderboard" })}
+            className={`nav-btn ${route.page === "eval" ? "active" : ""}`}
+            onClick={() => navigate({ page: "eval" })}
           >
-            Leaderboard
+            Human Eval (1–5)
           </button>
           <button
             className={`nav-btn ${route.page === "methodology" ? "active" : ""}`}
@@ -92,12 +92,11 @@ export function App() {
       </header>
 
       <main className="main">
-        {route.page === "reality" && (
-          <RealityTest
+        {route.page === "leaderboard" && (
+          <Leaderboard
             onOpenRun={(id) => navigate({ page: "run", id })}
-            onOpenArena={() => navigate({ page: "arena", task: "" })}
-            onOpenLeaderboard={() => navigate({ page: "leaderboard" })}
-            onOpenMethodology={() => navigate({ page: "methodology" })}
+            onOpenArena={(task) => navigate({ page: "arena", task })}
+            onOpenEval={() => navigate({ page: "eval" })}
           />
         )}
         {route.page === "arena" && (
@@ -105,13 +104,15 @@ export function App() {
             initialTask={route.task}
             onOpenRun={(id) => navigate({ page: "run", id })}
             onOpenLeaderboard={() => navigate({ page: "leaderboard" })}
-            onOpenReality={() => navigate({ page: "reality" })}
+            onOpenReality={() => navigate({ page: "eval" })}
           />
         )}
-        {route.page === "leaderboard" && (
-          <Leaderboard
+        {route.page === "eval" && (
+          <RealityTest
             onOpenRun={(id) => navigate({ page: "run", id })}
-            onOpenArena={(task) => navigate({ page: "arena", task })}
+            onOpenArena={() => navigate({ page: "arena", task: "" })}
+            onOpenLeaderboard={() => navigate({ page: "leaderboard" })}
+            onOpenMethodology={() => navigate({ page: "methodology" })}
           />
         )}
         {route.page === "methodology" && <Methodology />}

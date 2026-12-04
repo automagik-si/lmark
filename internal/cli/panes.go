@@ -39,20 +39,26 @@ func writePaneSummaryIfActive(res paneResultSummary) {
 }
 
 type SuitePaneOpts struct {
-	Harness    string
-	Profile    string
-	Model      string
-	Effort     string
-	User       string
-	CustomCmd  string
-	Yolo       bool
-	Headless   bool
-	DisableHUD bool
-	NoEval     bool
-	NoSubmit   bool
-	ForceSub   bool
-	VideoSec   int
-	Spawner    string // auto | tmux | wezterm | kitty | iterm | terminal | ghostty
+	Harness     string
+	Profile     string
+	Model       string
+	Effort      string
+	User        string
+	CustomCmd   string
+	Yolo        bool
+	Headless    bool
+	DisableHUD  bool
+	NoEval      bool
+	NoSubmit    bool
+	ForceSub    bool
+	VideoSec    int
+	Spawner     string // auto | tmux | wezterm | kitty | iterm | terminal | ghostty
+	IsLocal     bool
+	CostUSD     float64
+	PowerCmd    string
+	Watts       float64
+	KWhRate     float64
+	VLLMMetrics string
 }
 
 type PaneJob struct {
@@ -122,6 +128,24 @@ func BuildPaneJobs(sceneIDs []string, opts SuitePaneOpts) []PaneJob {
 		}
 		if opts.VideoSec > 0 {
 			args = append(args, "--video-seconds", fmt.Sprintf("%d", opts.VideoSec))
+		}
+		if opts.IsLocal {
+			args = append(args, "--local")
+		}
+		if opts.CostUSD > 0 {
+			args = append(args, "--cost-usd", fmt.Sprintf("%.5f", opts.CostUSD))
+		}
+		if opts.PowerCmd != "" {
+			args = append(args, "--power-cmd", opts.PowerCmd)
+		}
+		if opts.Watts > 0 {
+			args = append(args, "--watts", fmt.Sprintf("%.2f", opts.Watts))
+		}
+		if opts.KWhRate > 0 && opts.KWhRate != 0.15 {
+			args = append(args, "--kwh-rate", fmt.Sprintf("%.4f", opts.KWhRate))
+		}
+		if opts.VLLMMetrics != "" {
+			args = append(args, "--vllm-metrics", opts.VLLMMetrics)
 		}
 		jobs = append(jobs, PaneJob{
 			SceneID: id,

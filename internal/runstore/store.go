@@ -24,6 +24,30 @@ type HardwareInfo struct {
 	GPUVRAM string `json:"gpu_vram,omitempty"`
 }
 
+// UsageInfo records token volume and monetary cost for a run (measured from harness logs,
+// vLLM /metrics deltas, pricing table fallback, or local electricity estimate).
+type UsageInfo struct {
+	InputTokens       int64   `json:"input_tokens,omitempty"`
+	CachedInputTokens int64   `json:"cached_input_tokens,omitempty"`
+	OutputTokens      int64   `json:"output_tokens,omitempty"`
+	ReasoningTokens   int64   `json:"reasoning_tokens,omitempty"`
+	TotalTokens       int64   `json:"total_tokens,omitempty"`
+	CostUSD           float64 `json:"cost_usd,omitempty"`
+	CostSource        string  `json:"cost_source,omitempty"` // "harness" | "pricing_table" | "electricity" | "manual"
+	IsLocal           bool    `json:"is_local,omitempty"`
+}
+
+// EnergyInfo records electrical power and energy spent during a run (primarily for local models).
+type EnergyInfo struct {
+	EnergyWh       float64 `json:"energy_wh,omitempty"`
+	AvgWatts       float64 `json:"avg_watts,omitempty"`
+	PeakWatts      float64 `json:"peak_watts,omitempty"`
+	Samples        int     `json:"samples,omitempty"`
+	KWhRateUSD     float64 `json:"kwh_rate_usd,omitempty"`
+	ElectricityUSD float64 `json:"electricity_usd,omitempty"`
+	Source         string  `json:"source,omitempty"` // "nvidia-smi" | "rapl" | "hwmon" | "power-cmd" | "manual"
+}
+
 type RunMeta struct {
 	ID               string       `json:"id"`
 	Task             string       `json:"task"`
@@ -47,6 +71,8 @@ type RunMeta struct {
 	SourceLOC        int          `json:"source_loc"`
 	Commits          int          `json:"commits"`
 	Hardware         HardwareInfo `json:"hardware"`
+	Usage            *UsageInfo   `json:"usage,omitempty"`
+	Energy           *EnergyInfo  `json:"energy,omitempty"`
 	SubmittedURL     string       `json:"submitted_url,omitempty"`
 }
 
@@ -178,6 +204,8 @@ type JudgeReport struct {
 }
 
 // VoteRecord stores a blind pairwise Arena vote (Model A vs Model B or Model vs Reality).
+// Outcome reflects relative visual craft / closeness to photorealism only; FooledA / FooledB
+// are explicit, opt-in flags indicating a clip actually fooled the judge for real camera footage.
 type VoteRecord struct {
 	ID           string    `json:"id"`
 	SuiteVersion string    `json:"suite_version,omitempty"`
@@ -188,11 +216,16 @@ type VoteRecord struct {
 	IsRealA      bool      `json:"is_real_a,omitempty"`
 	IsRealB      bool      `json:"is_real_b,omitempty"`
 	Outcome      string    `json:"outcome"` // "A" | "B" | "tie" | "both_bad"
+	FooledA      bool      `json:"fooled_a,omitempty"`
+	FooledB      bool      `json:"fooled_b,omitempty"`
 	Voter        string    `json:"voter"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
-// RealityVote stores a single-clip Reality Test judgment from the homepage (/).
+// RealityVote stores a single-clip human realism evaluation (1-5 Realism Ladder).
+// RealismTier: 1=Broken/Abstract, 2=Early CGI/Game, 3=Good 3D/Cinematic CG,
+// 4=Uncanny/Almost Real, 5=Fooled Me (Indistinguishable from Real Camera).
+// Guess is "real" strictly when RealismTier == 5 (or legacy binary "real" vote).
 type RealityVote struct {
 	ID           string    `json:"id"`
 	SuiteVersion string    `json:"suite_version"`
@@ -200,7 +233,8 @@ type RealityVote struct {
 	Segment      string    `json:"segment,omitempty"`
 	ClipID       string    `json:"clip_id"` // run ID or real_take ID
 	IsReal       bool      `json:"is_real"`
-	Guess        string    `json:"guess"` // "real" | "ai"
+	Guess        string    `json:"guess"`                  // "real" | "ai"
+	RealismTier  int       `json:"realism_tier,omitempty"` // 1..5
 	WatchMs      int64     `json:"watch_ms"`
 	GiveawayCue  string    `json:"giveaway_cue,omitempty"`
 	GiveawayAtS  float64   `json:"giveaway_at_s,omitempty"`

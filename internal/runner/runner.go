@@ -21,16 +21,22 @@ import (
 )
 
 type RunRequest struct {
-	Task       tasks.Task
-	User       string
-	Harness    string
-	Profile    string
-	Model      string
-	Effort     string
-	Yolo       bool
-	Headless   bool
-	CustomCmd  string
-	DisableHUD bool
+	Task           tasks.Task
+	User           string
+	Harness        string
+	Profile        string
+	Model          string
+	Effort         string
+	Yolo           bool
+	Headless       bool
+	CustomCmd      string
+	DisableHUD     bool
+	IsLocal        bool
+	ManualCostUSD  float64
+	PowerCmd       string
+	ManualWatts    float64
+	KWhRateUSD     float64
+	VLLMMetricsURL string
 }
 
 // Execute prepares ~/.lmark/runs/<task>/<id>/workspace, runs the agent inside the HUD PTY,
@@ -98,6 +104,22 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 		return runstore.RunBundle{}, err
 	}
 
+	telOpts := TelemetryOpts{
+		Harness:         req.Harness,
+		Profile:         req.Profile,
+		Model:           modelLabel,
+		WorkDir:         workDir,
+		IsLocalOverride: req.IsLocal,
+		ManualCostUSD:   req.ManualCostUSD,
+		PowerCmd:        req.PowerCmd,
+		ManualWatts:     req.ManualWatts,
+		KWhRateUSD:      req.KWhRateUSD,
+		VLLMMetricsURL:  req.VLLMMetricsURL,
+	}
+	isLocal, vllmMetricsURL := DetectLocalEndpoint(telOpts)
+	vllmBefore := scrapeVLLMMetrics(vllmMetricsURL)
+	energyMon := StartEnergyMonitor(telOpts, isLocal)
+
 	var res hud.Result
 	if req.Harness == "manual" {
 		fmt.Printf("\nWorkspace ready: %s\n", workDir)
@@ -131,9 +153,14 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 			Env:        env,
 		})
 		if err != nil {
+			_ = energyMon.Stop(0)
 			return runstore.RunBundle{}, err
 		}
 	}
+
+	energyInfo := energyMon.Stop(res.WallS)
+	vllmAfter := scrapeVLLMMetrics(vllmMetricsURL)
+	usageInfo := CollectUsage(telOpts, res.StartedAt, res.EndedAt, isLocal, vllmBefore, vllmAfter, energyInfo)
 
 	files, loc, commits := collectWorkspaceStats(workDir)
 	meta.EndedAt = res.EndedAt.UTC()
@@ -142,6 +169,8 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 	meta.FilesChanged = files
 	meta.SourceLOC = loc
 	meta.Commits = commits
+	meta.Usage = usageInfo
+	meta.Energy = energyInfo
 	if err := store.SaveMeta(runDir, meta); err != nil {
 		return runstore.RunBundle{}, err
 	}

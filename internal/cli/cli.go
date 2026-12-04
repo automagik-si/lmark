@@ -180,9 +180,15 @@ func cmdRun(ctx context.Context, args []string) error {
 		yolo       = fs.Bool("yolo", true, "run coding agent with loose/auto-approve permissions inside the isolated workspace (--yolo=false to prompt)")
 		noHUD      = fs.Bool("no-hud", false, "disable live PTY status bar")
 		noEval     = fs.Bool("no-eval", false, "skip automatic post-run evaluation")
-		videoSec   = fs.Int("video-seconds", 0, "override showcase video capture duration (seconds)")
-		autoSubmit = fs.Bool("submit", false, "force cloud submission after eval (automatic by default when cloud_token is configured)")
-		noSubmit   = fs.Bool("no-submit", false, "disable automatic cloud submission after eval")
+		videoSec    = fs.Int("video-seconds", 0, "override showcase video capture duration (seconds)")
+		autoSubmit  = fs.Bool("submit", false, "force cloud submission after eval (automatic by default when cloud_token is configured)")
+		noSubmit    = fs.Bool("no-submit", false, "disable automatic cloud submission after eval")
+		isLocal     = fs.Bool("local", false, "mark this model as locally hosted (enables local energy sampling)")
+		costUSD     = fs.Float64("cost-usd", 0, "explicit run cost in USD (overrides automatic harness/pricing detection)")
+		powerCmd    = fs.String("power-cmd", "", "shell command returning live watts draw (e.g. remote nvidia-smi) for local energy integration")
+		manualWatts = fs.Float64("watts", 0, "measured average rig power draw in watts (for local energy Wh integration)")
+		kwhRate     = fs.Float64("kwh-rate", runner.DefaultKWhRateUSD, "electricity rate in USD/kWh for local energy cost estimate")
+		vllmMetrics = fs.String("vllm-metrics", "", "optional vLLM Prometheus /metrics URL for local token delta tracking")
 	)
 	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
@@ -243,20 +249,26 @@ func cmdRun(ctx context.Context, args []string) error {
 				sceneIDs = append(sceneIDs, t.ID)
 			}
 			paneOpts := SuitePaneOpts{
-				Harness:    h,
-				Profile:    strings.TrimSpace(*profile),
-				Model:      strings.TrimSpace(*model),
-				Effort:     strings.TrimSpace(*effort),
-				User:       u,
-				CustomCmd:  *customCmd,
-				Yolo:       *yolo,
-				Headless:   *headless,
-				DisableHUD: *noHUD,
-				NoEval:     *noEval,
-				NoSubmit:   *noSubmit,
-				ForceSub:   *autoSubmit,
-				VideoSec:   *videoSec,
-				Spawner:    *spawner,
+				Harness:     h,
+				Profile:     strings.TrimSpace(*profile),
+				Model:       strings.TrimSpace(*model),
+				Effort:      strings.TrimSpace(*effort),
+				User:        u,
+				CustomCmd:   *customCmd,
+				Yolo:        *yolo,
+				Headless:    *headless,
+				DisableHUD:  *noHUD,
+				NoEval:      *noEval,
+				NoSubmit:    *noSubmit,
+				ForceSub:    *autoSubmit,
+				VideoSec:    *videoSec,
+				Spawner:     *spawner,
+				IsLocal:     *isLocal,
+				CostUSD:     *costUSD,
+				PowerCmd:    strings.TrimSpace(*powerCmd),
+				Watts:       *manualWatts,
+				KWhRate:     *kwhRate,
+				VLLMMetrics: strings.TrimSpace(*vllmMetrics),
 			}
 			return SpawnParallelPanes(paneOpts, BuildPaneJobs(sceneIDs, paneOpts))
 		}
@@ -290,16 +302,22 @@ func cmdRun(ctx context.Context, args []string) error {
 				Scene: task.ID,
 			}
 			bundle, err := runner.Execute(ctx, store, runner.RunRequest{
-				Task:       task,
-				User:       u,
-				Harness:    h,
-				Profile:    strings.TrimSpace(*profile),
-				Model:      strings.TrimSpace(*model),
-				Effort:     strings.TrimSpace(*effort),
-				Yolo:       *yolo,
-				Headless:   *headless,
-				CustomCmd:  *customCmd,
-				DisableHUD: *noHUD,
+				Task:           task,
+				User:           u,
+				Harness:        h,
+				Profile:        strings.TrimSpace(*profile),
+				Model:          strings.TrimSpace(*model),
+				Effort:         strings.TrimSpace(*effort),
+				Yolo:           *yolo,
+				Headless:       *headless,
+				CustomCmd:      *customCmd,
+				DisableHUD:     *noHUD,
+				IsLocal:        *isLocal,
+				ManualCostUSD:  *costUSD,
+				PowerCmd:       strings.TrimSpace(*powerCmd),
+				ManualWatts:    *manualWatts,
+				KWhRateUSD:     *kwhRate,
+				VLLMMetricsURL: strings.TrimSpace(*vllmMetrics),
 			})
 			if err != nil {
 				summary.Error = err.Error()
@@ -319,8 +337,15 @@ func cmdRun(ctx context.Context, args []string) error {
 			time.Sleep(350 * time.Millisecond)
 			signal.Stop(sigDrain)
 
-			fmt.Printf("\n✓ Run saved: %s (wall: %.1fs, files: %d, LOC: %d)\n",
-				bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC)
+			extraTel := ""
+			if bundle.Meta.Usage != nil && bundle.Meta.Usage.CostUSD > 0 {
+				extraTel += fmt.Sprintf(", cost: $%.3f (%s)", bundle.Meta.Usage.CostUSD, bundle.Meta.Usage.CostSource)
+			}
+			if bundle.Meta.Energy != nil && bundle.Meta.Energy.EnergyWh > 0 {
+				extraTel += fmt.Sprintf(", energy: %.2f Wh (%.0fW avg, %s)", bundle.Meta.Energy.EnergyWh, bundle.Meta.Energy.AvgWatts, bundle.Meta.Energy.Source)
+			}
+			fmt.Printf("\n✓ Run saved: %s (wall: %.1fs, files: %d, LOC: %d%s)\n",
+				bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC, extraTel)
 
 			if (!*noEval || shouldSubmit) && !runner.HasWorkspaceChanges(filepath.Join(bundle.Dir, "workspace")) {
 				err := fmt.Errorf("agent exited (code %d, %.1fs) without modifying the starter scene — skipping eval & cloud submit",

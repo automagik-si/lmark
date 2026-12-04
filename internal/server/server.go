@@ -502,7 +502,8 @@ func (s *Server) handleRealityVote(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		ChallengeID string  `json:"challenge_id"`
-		Guess       string  `json:"guess"` // "real" | "ai"
+		Guess       string  `json:"guess"`        // "real" | "ai" (optional if realism_tier provided)
+		RealismTier int     `json:"realism_tier"` // 1..5 (5 = Fooled Me / Real Camera; 1..4 = AI/CGI levels)
 		WatchMs     int64   `json:"watch_ms"`
 		GiveawayCue string  `json:"giveaway_cue"`
 		GiveawayAtS float64 `json:"giveaway_at_s"`
@@ -513,9 +514,25 @@ func (s *Server) handleRealityVote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	guess := strings.ToLower(strings.TrimSpace(req.Guess))
-	if guess != "real" && guess != "ai" {
-		writeErr(w, http.StatusBadRequest, "guess must be 'real' or 'ai'")
-		return
+	tier := req.RealismTier
+	if tier != 0 {
+		if tier < 1 || tier > 5 {
+			writeErr(w, http.StatusBadRequest, "realism_tier must be 1..5")
+			return
+		}
+		if tier == 5 {
+			guess = "real"
+		} else {
+			guess = "ai"
+		}
+	} else {
+		if guess != "real" && guess != "ai" {
+			writeErr(w, http.StatusBadRequest, "guess must be 'real' or 'ai' (or provide realism_tier 1..5)")
+			return
+		}
+		if guess == "real" {
+			tier = 5
+		}
 	}
 
 	s.mu.Lock()
@@ -545,6 +562,7 @@ func (s *Server) handleRealityVote(w http.ResponseWriter, r *http.Request) {
 		ClipID:       ch.Clip.ClipID,
 		IsReal:       ch.Clip.IsReal,
 		Guess:        guess,
+		RealismTier:  tier,
 		WatchMs:      req.WatchMs,
 		GiveawayCue:  strings.TrimSpace(req.GiveawayCue),
 		GiveawayAtS:  req.GiveawayAtS,
@@ -558,14 +576,15 @@ func (s *Server) handleRealityVote(w http.ResponseWriter, r *http.Request) {
 
 	correct := (ch.Clip.IsReal && guess == "real") || (!ch.Clip.IsReal && guess == "ai")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"recorded":  true,
-		"vote_id":   rv.ID,
-		"guess":     guess,
-		"is_real":   ch.Clip.IsReal,
-		"correct":   correct,
-		"clip_id":   ch.Clip.ClipID,
-		"run":       ch.Clip.Run,
-		"real_take": ch.Clip.RealTake,
+		"recorded":     true,
+		"vote_id":      rv.ID,
+		"guess":        guess,
+		"realism_tier": tier,
+		"is_real":      ch.Clip.IsReal,
+		"correct":      correct,
+		"clip_id":      ch.Clip.ClipID,
+		"run":          ch.Clip.Run,
+		"real_take":    ch.Clip.RealTake,
 	})
 }
 
@@ -613,19 +632,26 @@ func activeScenesForFilter(taskFilter, tierFilter string, taskTiers map[string]s
 }
 
 type SceneScore struct {
-	ID         string  `json:"id"`
-	Label      string  `json:"label"`
-	Tier       string  `json:"tier,omitempty"`
-	Completed  bool    `json:"completed"`
-	Score      int     `json:"score"`
-	ScoreHuman int     `json:"score_human"`
-	ScoreGate  int     `json:"score_gate"`
-	ScorePerf  int     `json:"score_perf"`
-	Passed     bool    `json:"passed"`
-	AvgFPS     float64 `json:"avg_fps,omitempty"`
-	Realtime   bool    `json:"realtime"`
-	Runs       int     `json:"runs"`
-	RunID      string  `json:"run_id,omitempty"`
+	ID             string  `json:"id"`
+	Label          string  `json:"label"`
+	Tier           string  `json:"tier,omitempty"`
+	Completed      bool    `json:"completed"`
+	Score          int     `json:"score"`
+	ScoreHuman     int     `json:"score_human"`
+	ScoreCraft     int     `json:"score_craft"`
+	ScoreTuring    int     `json:"score_turing"`
+	ScoreGate      int     `json:"score_gate"`
+	ScorePerf      int     `json:"score_perf"`
+	Passed         bool    `json:"passed"`
+	AvgFPS         float64 `json:"avg_fps,omitempty"`
+	Realtime       bool    `json:"realtime"`
+	WallS          float64 `json:"wall_s,omitempty"`
+	CostUSD        float64 `json:"cost_usd,omitempty"`
+	EnergyWh       float64 `json:"energy_wh,omitempty"`
+	AvgRealismTier float64 `json:"avg_realism_tier,omitempty"`
+	TierVotes      int     `json:"tier_votes,omitempty"`
+	Runs           int     `json:"runs"`
+	RunID          string  `json:"run_id,omitempty"`
 }
 
 type LeaderboardRow struct {
@@ -641,14 +667,18 @@ type LeaderboardRow struct {
 	HarnessVersion string  `json:"harness_version,omitempty"`
 	Model          string  `json:"model"`
 	Effort         string  `json:"effort,omitempty"`
+	Provider       string  `json:"provider"`
+	IsLocal        bool    `json:"is_local,omitempty"`
 
 	// Headline Benchmark Score (0 – 10,000 pts)
 	// In single-scene mode: that scene's full 0–10,000 score.
 	// In All Scenes / Tier mode: equal-weight Suite Index across all active scenes (unrun scenes = 0).
-	Score      int `json:"score"`
-	ScoreHuman int `json:"score_human"` // 0 – 6,000 pts (Human Reality Test + A/B Arena)
-	ScoreGate  int `json:"score_gate"`  // 0 – 2,500 pts (Zero-Asset + Determinism + Counterfactual + 3D)
-	ScorePerf  int `json:"score_perf"`  // 0 – 1,500 pts (Hardware Real-Time FPS)
+	Score       int `json:"score"`
+	ScoreHuman  int `json:"score_human"`  // 0 – 6,000 pts (Visual Craft 3,000 + Fooled-Me Turing 3,000)
+	ScoreCraft  int `json:"score_craft"`  // 0 – 3,000 pts (1–5 Realism Rating 2,000 + A/B Preference 1,000)
+	ScoreTuring int `json:"score_turing"` // 0 – 3,000 pts (Strict Fooled-Me % up to 50% ceiling)
+	ScoreGate   int `json:"score_gate"`   // 0 – 2,500 pts (Zero-Asset + Determinism + Counterfactual + 3D)
+	ScorePerf   int `json:"score_perf"`   // 0 – 1,500 pts (Hardware Real-Time FPS)
 
 	// Equal-weight suite coverage & per-scene breakdown (R1..C2)
 	ScenesCompleted int          `json:"scenes_completed"`
@@ -656,7 +686,11 @@ type LeaderboardRow struct {
 	AvgSceneScore   int          `json:"avg_scene_score"`
 	SceneScores     []SceneScore `json:"scene_scores,omitempty"`
 
-	// Axis 3: Human Reality Judgment (Single-Clip + Pairwise vs Reality + Elo)
+	// Axis 3: Human Realism Judgment (Visual Craft 1–5 + A/B Elo + Strict Fooled-Me %)
+	AvgRealismTier  float64 `json:"avg_realism_tier,omitempty"` // 1.0–5.0 mean human realism ladder score
+	TierVotes       int     `json:"tier_votes,omitempty"`
+	FooledCount     int     `json:"fooled_count"`
+	FoolingTotal    int     `json:"fooling_total"`
 	FoolingRate     float64 `json:"fooling_rate"`
 	FoolingCILow    float64 `json:"fooling_ci_low"`
 	FoolingCIHigh   float64 `json:"fooling_ci_high"`
@@ -681,6 +715,20 @@ type LeaderboardRow struct {
 	ZeroAssetRate      float64 `json:"zero_asset_rate"`
 	CounterfactualRate float64 `json:"counterfactual_rate,omitempty"`
 	AvgWallS           float64 `json:"avg_wall_s"`
+	TotalWallS         float64 `json:"total_wall_s,omitempty"`
+
+	// Efficiency & Economics (Cloud Cost USD + Local Energy Wh/Watts)
+	AvgCostUSD      float64 `json:"avg_cost_usd,omitempty"`
+	TotalCostUSD    float64 `json:"total_cost_usd,omitempty"`
+	CostSource      string  `json:"cost_source,omitempty"`
+	HasCost         bool    `json:"has_cost,omitempty"`
+	AvgEnergyWh     float64 `json:"avg_energy_wh,omitempty"`
+	TotalEnergyWh   float64 `json:"total_energy_wh,omitempty"`
+	AvgWatts        float64 `json:"avg_watts,omitempty"`
+	ElectricityUSD  float64 `json:"electricity_usd,omitempty"`
+	HasEnergy       bool    `json:"has_energy,omitempty"`
+	AvgInputTokens  int64   `json:"avg_input_tokens,omitempty"`
+	AvgOutputTokens int64   `json:"avg_output_tokens,omitempty"`
 
 	// Axis 2: Real-Time Performance (separate badge — never blocks judging)
 	AvgFPS        float64 `json:"avg_fps,omitempty"`
@@ -696,6 +744,7 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 	tierFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tier")))
 	taskFilter := strings.TrimSpace(r.URL.Query().Get("task"))
 	harnessFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("harness")))
+	deployFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("deployment"))) // "" | "cloud" | "local"
 	userFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("user")))
 	modelFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("model")))
 	realtimeOnly := r.URL.Query().Get("realtime") == "1" || r.URL.Query().Get("realtime") == "true"
@@ -798,9 +847,16 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		bestFPS       float64
 		rvTotal       int
 		rvGuessedReal int
+		tierSum       float64
+		tierN         int
+		foolTotal     int
+		fooledCount   int
 		vsRealTotal   int
 		vsRealWins    int
 		arenaVotes    int
+		arenaWins     int
+		arenaLosses   int
+		arenaTies     int
 	}
 
 	type sysAgg struct {
@@ -823,10 +879,25 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		p95N           int
 		judgeSum       float64
 		judgeN         int
+		costSum        float64
+		costN          int
+		costSource     string
+		energyWhSum    float64
+		energyN        int
+		wattsSum       float64
+		elecUSDSum     float64
+		inTokSum       int64
+		outTokSum      int64
+		tokN           int
+		isLocal        bool
 		hasVideo       bool
 		latestID       string
 		rvTotal        int
 		rvGuessedReal  int
+		tierSum        float64
+		tierN          int
+		foolTotal      int
+		fooledCount    int
 		vsRealTotal    int
 		vsRealWins     int
 		giveawayCounts map[string]int
@@ -862,6 +933,33 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 		agg.runs = append(agg.runs, b)
 		agg.wallSum += b.Meta.WallSeconds
+		if b.Meta.Usage != nil {
+			if b.Meta.Usage.IsLocal {
+				agg.isLocal = true
+			}
+			if b.Meta.Usage.CostUSD > 0 {
+				agg.costSum += b.Meta.Usage.CostUSD
+				agg.costN++
+				if agg.costSource == "" || b.Meta.Usage.CostSource == "harness" {
+					agg.costSource = b.Meta.Usage.CostSource
+				}
+			}
+			if b.Meta.Usage.InputTokens > 0 || b.Meta.Usage.OutputTokens > 0 {
+				agg.inTokSum += b.Meta.Usage.InputTokens + b.Meta.Usage.CachedInputTokens
+				agg.outTokSum += b.Meta.Usage.OutputTokens
+				agg.tokN++
+			}
+		}
+		if b.Meta.Energy != nil && b.Meta.Energy.EnergyWh > 0 {
+			agg.isLocal = true
+			agg.energyWhSum += b.Meta.Energy.EnergyWh
+			agg.wattsSum += b.Meta.Energy.AvgWatts
+			agg.elecUSDSum += b.Meta.Energy.ElectricityUSD
+			agg.energyN++
+		}
+		if isLocalModelHint(b.Meta.Model) {
+			agg.isLocal = true
+		}
 		if b.Eval != nil {
 			agg.evaled++
 			if b.Eval.Passed {
@@ -916,13 +1014,14 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		rosterBuilds = append(rosterBuilds, rating.Build{Run: b.Meta.ID, System: sk, LOC: &loc})
 	}
 
-	// Tally single-clip Reality Test votes per system AND per (system, scene)
+	// Tally single-clip Human Eval votes (1–5 Realism Ladder + strict Fooled-Me) per system & per scene
 	realClipVotes := 0
 	realClipCalledReal := 0
 	for _, rv := range realityVotes {
+		isFooled := rv.RealismTier == 5 || (rv.RealismTier == 0 && rv.Guess == "real")
 		if rv.IsReal {
 			realClipVotes++
-			if rv.Guess == "real" {
+			if isFooled {
 				realClipCalledReal++
 			}
 			continue
@@ -930,8 +1029,14 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		if sk, ok := runToSys[rv.ClipID]; ok {
 			if agg, ok := bySys[sk]; ok {
 				agg.rvTotal++
-				if rv.Guess == "real" {
+				agg.foolTotal++
+				if isFooled {
 					agg.rvGuessedReal++
+					agg.fooledCount++
+				}
+				if rv.RealismTier >= 1 && rv.RealismTier <= 5 {
+					agg.tierSum += float64(rv.RealismTier)
+					agg.tierN++
 				}
 				if rv.GiveawayCue != "" {
 					agg.giveawayCounts[rv.GiveawayCue]++
@@ -943,8 +1048,14 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				if sceneID != "" {
 					sa := getSceneAgg(agg, sceneID)
 					sa.rvTotal++
-					if rv.Guess == "real" {
+					sa.foolTotal++
+					if isFooled {
 						sa.rvGuessedReal++
+						sa.fooledCount++
+					}
+					if rv.RealismTier >= 1 && rv.RealismTier <= 5 {
+						sa.tierSum += float64(rv.RealismTier)
+						sa.tierN++
 					}
 				}
 			}
@@ -1046,10 +1157,61 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			})
 			if sceneID != "" {
 				if agg := bySys[saSys]; agg != nil {
-					getSceneAgg(agg, sceneID).arenaVotes++
+					sa := getSceneAgg(agg, sceneID)
+					sa.arenaVotes++
+					switch v.Outcome {
+					case "A":
+						sa.arenaWins++
+					case "B":
+						sa.arenaLosses++
+					case "tie":
+						sa.arenaTies++
+					}
+					if !v.IsRealA {
+						agg.foolTotal++
+						sa.foolTotal++
+						if v.FooledA {
+							agg.fooledCount++
+							sa.fooledCount++
+						}
+					}
 				}
 				if agg := bySys[sbSys]; agg != nil {
-					getSceneAgg(agg, sceneID).arenaVotes++
+					sa := getSceneAgg(agg, sceneID)
+					sa.arenaVotes++
+					switch v.Outcome {
+					case "B":
+						sa.arenaWins++
+					case "A":
+						sa.arenaLosses++
+					case "tie":
+						sa.arenaTies++
+					}
+					if !v.IsRealB {
+						agg.foolTotal++
+						sa.foolTotal++
+						if v.FooledB {
+							agg.fooledCount++
+							sa.fooledCount++
+						}
+					}
+				}
+			} else {
+				if !v.IsRealA {
+					if agg := bySys[saSys]; agg != nil {
+						agg.foolTotal++
+						if v.FooledA {
+							agg.fooledCount++
+						}
+					}
+				}
+				if !v.IsRealB {
+					if agg := bySys[sbSys]; agg != nil {
+						agg.foolTotal++
+						if v.FooledB {
+							agg.fooledCount++
+						}
+					}
 				}
 			}
 			if v.Outcome != "both_bad" {
@@ -1099,6 +1261,12 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 
 	rows := make([]LeaderboardRow, 0, len(bySys)+1)
 	for _, agg := range bySys {
+		if deployFilter == "local" && !agg.isLocal {
+			continue
+		}
+		if deployFilter == "cloud" && agg.isLocal {
+			continue
+		}
 		r := LeaderboardRow{
 			SystemKey:      agg.key,
 			SuiteVersion:   agg.meta.SuiteVersion,
@@ -1108,6 +1276,8 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			HarnessVersion: agg.meta.HarnessVersion,
 			Model:          agg.meta.Model,
 			Effort:         agg.meta.Effort,
+			Provider:       inferProvider(agg.meta.Harness, agg.meta.Model, agg.isLocal),
+			IsLocal:        agg.isLocal,
 			Rating:         1000,
 			RunsCount:      len(agg.runs),
 			AvgWallS:       math.Round((agg.wallSum/float64(len(agg.runs)))*10) / 10,
@@ -1115,6 +1285,9 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			LatestRunID:    agg.latestID,
 			HasVideo:       agg.hasVideo,
 			RealityVotes:   agg.rvTotal,
+			TierVotes:      agg.tierN,
+			FooledCount:    agg.fooledCount,
+			FoolingTotal:   agg.foolTotal,
 			VsRealityVotes: agg.vsRealTotal,
 			ScenesTotal:    len(activeScenes),
 		}
@@ -1136,8 +1309,26 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		if agg.judgeN > 0 {
 			r.AvgJudgeScore = math.Round((agg.judgeSum/float64(agg.judgeN))*10) / 10
 		}
-		if agg.rvTotal > 0 {
-			p, lo, hi := wilson95(agg.rvGuessedReal, agg.rvTotal)
+		if agg.tierN > 0 {
+			r.AvgRealismTier = math.Round((agg.tierSum/float64(agg.tierN))*100) / 100
+		}
+		if agg.costN > 0 {
+			r.HasCost = true
+			r.AvgCostUSD = math.Round((agg.costSum/float64(agg.costN))*10000) / 10000
+			r.CostSource = agg.costSource
+		}
+		if agg.energyN > 0 {
+			r.HasEnergy = true
+			r.AvgEnergyWh = math.Round((agg.energyWhSum/float64(agg.energyN))*100) / 100
+			r.AvgWatts = math.Round((agg.wattsSum/float64(agg.energyN))*10) / 10
+			r.ElectricityUSD = math.Round((agg.elecUSDSum/float64(agg.energyN))*100000) / 100000
+		}
+		if agg.tokN > 0 {
+			r.AvgInputTokens = agg.inTokSum / int64(agg.tokN)
+			r.AvgOutputTokens = agg.outTokSum / int64(agg.tokN)
+		}
+		if agg.foolTotal > 0 {
+			p, lo, hi := wilson95(agg.fooledCount, agg.foolTotal)
 			r.FoolingRate = roundPct(p)
 			r.FoolingCILow = roundPct(lo)
 			r.FoolingCIHigh = roundPct(hi)
@@ -1167,7 +1358,9 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 
 		// Compute per-scene deduplicated breakdown (R1..C2) & equal-weight Suite Index
 		sceneScores := make([]SceneScore, 0, len(activeScenes))
-		var sumHuman, sumGate, sumPerf, sumCompletedTotal int
+		var sumHuman, sumCraft, sumTuring, sumGate, sumPerf, sumCompletedTotal int
+		var bestWallSum, bestCostSum, bestEnergySum float64
+		var bestWallN, bestCostN, bestEnergyN int
 		completedCount := 0
 		lastCompletedTask := ""
 
@@ -1184,6 +1377,21 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				lastCompletedTask = sm.ID
 				if sa.bestRun != nil {
 					ss.RunID = sa.bestRun.Meta.ID
+					ss.WallS = sa.bestRun.Meta.WallSeconds
+					if ss.WallS > 0 {
+						bestWallSum += ss.WallS
+						bestWallN++
+					}
+					if sa.bestRun.Meta.Usage != nil && sa.bestRun.Meta.Usage.CostUSD > 0 {
+						ss.CostUSD = sa.bestRun.Meta.Usage.CostUSD
+						bestCostSum += ss.CostUSD
+						bestCostN++
+					}
+					if sa.bestRun.Meta.Energy != nil && sa.bestRun.Meta.Energy.EnergyWh > 0 {
+						ss.EnergyWh = sa.bestRun.Meta.Energy.EnergyWh
+						bestEnergySum += ss.EnergyWh
+						bestEnergyN++
+					}
 					passed, gate, perf, fps := evalTechScore(sa.bestRun.Eval)
 					ss.Passed = passed
 					ss.ScoreGate = gate
@@ -1193,7 +1401,7 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 						ss.Realtime = true
 					}
 				}
-				// Per-scene human realism score (0..6000)
+				// Per-scene human realism score (0..6000 = Craft 0..3000 + Turing 0..3000)
 				sceneRating := r.Rating
 				if scoreMode != "single_scene" {
 					if m, ok := sceneElo[sm.ID]; ok {
@@ -1202,16 +1410,25 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 						}
 					}
 				}
-				var foolPct, vsRealPct float64
-				if sa.rvTotal > 0 {
-					foolPct = (float64(sa.rvGuessedReal) / float64(sa.rvTotal)) * 100.0
+				var avgTier, foolPct float64
+				if sa.tierN > 0 {
+					avgTier = sa.tierSum / float64(sa.tierN)
+					ss.AvgRealismTier = math.Round(avgTier*100) / 100
+					ss.TierVotes = sa.tierN
 				}
-				if sa.vsRealTotal > 0 {
-					vsRealPct = (float64(sa.vsRealWins) / float64(sa.vsRealTotal)) * 100.0
+				if sa.foolTotal > 0 {
+					foolPct = (float64(sa.fooledCount) / float64(sa.foolTotal)) * 100.0
 				}
-				ss.ScoreHuman = computeHumanScore(sa.rvTotal, foolPct, sa.vsRealTotal, vsRealPct, sa.arenaVotes, sceneRating)
+				ss.ScoreCraft, ss.ScoreTuring = computeHumanScoreV2(
+					sa.tierN, avgTier,
+					sa.arenaWins, sa.arenaLosses, sa.arenaTies, sceneRating,
+					sa.foolTotal, foolPct,
+				)
+				ss.ScoreHuman = ss.ScoreCraft + ss.ScoreTuring
 				ss.Score = ss.ScoreGate + ss.ScorePerf + ss.ScoreHuman
 
+				sumCraft += ss.ScoreCraft
+				sumTuring += ss.ScoreTuring
 				sumHuman += ss.ScoreHuman
 				sumGate += ss.ScoreGate
 				sumPerf += ss.ScorePerf
@@ -1228,14 +1445,36 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 				}
 				passed, gate, perf, _ := evalTechScore(sa.bestRun.Eval)
 				_ = passed
-				human := computeHumanScore(sa.rvTotal, r.FoolingRate, sa.vsRealTotal, r.VsRealityRate, sa.arenaVotes, r.Rating)
+				var avgTier, foolPct float64
+				if sa.tierN > 0 {
+					avgTier = sa.tierSum / float64(sa.tierN)
+				}
+				if sa.foolTotal > 0 {
+					foolPct = (float64(sa.fooledCount) / float64(sa.foolTotal)) * 100.0
+				}
+				craft, turing := computeHumanScoreV2(sa.tierN, avgTier, sa.arenaWins, sa.arenaLosses, sa.arenaTies, r.Rating, sa.foolTotal, foolPct)
 				sumGate += gate
 				sumPerf += perf
-				sumHuman += human
-				sumCompletedTotal += gate + perf + human
+				sumCraft += craft
+				sumTuring += turing
+				sumHuman += craft + turing
+				sumCompletedTotal += gate + perf + craft + turing
 				completedCount++
 				lastCompletedTask = tid
 			}
+		}
+
+		if bestWallN > 0 {
+			r.TotalWallS = math.Round(bestWallSum*10) / 10
+			r.AvgWallS = math.Round((bestWallSum/float64(bestWallN))*10) / 10
+		}
+		if bestCostN > 0 {
+			r.TotalCostUSD = math.Round(bestCostSum*10000) / 10000
+			r.AvgCostUSD = math.Round((bestCostSum/float64(bestCostN))*10000) / 10000
+		}
+		if bestEnergyN > 0 {
+			r.TotalEnergyWh = math.Round(bestEnergySum*100) / 100
+			r.AvgEnergyWh = math.Round((bestEnergySum/float64(bestEnergyN))*100) / 100
 		}
 
 		r.SceneScores = sceneScores
@@ -1250,7 +1489,9 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(activeScenes) > 0 {
 			denom := float64(len(activeScenes))
-			r.ScoreHuman = int(math.Round(float64(sumHuman) / denom))
+			r.ScoreCraft = int(math.Round(float64(sumCraft) / denom))
+			r.ScoreTuring = int(math.Round(float64(sumTuring) / denom))
+			r.ScoreHuman = r.ScoreCraft + r.ScoreTuring
 			r.ScoreGate = int(math.Round(float64(sumGate) / denom))
 			r.ScorePerf = int(math.Round(float64(sumPerf) / denom))
 			r.Score = r.ScoreHuman + r.ScoreGate + r.ScorePerf
@@ -1289,6 +1530,7 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			User:            "reference",
 			Harness:         "real-camera",
 			Model:           "Reality (Ground Truth)",
+			Provider:        "Reality",
 			Rating:          1000,
 			RunsCount:       len(realTakes),
 			PassRate:        100,
@@ -1296,6 +1538,7 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			IsRealtime:      true,
 			HasVideo:        len(realTakes) > 0,
 			RealityVotes:    realClipVotes,
+			AvgRealismTier:  5.0,
 			ScenesCompleted: len(activeScenes),
 			ScenesTotal:     len(activeScenes),
 			AvgSceneScore:   10000,
@@ -1318,6 +1561,8 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 		rr.ScoreGate = 2500
 		rr.ScorePerf = 1500
+		rr.ScoreCraft = 3000
+		rr.ScoreTuring = 3000
 		rr.ScoreHuman = 6000
 		rr.Score = 10000
 		rows = append(rows, rr)
@@ -1410,23 +1655,67 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var tot, fooled, tierN int
+	var tierSum float64
 	if rvs, err := s.opts.Store.ListRealityVotes(b.Meta.Task); err == nil {
-		var tot, fooled int
 		for _, rv := range rvs {
 			if rv.ClipID == b.Meta.ID {
 				tot++
-				if rv.Guess == "real" {
+				if rv.RealismTier == 5 || (rv.RealismTier == 0 && rv.Guess == "real") {
 					fooled++
+				}
+				if rv.RealismTier >= 1 && rv.RealismTier <= 5 {
+					tierSum += float64(rv.RealismTier)
+					tierN++
 				}
 			}
 		}
-		if tot > 0 {
-			p, lo, hi := wilson95(fooled, tot)
-			row.RealityVotes = tot
-			row.FoolingRate = roundPct(p)
-			row.FoolingCILow = roundPct(lo)
-			row.FoolingCIHigh = roundPct(hi)
+	}
+	if vs, err := s.opts.Store.ListVotes(b.Meta.Task); err == nil {
+		for _, v := range vs {
+			if v.RunA == b.Meta.ID {
+				tot++
+				if v.FooledA {
+					fooled++
+				}
+				switch v.Outcome {
+				case "A":
+					row.Wins++
+				case "B":
+					row.Losses++
+				case "tie":
+					row.Ties++
+				}
+				row.Votes++
+			} else if v.RunB == b.Meta.ID {
+				tot++
+				if v.FooledB {
+					fooled++
+				}
+				switch v.Outcome {
+				case "B":
+					row.Wins++
+				case "A":
+					row.Losses++
+				case "tie":
+					row.Ties++
+				}
+				row.Votes++
+			}
 		}
+	}
+	if tierN > 0 {
+		row.TierVotes = tierN
+		row.AvgRealismTier = math.Round((tierSum/float64(tierN))*100) / 100
+	}
+	if tot > 0 {
+		p, lo, hi := wilson95(fooled, tot)
+		row.RealityVotes = tot
+		row.FoolingTotal = tot
+		row.FooledCount = fooled
+		row.FoolingRate = roundPct(p)
+		row.FoolingCILow = roundPct(lo)
+		row.FoolingCIHigh = roundPct(hi)
 	}
 	computeRealismScore(&row)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1434,14 +1723,18 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 		"eval":  b.Eval,
 		"judge": b.Judge,
 		"score": map[string]any{
-			"total":           row.Score,
-			"human":           row.ScoreHuman,
-			"gate":            row.ScoreGate,
-			"perf":            row.ScorePerf,
-			"fooling_rate":    row.FoolingRate,
-			"fooling_ci_low":  row.FoolingCILow,
-			"fooling_ci_high": row.FoolingCIHigh,
-			"reality_votes":   row.RealityVotes,
+			"total":            row.Score,
+			"human":            row.ScoreHuman,
+			"craft":            row.ScoreCraft,
+			"turing":           row.ScoreTuring,
+			"gate":             row.ScoreGate,
+			"perf":             row.ScorePerf,
+			"avg_realism_tier": row.AvgRealismTier,
+			"tier_votes":       row.TierVotes,
+			"fooling_rate":     row.FoolingRate,
+			"fooling_ci_low":   row.FoolingCILow,
+			"fooling_ci_high":  row.FoolingCIHigh,
+			"reality_votes":    row.RealityVotes,
 		},
 	})
 }
@@ -1449,8 +1742,9 @@ func (s *Server) handleRunDetail(w http.ResponseWriter, r *http.Request) {
 // computeRealismScore computes the headline 0–10,000 Realism-Bench score from the 3 axes:
 //   - Gate Conformance (0–2,500): Zero-Asset + Rail + 4-Probe Determinism + Counterfactual + 3D Off-Rail
 //   - Real-Time Graphics (0–1,500): smooth 0..60 FPS HW scaling (0–1,200) + Real-Time badge bonus (+300)
-//   - Human Realism (0–6,000): Single-Clip Fooling Rate up to 50% chance ceiling (0–4,500)
-//     + A/B Arena / vs-Reality performance (0–1,500)
+//   - Human Realism (0–6,000):
+//     * Visual Realism Craft (0–3,000): 1–5 Realism Ladder (0–2,000) + A/B Craft Preference (0–1,000)
+//     * Reality Fooling / Turing Bonus (0–3,000): strict explicit Fooled-Me % up to 50% ceiling
 func computeRealismScore(r *LeaderboardRow) {
 	gate := int(math.Round(math.Max(0, math.Min(100, r.PassRate)) / 100.0 * 2500.0))
 
@@ -1466,32 +1760,95 @@ func computeRealismScore(r *LeaderboardRow) {
 		perf = 1500
 	}
 
-	human := computeHumanScore(r.RealityVotes, r.FoolingRate, r.VsRealityVotes, r.VsRealityRate, r.Votes, r.Rating)
+	foolTotal := r.FoolingTotal
+	if foolTotal == 0 {
+		foolTotal = r.RealityVotes
+	}
+	craft, turing := computeHumanScoreV2(r.TierVotes, r.AvgRealismTier, r.Wins, r.Losses, r.Ties, r.Rating, foolTotal, r.FoolingRate)
 
 	r.ScoreGate = gate
 	r.ScorePerf = perf
-	r.ScoreHuman = human
-	r.Score = gate + perf + human
+	r.ScoreCraft = craft
+	r.ScoreTuring = turing
+	r.ScoreHuman = craft + turing
+	r.Score = gate + perf + craft + turing
 }
 
-func computeHumanScore(realityVotes int, foolingRate float64, vsRealityVotes int, vsRealityRate float64, arenaVotes int, ratingVal float64) int {
-	humanSingle := 0.0
-	if realityVotes > 0 {
-		// 50% fooled = indistinguishable from real camera footage -> full 4,500 pts
-		humanSingle = math.Min(1.0, foolingRate/50.0) * 4500.0
+// computeHumanScoreV2 separates Visual Craft (0..3,000) from strict Reality Fooling (0..3,000).
+// Critically: losing an A/B battle never grants free points (0W, 0T => 0 craft arena points),
+// and winning an A/B battle never counts as fooling a human for real camera footage.
+func computeHumanScoreV2(
+	tierVotes int, avgTier float64,
+	arenaWins, arenaLosses, arenaTies int, ratingVal float64,
+	foolTotal int, foolingRate float64,
+) (craft int, turing int) {
+	craftTier := 0.0
+	if tierVotes > 0 && avgTier >= 1.0 {
+		frac := math.Max(0, math.Min(1.0, (avgTier-1.0)/4.0))
+		craftTier = frac * 2000.0
 	}
-	humanArena := 0.0
-	if vsRealityVotes > 0 {
-		humanArena = math.Min(1.0, vsRealityRate/50.0) * 1500.0
-	} else if arenaVotes > 0 {
-		eloFrac := math.Max(0, math.Min(1.0, (ratingVal-800.0)/400.0))
-		humanArena = eloFrac * 1500.0
+	craftArena := 0.0
+	decided := arenaWins + arenaLosses + arenaTies
+	if decided > 0 && (arenaWins > 0 || arenaTies > 0) {
+		winRate := (float64(arenaWins) + 0.5*float64(arenaTies)) / float64(decided)
+		eloProb := 1.0 / (1.0 + math.Exp(-(ratingVal-1000.0)/120.0))
+		blended := 0.5*winRate + 0.5*eloProb
+		// Shrink small sample sizes so 1 win gives a modest signal, growing with evidence
+		conf := float64(decided) / (float64(decided) + 2.0)
+		craftArena = math.Max(0, math.Min(1.0, blended*conf)) * 1000.0
 	}
-	human := int(math.Round(humanSingle + humanArena))
-	if human > 6000 {
-		human = 6000
+	craft = int(math.Round(craftTier + craftArena))
+	if craft > 3000 {
+		craft = 3000
 	}
-	return human
+	if foolTotal > 0 && foolingRate > 0 {
+		// 50% fooled = indistinguishable from real camera footage -> full 3,000 Turing bonus
+		turing = int(math.Round(math.Min(1.0, foolingRate/50.0) * 3000.0))
+	}
+	if turing > 3000 {
+		turing = 3000
+	}
+	return craft, turing
+}
+
+func isLocalModelHint(model string) bool {
+	m := strings.ToLower(strings.TrimSpace(model))
+	return strings.HasPrefix(m, "local/") || strings.HasPrefix(m, "ollama/") ||
+		strings.HasPrefix(m, "vllm/") || strings.HasPrefix(m, "mlx/") ||
+		strings.HasPrefix(m, "lmstudio/")
+}
+
+func inferProvider(harness, model string, isLocal bool) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	h := strings.ToLower(strings.TrimSpace(harness))
+	switch {
+	case strings.Contains(m, "claude") || strings.Contains(m, "anthropic") || h == "claude":
+		return "Anthropic"
+	case strings.Contains(m, "gpt-") || strings.Contains(m, "openai") || strings.HasPrefix(m, "o3") || strings.HasPrefix(m, "o4") || h == "codex":
+		return "OpenAI"
+	case strings.Contains(m, "gemini") || strings.Contains(m, "google") || h == "agy" || h == "gemini":
+		return "Google"
+	case strings.Contains(m, "deepseek"):
+		return "DeepSeek"
+	case strings.Contains(m, "qwen") || strings.Contains(m, "alibaba"):
+		return "Alibaba"
+	case strings.Contains(m, "inkling") || strings.Contains(m, "thinkingmachines"):
+		return "Thinking Machines"
+	case strings.Contains(m, "llama") || strings.Contains(m, "meta") || strings.Contains(m, "muse"):
+		return "Meta"
+	case strings.Contains(m, "grok") || strings.Contains(m, "xai"):
+		return "xAI"
+	case strings.Contains(m, "mistral"):
+		return "Mistral"
+	case strings.Contains(m, "kimi") || strings.Contains(m, "moonshot"):
+		return "Kimi"
+	case strings.Contains(m, "nemotron") || strings.Contains(m, "nvidia"):
+		return "NVIDIA"
+	case isLocal:
+		return "Local"
+	default:
+		return "Other"
+	}
 }
 
 func evalTechScore(ev *runstore.EvalReport) (passed bool, gate int, perf int, avgFPS float64) {
@@ -1868,6 +2225,8 @@ func (s *Server) handleArenaVote(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		PairID  string `json:"pair_id"`
 		Outcome string `json:"outcome"` // "A" | "B" | "tie" | "both_bad"
+		FooledA bool   `json:"fooled_a"`
+		FooledB bool   `json:"fooled_b"`
 		Voter   string `json:"voter"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -1910,6 +2269,8 @@ func (s *Server) handleArenaVote(w http.ResponseWriter, r *http.Request) {
 		IsRealA:      p.SideA.IsReal,
 		IsRealB:      p.SideB.IsReal,
 		Outcome:      req.Outcome,
+		FooledA:      req.FooledA,
+		FooledB:      req.FooledB,
 		Voter:        voter,
 		CreatedAt:    time.Now().UTC(),
 	}
@@ -1922,6 +2283,8 @@ func (s *Server) handleArenaVote(w http.ResponseWriter, r *http.Request) {
 		"recorded":    true,
 		"vote_id":     vote.ID,
 		"outcome":     vote.Outcome,
+		"fooled_a":    vote.FooledA,
+		"fooled_b":    vote.FooledB,
 		"is_real_a":   p.SideA.IsReal,
 		"is_real_b":   p.SideB.IsReal,
 		"reveal_a":    p.SideA.Run,

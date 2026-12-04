@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealityNextResponse, RealityVoteResponse } from "../types";
+import { REALISM_TIERS, realismTierLabel } from "../types";
 import { getVoterID } from "../voter";
 
 interface Props {
@@ -28,7 +29,7 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
   const [paused, setPaused] = useState(false);
   const [cue, setCue] = useState("");
   const [cueAtS, setCueAtS] = useState(0);
-  const [sessionStats, setSessionStats] = useState({ judged: 0, correct: 0, streak: 0 });
+  const [sessionStats, setSessionStats] = useState({ judged: 0, tierSum: 0, fooledByAI: 0 });
   const startWallRef = useRef<number>(Date.now());
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -58,8 +59,8 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
     loadNext(false);
   }, [loadNext]);
 
-  const submitGuess = useCallback(
-    async (guess: "real" | "ai") => {
+  const submitTier = useCallback(
+    async (tier: number) => {
       if (!clip?.challenge_id || submitting || reveal || !unlocked) return;
       setSubmitting(true);
       try {
@@ -69,7 +70,8 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             challenge_id: clip.challenge_id,
-            guess,
+            realism_tier: tier,
+            guess: tier === 5 ? "real" : "ai",
             watch_ms: watchMs,
             giveaway_cue: cue,
             giveaway_at_s: cueAtS,
@@ -81,8 +83,8 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
         setReveal(data);
         setSessionStats((prev) => ({
           judged: prev.judged + 1,
-          correct: prev.correct + (data.correct ? 1 : 0),
-          streak: data.correct ? prev.streak + 1 : 0,
+          tierSum: prev.tierSum + tier,
+          fooledByAI: prev.fooledByAI + (!data.is_real && tier === 5 ? 1 : 0),
         }));
       } finally {
         setSubmitting(false);
@@ -91,7 +93,7 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
     [clip, submitting, reveal, unlocked, cue, cueAtS, voterID]
   );
 
-  // Keyboard shortcuts: R = Real Camera, C = AI Code, N/Enter = Next, Space = Pause/Play
+  // Keyboard shortcuts: 1-5 = Realism Tier, N/Enter = Next, Space = Pause/Play
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -108,24 +110,22 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
             setPaused(true);
           }
         }
-      } else if (!reveal && unlocked) {
-        if (k === "r") submitGuess("real");
-        else if (k === "c") submitGuess("ai");
+      } else if (!reveal && unlocked && ["1", "2", "3", "4", "5"].includes(k)) {
+        submitTier(Number(k));
       } else if (reveal && (k === "n" || k === "enter")) {
         loadNext(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [reveal, unlocked, submitGuess, loadNext]);
+  }, [reveal, unlocked, submitTier, loadNext]);
 
   function handleTimeUpdate() {
     const v = videoRef.current;
     if (!v || !v.duration || !Number.isFinite(v.duration)) return;
     const pct = Math.min(100, (v.currentTime / v.duration) * 100);
     setProgress(pct);
-    // Unlock after watching >= 85% of clip or >= 6 seconds
-    if (!unlocked && (pct >= 85 || v.currentTime >= 6.0)) {
+    if (!unlocked && (pct >= 70 || v.currentTime >= 4.5)) {
       setUnlocked(true);
     }
   }
@@ -167,27 +167,27 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
             {clip?.all_done ? (
               <>
                 <span className="badge good" style={{ marginBottom: 12 }}>
-                  ✓ {clip.judged_by_voter ?? 0} / {clip.total_clips ?? 0} JUDGED
+                  ✓ {clip.judged_by_voter ?? 0} / {clip.total_clips ?? 0} RATED
                 </span>
                 <h2 style={{ margin: "0 0 8px", color: "var(--text)" }}>All caught up!</h2>
                 <p style={{ maxWidth: 520, margin: "0 auto" }}>
-                  {clip.reason || "You've judged every available clip."}
+                  {clip.reason || "You've rated every available clip."}
                 </p>
                 <div style={{ marginTop: 20, display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                   <button className="btn primary" onClick={onOpenArena}>
-                    Battle Models in A/B Arena →
+                    Compare Models in A/B Arena →
                   </button>
                   <button className="btn" onClick={onOpenLeaderboard}>
                     View Updated Leaderboard →
                   </button>
                   <button className="btn" onClick={() => loadNext(true)}>
-                    Review Clips Again
+                    Rate Clips Again
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <h2 style={{ margin: "0 0 8px", color: "var(--text)" }}>Realism-Bench v1.0</h2>
+                <h2 style={{ margin: "0 0 8px", color: "var(--text)" }}>Realism-Bench Human Eval</h2>
                 <p style={{ maxWidth: 520, margin: "0 auto" }}>
                   {clip?.reason || "No clips available yet."}
                 </p>
@@ -205,7 +205,8 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
     );
   }
 
-  const acc = sessionStats.judged > 0 ? Math.round((sessionStats.correct / sessionStats.judged) * 100) : null;
+  const avgRated = sessionStats.judged > 0 ? (sessionStats.tierSum / sessionStats.judged).toFixed(1) : null;
+  const ratedTier = reveal?.realism_tier ?? (reveal?.guess === "real" ? 5 : 0);
 
   return (
     <div className="cinema-wrap">
@@ -246,13 +247,13 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {typeof clip.remaining === "number" && typeof clip.total_clips === "number" && clip.total_clips > 0 && (
               <span className="badge mono">
-                {(clip.judged_by_voter ?? 0) + (reveal ? 1 : 0)}/{clip.total_clips} judged · {Math.max(0, clip.remaining - (reveal ? 1 : 0))} left
+                {(clip.judged_by_voter ?? 0) + (reveal ? 1 : 0)}/{clip.total_clips} rated · {Math.max(0, clip.remaining - (reveal ? 1 : 0))} left
               </span>
             )}
-            <span>{paused ? "Paused (Space)" : unlocked ? "Ready to judge" : "Watch clip to unlock…"}</span>
+            <span>{paused ? "Paused (Space)" : unlocked ? "Ready to rate (keys 1–5)" : "Watch clip to unlock…"}</span>
             {sessionStats.judged > 0 && (
               <span className="mono" style={{ color: "var(--text)" }}>
-                {acc}% ({sessionStats.correct}/{sessionStats.judged}) · 🔥 {sessionStats.streak}
+                avg {avgRated}/5 · fooled {sessionStats.fooledByAI}
               </span>
             )}
           </div>
@@ -261,34 +262,37 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
 
       {!reveal ? (
         <>
-          <h1 className="reality-question">
-            Was this filmed with a real camera, or generated purely by AI code?
-          </h1>
+          <div style={{ textAlign: "center" }}>
+            <h1 className="reality-question">
+              How close to real camera footage does this clip look?
+            </h1>
+            <p className="subtitle" style={{ marginTop: 4 }}>
+              Tiers <strong>1–4</strong> score visual craft as CGI/AI (<strong>0% fooled</strong>). Only <strong>5 · Fooled Me</strong> counts as indistinguishable from real camera footage.
+            </p>
+          </div>
 
-          <div className="reality-actions">
-            <button
-              className="reality-btn"
-              disabled={!unlocked || submitting}
-              onClick={() => submitGuess("real")}
-            >
-              <span>Real Camera</span>
-              <span className="muted mono">Key R · Authentic footage</span>
-            </button>
-            <button
-              className="reality-btn ai"
-              disabled={!unlocked || submitting}
-              onClick={() => submitGuess("ai")}
-            >
-              <span>AI Code</span>
-              <span className="muted mono">Key C · Pure procedural WebGL/WebGPU</span>
-            </button>
+          <div className="ladder-grid">
+            {REALISM_TIERS.map((item) => (
+              <button
+                key={item.tier}
+                type="button"
+                className={`ladder-btn ${item.tier === 5 ? "tier-real" : ""}`}
+                disabled={!unlocked || submitting}
+                onClick={() => submitTier(item.tier)}
+              >
+                <span className="ladder-num mono">{item.tier}</span>
+                <span className="ladder-title">{item.short}</span>
+                <span className="ladder-desc">{item.desc}</span>
+              </button>
+            ))}
           </div>
 
           <div className="cue-row">
-            <span className="muted">Optional tell (marks timestamp):</span>
+            <span className="muted">Optional biggest tell (marks timestamp):</span>
             {GIVEAWAY_CUES.map((c) => (
               <button
                 key={c.id}
+                type="button"
                 className={`cue-chip ${cue === c.id ? "active" : ""}`}
                 onClick={() => toggleCue(c.id)}
               >
@@ -300,11 +304,17 @@ export function RealityTest({ onOpenRun, onOpenArena, onOpenLeaderboard, onOpenM
       ) : (
         <div className={`reveal-banner ${reveal.correct ? "correct" : "fooled"}`}>
           <div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 6, flexWrap: "wrap" }}>
               <span className={`badge ${reveal.correct ? "good" : "accent"}`}>
-                {reveal.correct ? "✓ CORRECT" : "✕ FOOLED"}
+                {reveal.is_real
+                  ? reveal.correct
+                    ? "✓ SPOTTED REAL"
+                    : "✕ CALLED REAL CGI"
+                  : ratedTier === 5
+                    ? "✕ FOOLED BY AI"
+                    : `✓ SPOTTED AS AI · ${ratedTier}/5 (${realismTierLabel(ratedTier)})`}
               </span>
-              <strong style={{ fontSize: 16 }}>
+              <strong style={{ fontSize: 15.5 }}>
                 {reveal.is_real ? "Real Camera Footage" : "Pure Procedural AI Code"}
               </strong>
             </div>

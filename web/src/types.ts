@@ -20,6 +20,27 @@ export interface HardwareInfo {
   gpu_vram?: string;
 }
 
+export interface UsageInfo {
+  input_tokens?: number;
+  cached_input_tokens?: number;
+  output_tokens?: number;
+  reasoning_tokens?: number;
+  total_tokens?: number;
+  cost_usd?: number;
+  cost_source?: string; // "harness" | "pricing_table" | "electricity" | "manual"
+  is_local?: boolean;
+}
+
+export interface EnergyInfo {
+  energy_wh?: number;
+  avg_watts?: number;
+  peak_watts?: number;
+  samples?: number;
+  kwh_rate_usd?: number;
+  electricity_usd?: number;
+  source?: string; // "nvidia-smi" | "rapl" | "hwmon" | "power-cmd" | "manual"
+}
+
 export interface RunMeta {
   id: string;
   task: string;
@@ -41,6 +62,8 @@ export interface RunMeta {
   source_loc: number;
   commits: number;
   hardware: HardwareInfo;
+  usage?: UsageInfo | null;
+  energy?: EnergyInfo | null;
   submitted_url?: string;
 }
 
@@ -157,8 +180,12 @@ export interface JudgeReport {
 export interface RunScoreSummary {
   total: number;
   human: number;
+  craft?: number;
+  turing?: number;
   gate: number;
   perf: number;
+  avg_realism_tier?: number;
+  tier_votes?: number;
   fooling_rate: number;
   fooling_ci_low: number;
   fooling_ci_high: number;
@@ -203,6 +230,7 @@ export interface RealityVoteResponse {
   recorded: boolean;
   vote_id: string;
   guess: "real" | "ai";
+  realism_tier?: number;
   is_real: boolean;
   correct: boolean;
   clip_id: string;
@@ -217,11 +245,18 @@ export interface SceneScore {
   completed: boolean;
   score: number;
   score_human: number;
+  score_craft?: number;
+  score_turing?: number;
   score_gate: number;
   score_perf: number;
   passed: boolean;
   avg_fps?: number;
   realtime: boolean;
+  wall_s?: number;
+  cost_usd?: number;
+  energy_wh?: number;
+  avg_realism_tier?: number;
+  tier_votes?: number;
   runs: number;
   run_id?: string;
 }
@@ -239,9 +274,13 @@ export interface LeaderboardRow {
   harness_version?: string;
   model: string;
   effort?: string;
+  provider?: string;
+  is_local?: boolean;
 
   score: number;
   score_human: number;
+  score_craft?: number;
+  score_turing?: number;
   score_gate: number;
   score_perf: number;
 
@@ -250,6 +289,10 @@ export interface LeaderboardRow {
   avg_scene_score: number;
   scene_scores?: SceneScore[];
 
+  avg_realism_tier?: number;
+  tier_votes?: number;
+  fooled_count?: number;
+  fooling_total?: number;
   fooling_rate: number;
   fooling_ci_low: number;
   fooling_ci_high: number;
@@ -273,6 +316,19 @@ export interface LeaderboardRow {
   zero_asset_rate: number;
   counterfactual_rate?: number;
   avg_wall_s: number;
+  total_wall_s?: number;
+
+  avg_cost_usd?: number;
+  total_cost_usd?: number;
+  cost_source?: string;
+  has_cost?: boolean;
+  avg_energy_wh?: number;
+  total_energy_wh?: number;
+  avg_watts?: number;
+  electricity_usd?: number;
+  has_energy?: boolean;
+  avg_input_tokens?: number;
+  avg_output_tokens?: number;
 
   avg_fps?: number;
   p95_frame_ms?: number;
@@ -314,12 +370,48 @@ export interface ArenaVoteResponse {
   recorded: boolean;
   vote_id: string;
   outcome: string;
+  fooled_a?: boolean;
+  fooled_b?: boolean;
   is_real_a: boolean;
   is_real_b: boolean;
   reveal_a?: RunBundle | null;
   reveal_b?: RunBundle | null;
   real_take_a?: RealTake | null;
   real_take_b?: RealTake | null;
+}
+
+export const PROVIDER_COLORS: Record<string, string> = {
+  Anthropic: "#c68b67",
+  OpenAI: "#e2e8f0",
+  Google: "#4ade80",
+  DeepSeek: "#6366f1",
+  Alibaba: "#fb923c",
+  "Thinking Machines": "#a78bfa",
+  Meta: "#60a5fa",
+  xAI: "#c084fc",
+  Mistral: "#f97316",
+  Kimi: "#38bdf8",
+  NVIDIA: "#84cc16",
+  Local: "#2dd4bf",
+  Reality: "#f59e0b",
+  Other: "#94a3b8",
+};
+
+export function providerColor(provider?: string): string {
+  if (!provider) return PROVIDER_COLORS.Other;
+  return PROVIDER_COLORS[provider] || PROVIDER_COLORS.Other;
+}
+
+export function shortModelLabel(model: string, effort?: string): string {
+  let m = model.trim();
+  const slash = m.lastIndexOf("/");
+  if (slash >= 0 && slash < m.length - 1) {
+    m = m.slice(slash + 1);
+  }
+  if (effort && !m.toLowerCase().endsWith(`-${effort.toLowerCase()}`)) {
+    return `${m} (${effort})`;
+  }
+  return m;
 }
 
 export function formatTime(sec: number): string {
@@ -330,4 +422,46 @@ export function formatTime(sec: number): string {
   if (m < 60) return `${m}m ${s}s`;
   const h = Math.floor(m / 60);
   return `${h}h ${m % 60}m`;
+}
+
+export function formatMinutes(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return "—";
+  const mins = sec / 60;
+  if (mins < 10) return `${mins.toFixed(1)}m`;
+  return `${mins.toFixed(1)}m`;
+}
+
+export function formatUSD(usd?: number): string {
+  if (usd === undefined || !Number.isFinite(usd) || usd <= 0) return "—";
+  if (usd < 0.01) return `$${usd.toFixed(4)}`;
+  if (usd < 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(2)}`;
+}
+
+export function formatWh(wh?: number): string {
+  if (wh === undefined || !Number.isFinite(wh) || wh <= 0) return "—";
+  if (wh >= 1000) return `${(wh / 1000).toFixed(2)} kWh`;
+  if (wh >= 10) return `${wh.toFixed(1)} Wh`;
+  return `${wh.toFixed(2)} Wh`;
+}
+
+export function formatTokens(n?: number): string {
+  if (!n || !Number.isFinite(n) || n <= 0) return "—";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return `${Math.round(n)}`;
+}
+
+export const REALISM_TIERS = [
+  { tier: 1, short: "Broken / Abstract", desc: "Fails visual illusion" },
+  { tier: 2, short: "Early CGI / Game", desc: "Clearly synthetic" },
+  { tier: 3, short: "Good 3D / CG", desc: "Strong craft, still CGI" },
+  { tier: 4, short: "Almost Real", desc: "Uncanny, subtle tells" },
+  { tier: 5, short: "Fooled Me (Real)", desc: "Looks like real camera" },
+] as const;
+
+export function realismTierLabel(tier?: number): string {
+  if (!tier || tier < 1 || tier > 5) return "—";
+  const idx = Math.min(5, Math.max(1, Math.round(tier))) - 1;
+  return REALISM_TIERS[idx].short;
 }
