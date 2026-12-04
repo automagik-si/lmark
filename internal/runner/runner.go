@@ -220,6 +220,67 @@ func runQuiet(dir, name string, args ...string) {
 	_ = c.Run()
 }
 
+// HasWorkspaceChanges returns true if the agent modified or added at least one source/project
+// file relative to the initial starter commit (ignoring install/build artifacts like node_modules,
+// dist, .realism-bench, and package-lock.json).
+func HasWorkspaceChanges(workDir string) bool {
+	if _, err := os.Stat(filepath.Join(workDir, ".git")); err != nil {
+		return true // non-git workspace: cannot prove untouched, allow eval
+	}
+	isIgnored := func(p string) bool {
+		p = strings.Trim(strings.TrimSpace(p), `"`)
+		p = filepath.ToSlash(p)
+		if p == "" || p == "package-lock.json" || p == ".gitignore" {
+			return true
+		}
+		for _, prefix := range []string{"node_modules/", "dist/", ".realism-bench/", ".git/"} {
+			if strings.HasPrefix(p, prefix) || p == strings.TrimSuffix(prefix, "/") {
+				return true
+			}
+		}
+		return false
+	}
+
+	// 1. Check committed changes since the initial workspace commit
+	revCmd := exec.Command("git", "rev-list", "--max-parents=0", "HEAD")
+	revCmd.Dir = workDir
+	if rootOut, err := revCmd.Output(); err == nil {
+		roots := strings.Fields(string(rootOut))
+		if len(roots) > 0 {
+			diffCmd := exec.Command("git", "diff", "--name-only", roots[0], "HEAD")
+			diffCmd.Dir = workDir
+			if diffOut, err := diffCmd.Output(); err == nil {
+				for _, line := range strings.Split(string(diffOut), "\n") {
+					if !isIgnored(line) {
+						return true
+					}
+				}
+			}
+		}
+	}
+
+	// 2. Check uncommitted tracked & untracked working-tree changes
+	stCmd := exec.Command("git", "status", "--porcelain", "-uall")
+	stCmd.Dir = workDir
+	stOut, err := stCmd.Output()
+	if err != nil {
+		return true
+	}
+	for _, line := range strings.Split(string(stOut), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		p := strings.TrimSpace(line[3:])
+		if idx := strings.Index(p, " -> "); idx >= 0 {
+			p = p[idx+4:]
+		}
+		if !isIgnored(p) {
+			return true
+		}
+	}
+	return false
+}
+
 func collectWorkspaceStats(root string) (files, loc, commits int) {
 	if out, err := exec.Command("git", "-C", root, "rev-list", "--count", "HEAD").Output(); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(out))); err == nil && n > 0 {

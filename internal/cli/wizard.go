@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -456,6 +457,12 @@ func runWizard(ctx context.Context, binName string) error {
 	signal.Notify(sigDrain, os.Interrupt)
 	time.Sleep(350 * time.Millisecond)
 	signal.Stop(sigDrain)
+
+	if !runner.HasWorkspaceChanges(filepath.Join(bundle.Dir, "workspace")) {
+		fmt.Printf("\n%s  Agent exited (code %d, %.1fs) without modifying the starter scene — skipping eval & cloud submit.\n",
+			styleFail.Render("SKIP"), bundle.Meta.ExitCode, bundle.Meta.WallSeconds)
+		return fmt.Errorf("agent exited without modifying starter workspace (exit %d)", bundle.Meta.ExitCode)
+	}
 
 	fmt.Printf("\n▶ Agent finished (%s · %.1fs · %d files · %d LOC) — starting automatic evaluation…\n",
 		bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC)

@@ -1,0 +1,52 @@
+package runner
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestHasWorkspaceChanges(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "src", "main.js"), []byte("console.log('starter');\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	initGitRepo(dir)
+
+	// 1. Fresh untouched starter -> false
+	if HasWorkspaceChanges(dir) {
+		t.Fatalf("expected untouched starter to return false")
+	}
+
+	// 2. Only install/build artifacts -> still false
+	for _, rel := range []string{"node_modules/three/index.js", "dist/bundle.js", ".realism-bench/shots/t0.png"} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, []byte("artifact"), 0o644)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte(`{"lock":true}`), 0o644)
+	if HasWorkspaceChanges(dir) {
+		t.Fatalf("expected build/install artifacts alone to return false")
+	}
+
+	// 3. Editing src/main.js -> true
+	if err := os.WriteFile(filepath.Join(dir, "src", "main.js"), []byte("console.log('real scene');\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !HasWorkspaceChanges(dir) {
+		t.Fatalf("expected modified src/main.js to return true")
+	}
+
+	// 4. Even after committing the edit (clean working tree) -> still true!
+	runQuiet(dir, "git", "add", "src/main.js")
+	runQuiet(dir, "git", "commit", "-q", "-m", "implement scene")
+	if !HasWorkspaceChanges(dir) {
+		t.Fatalf("expected committed edit to return true")
+	}
+}

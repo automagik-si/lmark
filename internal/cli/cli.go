@@ -322,6 +322,14 @@ func cmdRun(ctx context.Context, args []string) error {
 			fmt.Printf("\n✓ Run saved: %s (wall: %.1fs, files: %d, LOC: %d)\n",
 				bundle.Meta.ID, bundle.Meta.WallSeconds, bundle.Meta.FilesChanged, bundle.Meta.SourceLOC)
 
+			if (!*noEval || shouldSubmit) && !runner.HasWorkspaceChanges(filepath.Join(bundle.Dir, "workspace")) {
+				err := fmt.Errorf("agent exited (code %d, %.1fs) without modifying the starter scene — skipping eval & cloud submit",
+					bundle.Meta.ExitCode, bundle.Meta.WallSeconds)
+				summary.Error = err.Error()
+				writePaneSummaryIfActive(summary)
+				return err
+			}
+
 			if !*noEval {
 				fmt.Println("▶ Running Realism-Bench v1.0 gate, frame-by-frame BT.709 capture & FPS pass...")
 				evalCtx, evalCancel := signal.NotifyContext(ctx, shutdownSignals()...)
