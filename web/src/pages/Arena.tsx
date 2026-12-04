@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ArenaPairResponse, ArenaVoteResponse, RealTake, RunBundle, TaskItem } from "../types";
-import { formatTime, formatUSD, formatWh } from "../types";
+import { formatMinutes, friendlyModelName, sceneFriendlyName } from "../types";
 import { getVoterID } from "../voter";
 
 interface Props {
@@ -45,7 +45,7 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
       fetch(`/api/v1/arena/pair?${params.toString()}`)
         .then((r) => r.json())
         .then((d: ArenaPairResponse) => setPair(d))
-        .catch(() => setPair({ available: false, reason: "Failed to load blind pair." }))
+        .catch(() => setPair({ available: false, reason: "Could not load videos." }))
         .finally(() => setLoading(false));
     },
     [voterID]
@@ -62,19 +62,6 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
         v.play().catch(() => {});
       }
     });
-  }, []);
-
-  const togglePause = useCallback(() => {
-    const a = vidA.current;
-    const b = vidB.current;
-    if (!a || !b) return;
-    if (a.paused) {
-      a.play().catch(() => {});
-      b.play().catch(() => {});
-    } else {
-      a.pause();
-      b.pause();
-    }
   }, []);
 
   const vote = useCallback(
@@ -103,19 +90,13 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
     [pair, submitting, reveal, unlocked, fooledA, fooledB, voterID]
   );
 
-  // Keyboard shortcuts: A / B / T to vote, Space pause, N/Enter next
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
-        return;
-      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const k = e.key.toLowerCase();
-      if (k === " ") {
-        e.preventDefault();
-        togglePause();
-      } else if (!reveal && unlocked) {
-        if (k === "a") vote("A");
-        else if (k === "b") vote("B");
+      if (!reveal && unlocked) {
+        if (k === "a" || k === "arrowleft") vote("A");
+        else if (k === "b" || k === "arrowright") vote("B");
         else if (k === "t") vote("tie");
       } else if (reveal && (k === "n" || k === "enter")) {
         loadPair(task, false);
@@ -123,43 +104,39 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [reveal, unlocked, vote, togglePause, loadPair, task]);
+  }, [reveal, unlocked, vote, loadPair, task]);
 
   return (
     <div>
       <div className="header-row">
         <div>
-          <h1>Blind A/B Visual Craft Compare</h1>
+          <h1>Which video looks more realistic?</h1>
           <p className="subtitle">
-            Pick which clip has stronger visual craft &amp; photorealism. Choosing A or B ranks relative quality only — it <strong>never</strong> marks a clip as &ldquo;fooled for reality&rdquo; unless you explicitly check the box below.
+            Both were created from scratch by AI. Pick whichever looks better — even if neither looks real yet.
           </p>
         </div>
         <div className="filters" style={{ marginBottom: 0 }}>
           {pair && typeof pair.total_pairs === "number" && pair.total_pairs > 0 && (
             <span className="stat-pill">
-              Matchups{" "}
-              <strong>
-                {(pair.judged_by_voter ?? 0) + (reveal ? 1 : 0)}/{pair.total_pairs}
-              </strong>
+              {(pair.judged_by_voter ?? 0) + (reveal ? 1 : 0)} / {pair.total_pairs}
             </span>
           )}
           <select className="select" value={task} onChange={(e) => setTask(e.target.value)}>
             <option value="">All Scenes</option>
-            {tasks.filter((t) => t.kind === "scene" || t.runs > 0).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title} ({t.runs})
-              </option>
-            ))}
+            {tasks
+              .filter((t) => t.kind === "scene")
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {sceneFriendlyName(t.id)}
+                </option>
+              ))}
           </select>
-          <button className="btn" onClick={() => loadPair(task, false)}>
-            Skip / New Pair
-          </button>
         </div>
       </div>
 
       {loading ? (
         <div className="card">
-          <div className="empty-state">Matching blind pair…</div>
+          <div className="empty-state">Loading two videos…</div>
         </div>
       ) : !pair || !pair.available ? (
         <div className="card">
@@ -167,29 +144,26 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
             {pair?.all_done ? (
               <>
                 <span className="badge good" style={{ marginBottom: 12 }}>
-                  ✓ {pair.judged_by_voter ?? 0} / {pair.total_pairs ?? 0} MATCHUPS JUDGED
+                  ✓ All {pair.total_pairs ?? 0} pairs compared
                 </span>
-                <h2 style={{ margin: "0 0 8px", color: "var(--text)" }}>All caught up!</h2>
-                <p style={{ maxWidth: 520, margin: "0 auto" }}>
-                  {pair.reason || "You've judged every unique A/B matchup for this filter."}
+                <h2 style={{ margin: "0 0 8px", color: "var(--text)" }}>You&apos;ve seen them all!</h2>
+                <p style={{ maxWidth: 460, margin: "0 auto" }}>
+                  Thanks for judging! Check the updated rankings or rate individual videos next.
                 </p>
                 <div style={{ marginTop: 20, display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
                   <button className="btn primary" onClick={onOpenLeaderboard}>
-                    View Updated Leaderboard →
+                    See Rankings →
                   </button>
                   <button className="btn" onClick={onOpenReality}>
-                    Rate Single Clips (1–5) →
+                    Rate Single Videos →
                   </button>
                   <button className="btn" onClick={() => loadPair(task, true)}>
-                    Judge Matchups Again
+                    Compare Again
                   </button>
                 </div>
               </>
             ) : (
-              <>
-                <div>{pair?.reason || "No pair available yet."}</div>
-                <code>npx realism-bench</code>
-              </>
+              <div>{pair?.reason || "No videos available to compare yet."}</div>
             )}
           </div>
         </div>
@@ -198,19 +172,14 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
           <div className="arena-grid">
             <div className={`video-panel ${reveal?.outcome === "A" ? "winner" : ""}`}>
               <div className="video-head">
-                <strong>
-                  Clip A {reveal?.outcome === "A" ? "· ★ Better Craft" : ""}
-                </strong>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  {reveal?.fooled_a && <span className="badge accent">Marked Real</span>}
-                  <span className="badge mono">
-                    {reveal
-                      ? reveal.is_real_a
-                        ? "REAL CAMERA"
-                        : `${reveal.reveal_a?.meta.harness} · ${reveal.reveal_a?.meta.model}`
-                      : "BLIND"}
-                  </span>
-                </div>
+                <strong>Left Video {reveal?.outcome === "A" ? "· Winner" : ""}</strong>
+                <span className="muted">
+                  {reveal
+                    ? reveal.is_real_a
+                      ? "Real Camera"
+                      : friendlyModelName(reveal.reveal_a?.meta.model || "", reveal.reveal_a?.meta.effort)
+                    : sceneFriendlyName(pair.task)}
+                </span>
               </div>
               <video
                 ref={vidA}
@@ -222,7 +191,7 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
                 playsInline
                 onTimeUpdate={(e) => {
                   const v = e.currentTarget;
-                  if (!unlocked && v.duration && (v.currentTime / v.duration >= 0.65 || v.currentTime >= 4.5)) {
+                  if (!unlocked && v.duration && (v.currentTime / v.duration >= 0.4 || v.currentTime >= 3.0)) {
                     setUnlocked(true);
                   }
                 }}
@@ -232,6 +201,7 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
                   isReal={reveal.is_real_a}
                   run={reveal.reveal_a}
                   realTake={reveal.real_take_a}
+                  markedReal={Boolean(reveal.fooled_a)}
                   onOpenRun={onOpenRun}
                 />
               )}
@@ -239,19 +209,14 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
 
             <div className={`video-panel ${reveal?.outcome === "B" ? "winner" : ""}`}>
               <div className="video-head">
-                <strong>
-                  Clip B {reveal?.outcome === "B" ? "· ★ Better Craft" : ""}
-                </strong>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  {reveal?.fooled_b && <span className="badge accent">Marked Real</span>}
-                  <span className="badge mono">
-                    {reveal
-                      ? reveal.is_real_b
-                        ? "REAL CAMERA"
-                        : `${reveal.reveal_b?.meta.harness} · ${reveal.reveal_b?.meta.model}`
-                      : "BLIND"}
-                  </span>
-                </div>
+                <strong>Right Video {reveal?.outcome === "B" ? "· Winner" : ""}</strong>
+                <span className="muted">
+                  {reveal
+                    ? reveal.is_real_b
+                      ? "Real Camera"
+                      : friendlyModelName(reveal.reveal_b?.meta.model || "", reveal.reveal_b?.meta.effort)
+                    : sceneFriendlyName(pair.task)}
+                </span>
               </div>
               <video
                 ref={vidB}
@@ -267,81 +232,54 @@ export function Arena({ initialTask, onOpenRun, onOpenLeaderboard, onOpenReality
                   isReal={reveal.is_real_b}
                   run={reveal.reveal_b}
                   realTake={reveal.real_take_b}
+                  markedReal={Boolean(reveal.fooled_b)}
                   onOpenRun={onOpenRun}
                 />
               )}
             </div>
           </div>
 
-          <div className="controls-bar">
-            <span className="badge accent">{pair.task}</span>
-            {pair.segment && pair.segment !== "full" && <span className="badge mono">{pair.segment}</span>}
-            <button className="btn" onClick={syncReplay}>↻ Sync Replay Both</button>
-            <button className="btn" onClick={togglePause}>⏯ Pause / Play (Space)</button>
-            {!unlocked && !reveal && (
-              <span className="muted">Watch ≥ 4.5s to unlock voting…</span>
-            )}
-            {reveal && (
-              <>
-                <span className="badge good">
-                  {reveal.fooled_a || reveal.fooled_b
-                    ? `Craft: ${reveal.outcome === "tie" ? "Tie" : `Clip ${reveal.outcome}`} · Reality check recorded`
-                    : `Craft: ${reveal.outcome === "tie" ? "Tie" : `Clip ${reveal.outcome}`} · Neither marked real (0% fooled)`}
-                </span>
-                <button className="btn primary" onClick={() => loadPair(task, false)}>
-                  Next Blind Pair (N) →
-                </button>
-              </>
-            )}
-          </div>
-
-          {!reveal && (
+          {!reveal ? (
             <div className="arena-vote-box">
-              <div style={{ textAlign: "center", fontWeight: 600, fontSize: 16 }}>
-                Which clip has stronger visual craft &amp; is closer to photorealism?
-              </div>
-
               <div className="vote-bar vote-bar-3">
                 <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("A")}>
-                  <span>Clip A is Better</span>
-                  <span className="muted mono">Key A · Higher craft (even if still CGI)</span>
+                  <span>← Left is Better</span>
                 </button>
                 <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("tie")}>
-                  <span>Tie / Equal Quality</span>
-                  <span className="muted mono">Key T · Same visual tier</span>
+                  <span>About the Same</span>
                 </button>
                 <button className="vote-btn" disabled={!unlocked || submitting} onClick={() => vote("B")}>
-                  <span>Clip B is Better</span>
-                  <span className="muted mono">Key B · Higher craft (even if still CGI)</span>
+                  <span>Right is Better →</span>
                 </button>
               </div>
 
-              <div className="reality-check-panel">
-                <div className="reality-check-head">
-                  <strong>Optional Reality Check — did either clip actually look like real camera footage?</strong>
-                  <span className="muted">
-                    Leave unchecked if both still look clearly synthetic / CGI (default).
-                  </span>
-                </div>
+              <div className="reality-check-simple">
+                <span className="muted">Did either actually look like a real camera video? (optional)</span>
                 <div className="reality-check-toggles">
                   <label className={`check-pill ${fooledA ? "checked" : ""}`}>
-                    <input
-                      type="checkbox"
-                      checked={fooledA}
-                      onChange={(e) => setFooledA(e.target.checked)}
-                    />
-                    <span>Clip A genuinely looked like real camera footage</span>
+                    <input type="checkbox" checked={fooledA} onChange={(e) => setFooledA(e.target.checked)} />
+                    <span>Left looked real</span>
                   </label>
                   <label className={`check-pill ${fooledB ? "checked" : ""}`}>
-                    <input
-                      type="checkbox"
-                      checked={fooledB}
-                      onChange={(e) => setFooledB(e.target.checked)}
-                    />
-                    <span>Clip B genuinely looked like real camera footage</span>
+                    <input type="checkbox" checked={fooledB} onChange={(e) => setFooledB(e.target.checked)} />
+                    <span>Right looked real</span>
                   </label>
+                  <button type="button" className="btn" onClick={syncReplay} style={{ marginLeft: "auto" }}>
+                    ↻ Replay
+                  </button>
                 </div>
               </div>
+            </div>
+          ) : (
+            <div className="controls-bar" style={{ justifyContent: "space-between", marginTop: 14 }}>
+              <span className="muted">
+                {reveal.fooled_a || reveal.fooled_b
+                  ? "Vote saved (marked as looking real)."
+                  : "Vote saved — better pick recorded, neither marked as real."}
+              </span>
+              <button className="btn primary" onClick={() => loadPair(task, false)}>
+                Next Pair →
+              </button>
             </div>
           )}
         </>
@@ -354,20 +292,20 @@ function SideReveal({
   isReal,
   run,
   realTake,
+  markedReal,
   onOpenRun,
 }: {
   isReal: boolean;
   run?: RunBundle | null;
   realTake?: RealTake | null;
+  markedReal: boolean;
   onOpenRun: (id: string) => void;
 }) {
   if (isReal) {
     return (
-      <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <div>
-          <span className="badge accent">Real Camera Footage</span>
-          <div className="muted" style={{ marginTop: 4 }}>{realTake?.camera_info || "Ground-truth real camera take"}</div>
-        </div>
+      <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)" }}>
+        <span className="badge accent">Real Camera Video</span>
+        {realTake?.camera_info && <div className="muted" style={{ marginTop: 4 }}>{realTake.camera_info}</div>}
       </div>
     );
   }
@@ -375,17 +313,17 @@ function SideReveal({
   return (
     <div style={{ padding: "12px 16px", borderTop: "1px solid var(--border)", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
       <div>
-        <div style={{ fontWeight: 600 }}>
-          {run.meta.model} {run.meta.effort ? `(${run.meta.effort})` : ""}
+        <div style={{ fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
+          <span>{friendlyModelName(run.meta.model, run.meta.effort)}</span>
+          {markedReal && <span className="badge accent">Looked Real</span>}
         </div>
-        <div className="muted mono" style={{ fontSize: 12 }}>
-          {run.meta.user} · {run.meta.harness} · {formatTime(run.meta.wall_s)}
-          {run.meta.energy?.energy_wh ? ` · ⚡ ${formatWh(run.meta.energy.energy_wh)}` : run.meta.usage?.cost_usd ? ` · ${formatUSD(run.meta.usage.cost_usd)}` : ""}
-          {run.eval?.avg_fps ? ` · ${run.eval.avg_fps.toFixed(1)} FPS (${run.eval.realtime ? "RT" : "Offline"})` : ""}
+        <div className="muted">
+          Built in {formatMinutes(run.meta.wall_s)}
+          {run.eval?.avg_fps ? ` · ${Math.round(run.eval.avg_fps)} fps` : ""}
         </div>
       </div>
       <button className="btn" onClick={() => onOpenRun(run.meta.id)}>
-        Inspect Run →
+        Details →
       </button>
     </div>
   );

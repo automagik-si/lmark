@@ -14,9 +14,9 @@ type Route =
 
 function parseLocation(): Route {
   const p = window.location.pathname.replace(/\/+$/, "") || "/";
-  if (p === "/arena") return { page: "arena", task: "" };
-  if (p === "/eval" || p === "/reality") return { page: "eval" };
-  if (p === "/methodology") return { page: "methodology" };
+  if (p === "/arena" || p === "/compare") return { page: "arena", task: "" };
+  if (p === "/eval" || p === "/rate" || p === "/reality") return { page: "eval" };
+  if (p === "/methodology" || p === "/about") return { page: "methodology" };
   if (p.startsWith("/runs/")) {
     return { page: "run", id: decodeURIComponent(p.slice("/runs/".length)) };
   }
@@ -28,11 +28,11 @@ function routePath(r: Route): string {
     case "leaderboard":
       return "/";
     case "arena":
-      return "/arena";
+      return "/compare";
     case "eval":
-      return "/eval";
+      return "/rate";
     case "methodology":
-      return "/methodology";
+      return "/about";
     case "run":
       return `/runs/${r.id}`;
   }
@@ -61,32 +61,31 @@ export function App() {
         <div className="brand" onClick={() => navigate({ page: "leaderboard" })}>
           <span className="brand-mark">RB</span>
           <span>Realism-Bench</span>
-          <span className="brand-ver">v1.1</span>
         </div>
         <nav className="nav">
           <button
             className={`nav-btn ${route.page === "leaderboard" ? "active" : ""}`}
             onClick={() => navigate({ page: "leaderboard" })}
           >
-            Leaderboard &amp; Analytics
+            Rankings
           </button>
           <button
             className={`nav-btn ${route.page === "arena" ? "active" : ""}`}
             onClick={() => navigate({ page: "arena", task: "" })}
           >
-            A/B Compare
+            Compare
           </button>
           <button
             className={`nav-btn ${route.page === "eval" ? "active" : ""}`}
             onClick={() => navigate({ page: "eval" })}
           >
-            Human Eval (1–5)
+            Rate Videos
           </button>
           <button
             className={`nav-btn ${route.page === "methodology" ? "active" : ""}`}
             onClick={() => navigate({ page: "methodology" })}
           >
-            Protocol
+            How It Works
           </button>
         </nav>
       </header>
@@ -96,7 +95,6 @@ export function App() {
           <Leaderboard
             onOpenRun={(id) => navigate({ page: "run", id })}
             onOpenArena={(task) => navigate({ page: "arena", task })}
-            onOpenEval={() => navigate({ page: "eval" })}
           />
         )}
         {route.page === "arena" && (

@@ -402,62 +402,108 @@ export function providerColor(provider?: string): string {
   return PROVIDER_COLORS[provider] || PROVIDER_COLORS.Other;
 }
 
-export function shortModelLabel(model: string, effort?: string): string {
+export const SCENE_LABELS: Record<string, { name: string; short: string }> = {
+  "r-rain-window": { name: "Rainy Window", short: "Rain" },
+  "r-glass-counter": { name: "Whiskey Glass", short: "Glass" },
+  "r-wet-lot": { name: "Wet Parking Lot", short: "Lot" },
+  "dusk-regatta": { name: "Sunset Sailboat", short: "Boat" },
+  "last-call": { name: "Midnight Diner", short: "Diner" },
+};
+
+export function sceneFriendlyName(id?: string): string {
+  if (!id) return "Scene";
+  return SCENE_LABELS[id]?.name || id;
+}
+
+export function sceneFriendlyShort(id?: string, fallback?: string): string {
+  if (id && SCENE_LABELS[id]) return SCENE_LABELS[id].short;
+  return fallback || id || "";
+}
+
+export function friendlyModelName(model: string, effort?: string): string {
   let m = model.trim();
   const slash = m.lastIndexOf("/");
   if (slash >= 0 && slash < m.length - 1) {
     m = m.slice(slash + 1);
   }
-  if (effort && !m.toLowerCase().endsWith(`-${effort.toLowerCase()}`)) {
-    return `${m} (${effort})`;
+  // Strip redundant trailing effort already in model slug
+  if (effort && m.toLowerCase().endsWith("-" + effort.toLowerCase())) {
+    m = m.slice(0, -(effort.length + 1));
   }
-  return m;
+  // Turn kebab-case slugs into readable Title Case (preserving GPT/Qwen/version numbers)
+  const parts = m.split("-").filter(Boolean);
+  const pretty = parts
+    .map((p, i) => {
+      const low = p.toLowerCase();
+      if (low === "gpt") return "GPT";
+      if (low === "a3b" || low === "a3") return p.toUpperCase();
+      if (/^\d/.test(p) || /^\d+[bmk]$/i.test(p)) {
+        // Join numeric version pieces cleanly (e.g. 5-5 -> 5.5 handled below)
+        return p.toUpperCase();
+      }
+      if (i === 0 && low.startsWith("qwen")) return "Qwen" + p.slice(4);
+      if (low === "deepseek") return "DeepSeek";
+      return p.charAt(0).toUpperCase() + p.slice(1);
+    })
+    .join(" ")
+    .replace(/\bGPT (\d)/g, "GPT-$1")
+    .replace(/(\b\d)\s+(\d\b)/g, "$1.$2");
+
+  if (effort) {
+    return `${pretty} (${effort})`;
+  }
+  return pretty;
+}
+
+export function shortModelLabel(model: string, effort?: string): string {
+  return friendlyModelName(model, effort);
 }
 
 export function formatTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return "—";
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const m = Math.floor(sec / 60);
-  const s = Math.round(sec % 60);
-  if (m < 60) return `${m}m ${s}s`;
+  if (sec < 60) return `${Math.round(sec)}s`;
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
-  return `${h}h ${m % 60}m`;
+  const rem = m % 60;
+  return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
 }
 
 export function formatMinutes(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return "—";
   const mins = sec / 60;
-  if (mins < 10) return `${mins.toFixed(1)}m`;
-  return `${mins.toFixed(1)}m`;
+  if (mins < 1) return "<1 min";
+  if (mins < 10) return `${mins.toFixed(1)} min`;
+  return `${Math.round(mins)} min`;
 }
 
 export function formatUSD(usd?: number): string {
   if (usd === undefined || !Number.isFinite(usd) || usd <= 0) return "—";
-  if (usd < 0.01) return `$${usd.toFixed(4)}`;
-  if (usd < 1) return `$${usd.toFixed(3)}`;
+  if (usd < 0.01) return `$${usd.toFixed(3)}`;
+  if (usd < 1) return `$${usd.toFixed(2)}`;
   return `$${usd.toFixed(2)}`;
 }
 
 export function formatWh(wh?: number): string {
   if (wh === undefined || !Number.isFinite(wh) || wh <= 0) return "—";
   if (wh >= 1000) return `${(wh / 1000).toFixed(2)} kWh`;
-  if (wh >= 10) return `${wh.toFixed(1)} Wh`;
-  return `${wh.toFixed(2)} Wh`;
+  if (wh >= 10) return `${Math.round(wh)} Wh`;
+  return `${wh.toFixed(1)} Wh`;
 }
 
 export function formatTokens(n?: number): string {
   if (!n || !Number.isFinite(n) || n <= 0) return "—";
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
   return `${Math.round(n)}`;
 }
 
 export const REALISM_TIERS = [
-  { tier: 1, short: "Broken / Abstract", desc: "Fails visual illusion" },
-  { tier: 2, short: "Early CGI / Game", desc: "Clearly synthetic" },
-  { tier: 3, short: "Good 3D / CG", desc: "Strong craft, still CGI" },
-  { tier: 4, short: "Almost Real", desc: "Uncanny, subtle tells" },
-  { tier: 5, short: "Fooled Me (Real)", desc: "Looks like real camera" },
+  { tier: 1, short: "Very Fake", desc: "Broken or cartoonish" },
+  { tier: 2, short: "Video Game", desc: "Clearly computer-made" },
+  { tier: 3, short: "Nice 3D", desc: "Good graphics, still 3D" },
+  { tier: 4, short: "Almost Real", desc: "Had to look twice" },
+  { tier: 5, short: "Looks Real!", desc: "Fooled me — looks filmed" },
 ] as const;
 
 export function realismTierLabel(tier?: number): string {
