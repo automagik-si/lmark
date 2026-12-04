@@ -62,3 +62,35 @@ func TestPrependDirToPath(t *testing.T) {
 		t.Fatalf("got %q", got2)
 	}
 }
+
+func TestEnsureIsolatedCLIHidesSourceDir(t *testing.T) {
+	tmp := t.TempDir()
+	fakeRepoBin := filepath.Join(tmp, "dev-repo", "bin", "realism-bench")
+	if err := os.MkdirAll(filepath.Dir(fakeRepoBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fakeRepoBin, []byte("#!/bin/sh\necho ok\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	storeRoot := filepath.Join(tmp, "store")
+
+	binDir, binPath := ensureIsolatedCLI(storeRoot, fakeRepoBin)
+	wantDir := filepath.Join(storeRoot, "bin")
+	wantPath := filepath.Join(wantDir, "realism-bench")
+	if binDir != wantDir || binPath != wantPath {
+		t.Fatalf("got (%q, %q), want (%q, %q)", binDir, binPath, wantDir, wantPath)
+	}
+	// Must NOT be a symlink pointing back into dev-repo
+	linfo, err := os.Lstat(binPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("expected non-symlink isolated binary, got symlink")
+	}
+	// Idempotent second call
+	binDir2, binPath2 := ensureIsolatedCLI(storeRoot, fakeRepoBin)
+	if binDir2 != wantDir || binPath2 != wantPath {
+		t.Fatalf("second call mismatch: (%q, %q)", binDir2, binPath2)
+	}
+}

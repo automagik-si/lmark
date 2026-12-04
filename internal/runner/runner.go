@@ -149,8 +149,9 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 			"LMARK_PROMPT=" + req.Task.Prompt,
 		}
 		if exe, eerr := os.Executable(); eerr == nil && exe != "" {
-			env = append(env, "REALISM_BENCH_BIN="+exe)
-			if newPath := prependDirToPath(filepath.Dir(exe), os.Getenv("PATH")); newPath != "" {
+			binDir, binPath := ensureIsolatedCLI(store.Root, exe)
+			env = append(env, "REALISM_BENCH_BIN="+binPath)
+			if newPath := prependDirToPath(binDir, os.Getenv("PATH")); newPath != "" {
 				env = append(env, "PATH="+newPath)
 			}
 		}
@@ -401,6 +402,61 @@ func copyTree(src, dst string) error {
 
 func round1(v float64) float64 {
 	return float64(int(v*10+0.5)) / 10
+}
+
+// ensureIsolatedCLI stages the running realism-bench binary inside <storeRoot>/bin/realism-bench
+// (hardlinked when on the same filesystem, copied otherwise, atomically replaced) so child agents
+// invoking `which realism-bench` or `realism-bench check` never see or wander into a dev repo path.
+func ensureIsolatedCLI(storeRoot, exe string) (binDir, binPath string) {
+	fallbackDir := filepath.Dir(exe)
+	if strings.TrimSpace(storeRoot) == "" || strings.TrimSpace(exe) == "" {
+		return fallbackDir, exe
+	}
+	binDir = filepath.Join(storeRoot, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		return fallbackDir, exe
+	}
+	binName := "realism-bench"
+	if runtime.GOOS == "windows" {
+		binName = "realism-bench.exe"
+	}
+	dst := filepath.Join(binDir, binName)
+	srcInfo, err := os.Stat(exe)
+	if err != nil {
+		return fallbackDir, exe
+	}
+	if dstInfo, derr := os.Stat(dst); derr == nil {
+		if os.SameFile(srcInfo, dstInfo) || (srcInfo.Size() == dstInfo.Size() && srcInfo.ModTime().Equal(dstInfo.ModTime())) {
+			return binDir, dst
+		}
+	}
+	tmp := filepath.Join(binDir, fmt.Sprintf(".%s.tmp.%d.%d", binName, os.Getpid(), time.Now().UnixNano()))
+	staged := false
+	if err := os.Link(exe, tmp); err == nil {
+		staged = true
+	} else {
+		if in, oerr := os.Open(exe); oerr == nil {
+			if out, cerr := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755); cerr == nil {
+				if _, cpErr := io.Copy(out, in); cpErr == nil {
+					staged = true
+				}
+				_ = out.Close()
+			}
+			_ = in.Close()
+			if staged {
+				_ = os.Chtimes(tmp, srcInfo.ModTime(), srcInfo.ModTime())
+			}
+		}
+	}
+	if !staged {
+		_ = os.Remove(tmp)
+		return fallbackDir, exe
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return fallbackDir, exe
+	}
+	return binDir, dst
 }
 
 // prependDirToPath places dir at the front of curPath so child agents and subagents
