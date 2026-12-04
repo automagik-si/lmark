@@ -148,6 +148,12 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 			"LMARK_PROMPT_FILE=" + promptFile,
 			"LMARK_PROMPT=" + req.Task.Prompt,
 		}
+		if exe, eerr := os.Executable(); eerr == nil && exe != "" {
+			env = append(env, "REALISM_BENCH_BIN="+exe)
+			if newPath := prependDirToPath(filepath.Dir(exe), os.Getenv("PATH")); newPath != "" {
+				env = append(env, "PATH="+newPath)
+			}
+		}
 		if req.Yolo {
 			env = append(env, "DSH_PERMISSION_MODE=danger-full-access")
 		}
@@ -395,4 +401,24 @@ func copyTree(src, dst string) error {
 
 func round1(v float64) float64 {
 	return float64(int(v*10+0.5)) / 10
+}
+
+// prependDirToPath places dir at the front of curPath so child agents and subagents
+// always find the exact running realism-bench binary for `realism-bench shot` / `check`,
+// even when invoked directly from a local build path like `./bin/realism-bench`.
+func prependDirToPath(dir, curPath string) string {
+	dir = filepath.Clean(strings.TrimSpace(dir))
+	if dir == "" || dir == "." {
+		return curPath
+	}
+	parts := filepath.SplitList(curPath)
+	out := make([]string, 0, len(parts)+1)
+	out = append(out, dir)
+	for _, p := range parts {
+		if p == "" || filepath.Clean(p) == dir {
+			continue
+		}
+		out = append(out, p)
+	}
+	return strings.Join(out, string(os.PathListSeparator))
 }

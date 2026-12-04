@@ -50,3 +50,15 @@ func TestHasWorkspaceChanges(t *testing.T) {
 		t.Fatalf("expected committed edit to return true")
 	}
 }
+
+func TestPrependDirToPath(t *testing.T) {
+	got := prependDirToPath("/opt/rb/bin", "/usr/bin:/bin")
+	if got != "/opt/rb/bin:/usr/bin:/bin" {
+		t.Fatalf("got %q", got)
+	}
+	// Deduplicates existing entry and moves it to front
+	got2 := prependDirToPath("/opt/rb/bin", "/usr/bin:/opt/rb/bin:/bin")
+	if got2 != "/opt/rb/bin:/usr/bin:/bin" {
+		t.Fatalf("got %q", got2)
+	}
+}

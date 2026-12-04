@@ -48,7 +48,7 @@ func Run(ctx context.Context, argv []string, opts Options) (Result, error) {
 
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = opts.WorkDir
-	cmd.Env = append(os.Environ(), opts.Env...)
+	cmd.Env = mergeEnv(os.Environ(), opts.Env)
 
 	isTTY := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
 	if !isTTY || opts.DisableHUD {
@@ -351,4 +351,25 @@ func errorsAs(err error, target **exec.ExitError) bool {
 		return true
 	}
 	return false
+}
+
+// mergeEnv overlays key=value overrides onto base without creating duplicate keys.
+func mergeEnv(base, overrides []string) []string {
+	if len(overrides) == 0 {
+		return base
+	}
+	overKeys := make(map[string]bool, len(overrides))
+	for _, kv := range overrides {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			overKeys[k] = true
+		}
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, kv := range base {
+		if k, _, ok := strings.Cut(kv, "="); ok && overKeys[k] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, overrides...)
 }
