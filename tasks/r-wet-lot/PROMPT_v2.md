@@ -19,7 +19,7 @@ Act as **Lead Architect & Integrator**. Do **NOT** build every module sequential
    - **Worker 3 → `src/modules/rainAndLights.js`**: Warm sodium streetlamp (`streetlamp`), diner exterior neon/window glow, volumetric headlight and streetlamp scattering cones cutting through steady pouring midnight rain streaks and wet ground splash mist.
    - **Worker 4 → `src/modules/nightOptics.js`**: Filmic night exposure, subtle wet-specular halation/bloom, optical depth-of-field (`sample.focus_m`, `sample.f_number`), and deterministic high-ISO shadow grain (`EffectComposer` + `ShaderPass`).
 3. **Phase 3 — Integration & Verification (Lead only):**
-   - Wire all 4 modules into `src/main.js`, run `npm run build`, inspect `realism-bench shot --t 2.0`, `--t 5.0`, `--t 8.0`, `--offrail high`, refine integration, and run `realism-bench check` until **100% PASS**.
+   - Wire all 4 modules into `src/main.js`, run `npm run build`, render checkpoints via `realism-bench shot --t 2.0`, `--t 5.0`, `--t 8.0`, `--offrail high`, and **open each saved `.png` screenshot using your file-read / image tool** to visually inspect lighting, reflections, geometry, materials, and photorealism — fix every visual artifact you see, then run `realism-bench check` until **100% PASS**.
 
 ## The Shot (`00s – 10s`, locked-off exterior)
 

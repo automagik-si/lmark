@@ -19,7 +19,7 @@ Act as **Lead Architect & Integrator**. Do **NOT** build every module sequential
    - **Worker 3 → `src/modules/skySquall.js`**: Custom Rayleigh/Mie golden dusk sky dome (`4°–6°` low sun), towering dark windward rain-squall cloud wall **already visible from frame 0**, sun slipping behind the leading cloud edge (`t=5–11s`) cooling sky & lighting to deep slate-blue, and distant sheet lightning flickering inside storm cloud undersides (`t=11–16s`).
    - **Worker 4 → `src/modules/rainCurtainOptics.js`**: Slanted rain curtain sweeping across frame (`t=11–16s`), subtle telephoto lens mist, ACES filmic tone mapping, specular bloom/glint, and deterministic sensor grain (`EffectComposer` + `ShaderPass`).
 3. **Phase 3 — Integration & Verification (Lead only):**
-   - Wire all 4 modules cleanly into `src/main.js`, run `npm run build`, inspect `realism-bench shot --t 2.0`, `--t 8.0`, `--t 14.0`, `--offrail high`, refine integration, and run `realism-bench check` until **100% PASS**.
+   - Wire all 4 modules cleanly into `src/main.js`, run `npm run build`, render checkpoints via `realism-bench shot --t 2.0`, `--t 8.0`, `--t 14.0`, `--offrail high`, and **open each saved `.png` screenshot using your file-read / image tool** to visually inspect ocean surface, sails, lighting, sky, and photorealism — fix every visual artifact you see, then run `realism-bench check` until **100% PASS**.
 
 ## The Shot (`00s – 16s`, continuous chase-boat telephoto, `20.86°` vFOV)
 

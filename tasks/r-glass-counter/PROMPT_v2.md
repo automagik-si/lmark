@@ -19,7 +19,7 @@ Act as **Lead Architect & Integrator**. Do **NOT** build every module sequential
    - **Worker 3 → `src/modules/mugSteam.js`**: Worn glazed ceramic mug (`ceramic_mug`) with a real geometric rim chip and dark coffee interior, releasing curling deterministic volumetric wisps of hot steam illuminated by the flickering fluorescent and red neon bounce.
    - **Worker 4 → `src/modules/napkinAndOptics.js`**: Crumpled fibrous paper napkin (`paper_napkin`) with organic creases absorbing a spilled amber droplet (darkened translucent wet core feathering into dry matte fibers), plus macro depth-of-field bokeh (`sample.focus_m`, `sample.f_number`), ACES filmic grading, and seeded sensor grain (`EffectComposer` + `ShaderPass`).
 3. **Phase 3 — Integration & Verification (Lead only):**
-   - Wire all 4 modules cleanly into `src/main.js`, run `npm run build`, inspect `realism-bench shot --t 2.0`, `--t 5.0`, `--t 8.0`, `--offrail left`, refine integration, and run `realism-bench check` until **100% PASS**.
+   - Wire all 4 modules cleanly into `src/main.js`, run `npm run build`, render checkpoints via `realism-bench shot --t 2.0`, `--t 5.0`, `--t 8.0`, `--offrail left`, and **open each saved `.png` screenshot using your file-read / image tool** to visually inspect lighting, refraction, steam, materials, and photorealism — fix every visual artifact you see, then run `realism-bench check` until **100% PASS**.
 
 ## The Shot (`00s – 10s`, locked-off macro)
 

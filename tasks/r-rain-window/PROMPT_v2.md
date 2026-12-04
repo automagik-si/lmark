@@ -20,7 +20,7 @@ Act as **Lead Architect & Integrator**. Do **NOT** write every subsystem sequent
    - **Worker 4 → `src/modules/opticsPost.js`**: Physical optical rack-focus depth-of-field bokeh pass (`EffectComposer` + custom `ShaderPass`) driven strictly by `sample.focus_m` (`0.45 m` foreground droplet → `18.0 m` distant headlights) and `sample.f_number`, plus ACES filmic tone mapping and deterministic seeded sensor grain.
 3. **Phase 3 — Integration & Verification (Lead only):**
    - Wire all 4 modules into `src/main.js` (preserving `sampleRail`, `installContract`, `window.realismBench`, and `SPACE` Free-Cam).
-   - Run `npm run build`, inspect rendered frames via `realism-bench shot --t 2.0`, `--t 5.0`, `--t 8.0`, `--offrail left` (batch/parallel), refine any visual integration issues, and run `realism-bench check` until **100% PASS**.
+   - Run `npm run build`, render checkpoints via `realism-bench shot --t 2.0`, `--t 5.0`, `--t 8.0`, `--offrail left`, and **open each saved `.png` screenshot using your file-read / image tool** to visually inspect lighting, geometry, materials, bokeh, and photorealism — fix every visual artifact you see, then run `realism-bench check` until **100% PASS**.
 
 ## The Shot (`00s – 10s`, locked-off camera, rack focus)
 

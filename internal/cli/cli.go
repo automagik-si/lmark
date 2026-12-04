@@ -119,6 +119,7 @@ func cmdShot(ctx context.Context, args []string) error {
 		return err
 	}
 	fmt.Printf("✓ Shot saved: %s\n", res.ImagePath)
+	fmt.Printf("  tip: open %s with your file-read / image tool to visually inspect lighting, geometry, and photorealism.\n", res.ImagePath)
 	fmt.Printf("  t=%.2fs  seed=%d  render=%.1fms  luma_std=%.1f  gpu=%s\n",
 		res.TimeS, res.Seed, res.RenderMs, res.LumaStdDev, emptyDash(res.GPUAdapter))
 	fmt.Printf("  camera: pos=[%.3f, %.3f, %.3f] target=[%.3f, %.3f, %.3f] vfov=%.2f°\n",
