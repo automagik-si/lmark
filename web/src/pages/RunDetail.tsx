@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { RunBundle } from "../types";
 import {
+  buildAgentCopyText,
+  formatContextSlots,
   formatTime,
   formatTokens,
   formatUSD,
@@ -28,6 +30,17 @@ function GatePill({ label, ok }: { label: string; ok?: boolean | null }) {
 export function RunDetail({ runID, onBack }: Props) {
   const [bundle, setBundle] = useState<RunBundle | null>(null);
   const [err, setErr] = useState("");
+  const [copiedWhat, setCopiedWhat] = useState("");
+
+  function copyText(tag: string, text: string) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedWhat(tag);
+    window.setTimeout(() => {
+      setCopiedWhat((cur) => (cur === tag ? "" : cur));
+    }, 2000);
+  }
 
   useEffect(() => {
     setBundle(null);
@@ -160,6 +173,106 @@ export function RunDetail({ runID, onBack }: Props) {
           </div>
         </div>
       </div>
+
+      {/* Dedicated Inference Recipe card when a reproducible recipe is attached */}
+      {meta.recipe && (
+        <div className="card recipe-card">
+          <div className="video-head" style={{ flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <strong>Inference Recipe (Reproduce This Run)</strong>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                {meta.recipe.badge || meta.recipe.id}
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => copyText("agent", buildAgentCopyText(meta.recipe!))}
+              >
+                {copiedWhat === "agent" ? "✓ Copied for Agent" : "Copy Prompt for Agent"}
+              </button>
+              {meta.recipe.recipe_card_url && (
+                <a
+                  className="btn"
+                  href={meta.recipe.recipe_card_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Recipe Card ↗
+                </a>
+              )}
+              {meta.recipe.profile_url && (
+                <a
+                  className="btn"
+                  href={meta.recipe.profile_url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Profile .env ↗
+                </a>
+              )}
+            </div>
+          </div>
+          <div className="kv-list">
+            <div className="kv-item">
+              <span className="muted">Engine</span>
+              <strong>
+                {[meta.recipe.engine, meta.recipe.engine_version].filter(Boolean).join(" ") || "—"}
+              </strong>
+            </div>
+            <div className="kv-item">
+              <span className="muted">Weights / Quant</span>
+              <strong>{meta.recipe.weights_quant || meta.recipe.weights_repo || "—"}</strong>
+            </div>
+            <div className="kv-item">
+              <span className="muted">KV Cache &amp; Slots</span>
+              <strong>
+                {[
+                  meta.recipe.kv_quant ? meta.recipe.kv_quant.toUpperCase() + " KV" : "",
+                  formatContextSlots(meta.recipe.context_window, meta.recipe.parallel_slots),
+                ]
+                  .filter((v) => v && v !== "—")
+                  .join(" · ") || "—"}
+              </strong>
+            </div>
+            <div className="kv-item">
+              <span className="muted">Hardware GPUs</span>
+              <strong>
+                {meta.recipe.hardware_gpus || "—"}
+                {meta.recipe.hardware_arch ? ` (${meta.recipe.hardware_arch})` : ""}
+              </strong>
+            </div>
+            {meta.recipe.spec_decode && (
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="muted">Speculative Decode</span>
+                <strong style={{ fontSize: 13 }}>{meta.recipe.spec_decode}</strong>
+              </div>
+            )}
+            {meta.recipe.client_harness && (
+              <div className="kv-item" style={{ gridColumn: "1 / -1" }}>
+                <span className="muted">Client Harness</span>
+                <strong style={{ fontSize: 13 }}>{meta.recipe.client_harness}</strong>
+              </div>
+            )}
+          </div>
+          {meta.recipe.deploy_cmd && (
+            <div className="recipe-cmd-box">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <span className="muted" style={{ fontSize: 12 }}>Deploy Command</span>
+                <button
+                  type="button"
+                  className="recipe-mini-btn"
+                  onClick={() => copyText("deploy", meta.recipe!.deploy_cmd!)}
+                >
+                  {copiedWhat === "deploy" ? "✓ Copied" : "Copy"}
+                </button>
+              </div>
+              <code className="mono">{meta.recipe.deploy_cmd}</code>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Deep technical verification tucked away cleanly for researchers & engineers */}
       <details className="tech-drawer">

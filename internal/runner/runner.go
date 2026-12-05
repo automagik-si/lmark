@@ -41,6 +41,7 @@ type RunRequest struct {
 	SuiteConcurrency int
 	SkipPower        bool
 	SkipMetrics      bool
+	Recipe           *runstore.RecipeInfo
 }
 
 // Execute prepares ~/.lmark/runs/<task>/<id>/workspace, runs the agent inside the HUD PTY,
@@ -89,6 +90,14 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 		return runstore.RunBundle{}, err
 	}
 
+	hw := DetectHardware()
+	if req.Recipe != nil && strings.TrimSpace(req.Recipe.HardwareGPUs) != "" {
+		hw.GPU = strings.TrimSpace(req.Recipe.HardwareGPUs)
+		if req.Recipe.HardwareVRAMGiB > 0 {
+			hw.GPUVRAM = fmt.Sprintf("%d GiB", req.Recipe.HardwareVRAMGiB)
+		}
+	}
+
 	meta := runstore.RunMeta{
 		ID:              runID,
 		Task:            req.Task.ID,
@@ -102,7 +111,8 @@ func Execute(ctx context.Context, store *runstore.Store, req RunRequest) (runsto
 		Effort:          req.Effort,
 		Command:         strings.Join(argv, " "),
 		StartedAt:       time.Now().UTC(),
-		Hardware:        DetectHardware(),
+		Hardware:        hw,
+		Recipe:          req.Recipe,
 	}
 	if err := store.SaveMeta(runDir, meta); err != nil {
 		return runstore.RunBundle{}, err

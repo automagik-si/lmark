@@ -747,12 +747,13 @@ type LeaderboardRow struct {
 	AvgOutputTokens int64   `json:"avg_output_tokens,omitempty"`
 
 	// Axis 2: Real-Time Performance (separate badge — never blocks judging)
-	AvgFPS        float64 `json:"avg_fps,omitempty"`
-	P95FrameMs    float64 `json:"p95_frame_ms,omitempty"`
-	IsRealtime    bool    `json:"is_realtime"`
-	AvgJudgeScore float64 `json:"avg_judge_score,omitempty"`
-	LatestRunID   string  `json:"latest_run_id"`
-	HasVideo      bool    `json:"has_video"`
+	AvgFPS        float64              `json:"avg_fps,omitempty"`
+	P95FrameMs    float64              `json:"p95_frame_ms,omitempty"`
+	IsRealtime    bool                 `json:"is_realtime"`
+	AvgJudgeScore float64              `json:"avg_judge_score,omitempty"`
+	LatestRunID   string               `json:"latest_run_id"`
+	HasVideo      bool                 `json:"has_video"`
+	Recipe        *runstore.RecipeInfo `json:"recipe,omitempty"`
 }
 
 func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
@@ -975,6 +976,14 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 		if isLocalModelHint(b.Meta.Model) {
 			agg.isLocal = true
+		}
+		if b.Meta.Recipe != nil {
+			if agg.meta.Recipe == nil {
+				agg.meta.Recipe = b.Meta.Recipe
+			}
+			if b.Meta.Recipe.HardwareGPUs != "" {
+				agg.isLocal = true
+			}
 		}
 		if b.Eval != nil {
 			agg.evaled++
@@ -1305,6 +1314,7 @@ func (s *Server) handleLeaderboard(w http.ResponseWriter, r *http.Request) {
 			IsRealtime:     agg.realtimePass > 0,
 			LatestRunID:    agg.latestID,
 			HasVideo:       agg.hasVideo,
+			Recipe:         agg.meta.Recipe,
 			RealityVotes:   agg.rvTotal,
 			TierVotes:      agg.tierN,
 			FooledCount:    agg.fooledCount,
@@ -2596,10 +2606,6 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSubmitFile(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "POST required")
-		return
-	}
 	if !s.opts.AllowSubmit {
 		writeErr(w, http.StatusForbidden, "submissions disabled on this server")
 		return
@@ -2612,6 +2618,48 @@ func (s *Server) handleSubmitFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/submissions/")
+	if strings.HasSuffix(rest, "/recipe") {
+		if r.Method != http.MethodPatch && r.Method != http.MethodPut && r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "PATCH required")
+			return
+		}
+		runID := strings.TrimSuffix(rest, "/recipe")
+		b, err := s.opts.Store.Load(runID)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		var rec runstore.RecipeInfo
+		if err := json.NewDecoder(io.LimitReader(r.Body, 256<<10)).Decode(&rec); err != nil {
+			writeErr(w, http.StatusBadRequest, "invalid recipe JSON: "+err.Error())
+			return
+		}
+		if strings.TrimSpace(rec.ID) == "" && strings.TrimSpace(rec.Badge) == "" && strings.TrimSpace(rec.Engine) == "" {
+			writeErr(w, http.StatusBadRequest, "recipe must include id, badge, or engine")
+			return
+		}
+		b.Meta.Recipe = &rec
+		if strings.TrimSpace(rec.HardwareGPUs) != "" {
+			b.Meta.Hardware.GPU = strings.TrimSpace(rec.HardwareGPUs)
+			if rec.HardwareVRAMGiB > 0 {
+				b.Meta.Hardware.GPUVRAM = fmt.Sprintf("%d GiB", rec.HardwareVRAMGiB)
+			}
+		}
+		if err := s.opts.Store.SaveMeta(b.Dir, b.Meta); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":     true,
+			"run_id": b.Meta.ID,
+			"recipe": b.Meta.Recipe,
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
 	if !strings.HasSuffix(rest, "/file") {
 		writeErr(w, http.StatusNotFound, "unknown submissions sub-endpoint")
 		return

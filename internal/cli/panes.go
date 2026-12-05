@@ -88,6 +88,7 @@ type SuitePaneOpts struct {
 	Watts        float64
 	KWhRate      float64
 	VLLMMetrics  string
+	Recipe       string
 }
 
 type PaneJob struct {
@@ -188,6 +189,9 @@ func BuildPaneJobs(sceneIDs []string, opts SuitePaneOpts) []PaneJob {
 		}
 		if opts.VLLMMetrics != "" {
 			args = append(args, "--metrics-url", opts.VLLMMetrics)
+		}
+		if opts.Recipe != "" {
+			args = append(args, "--recipe", opts.Recipe)
 		}
 		jobs = append(jobs, PaneJob{
 			SceneID: id,

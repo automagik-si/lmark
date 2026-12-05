@@ -867,3 +867,113 @@ func TestSuiteV2SpeedOrchestrationScoringAndIsolation(t *testing.T) {
 		t.Fatalf("unexpected v2 RunDetail score: %+v", det.Score)
 	}
 }
+
+func TestRecipeLeaderboardCompetitionAndPatchAttach(t *testing.T) {
+	store, err := runstore.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := true
+	seedRun := func(rec *runstore.RecipeInfo, wallS float64) string {
+		id, dir, err := store.NewRunDir("r-rain-window", "omp", "Qwen/Qwen4-35B-A3B")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveMeta(dir, runstore.RunMeta{
+			ID:           id,
+			Task:         "r-rain-window",
+			SuiteVersion: "2.0",
+			User:         "tester",
+			Harness:      "omp",
+			Model:        "Qwen/Qwen4-35B-A3B",
+			StartedAt:    time.Now().UTC(),
+			EndedAt:      time.Now().UTC(),
+			WallSeconds:  wallS,
+			Recipe:       rec,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SaveEval(dir, runstore.EvalReport{
+			RunID:        id,
+			Task:         "r-rain-window",
+			SuiteVersion: "2.0",
+			Passed:       true,
+			AvgFPS:       60.0,
+			Realtime:     &rt,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+
+	strataRec := &runstore.RecipeInfo{
+		ID:              "qwen4/strata-6x131k",
+		Badge:           "Strata v0.2.28 · UD-IQ4_XS · Q4_0 KV · 6×131K",
+		Engine:          "Strata",
+		HardwareGPUs:    "2× RTX 4060 Ti 16GB",
+		HardwareVRAMGiB: 32,
+		AgentPrompt:     "Deploy Strata 6x131K",
+	}
+	sglangRec := &runstore.RecipeInfo{
+		ID:           "qwen4/sglang-nvfp4",
+		Badge:        "SGLang NVFP4 · Vision · FP8 KV · 80K×16",
+		Engine:       "SGLang",
+		HardwareGPUs: "2× RTX 4060 Ti 16GB",
+		AgentPrompt:  "Deploy SGLang NVFP4",
+	}
+
+	_ = seedRun(strataRec, 240)
+	bareID := seedRun(nil, 360)
+
+	srv := server.New(server.Options{Store: store, AllowSubmit: true, SubmitToken: "secret-tok"})
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// 1. Unauthorized PATCH is rejected with 401
+	reqUnauth, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/submissions/"+bareID+"/recipe", bytes.NewReader([]byte(`{"id":"x"}`)))
+	respUnauth, err := http.DefaultClient.Do(reqUnauth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respUnauth.Body.Close()
+	if respUnauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", respUnauth.StatusCode)
+	}
+
+	// 2. Authorized PATCH retroactively stamps sglangRec onto bareID in-place
+	payload, _ := json.Marshal(sglangRec)
+	reqOK, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/v1/submissions/"+bareID+"/recipe", bytes.NewReader(payload))
+	reqOK.Header.Set("Authorization", "Bearer secret-tok")
+	respOK, err := http.DefaultClient.Do(reqOK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respOK.Body.Close()
+	if respOK.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on PATCH, got %d", respOK.StatusCode)
+	}
+
+	// Verify local store updated Hardware.GPU and Recipe
+	updated, err := store.Load(bareID)
+	if err != nil || updated.Meta.Recipe == nil || updated.Meta.Recipe.ID != sglangRec.ID || updated.Meta.Hardware.GPU != "2× RTX 4060 Ti 16GB" {
+		t.Fatalf("patched run meta mismatch: %+v, err=%v", updated.Meta, err)
+	}
+
+	// 3. Same model with two different recipes competes as 2 distinct rows on the leaderboard
+	lbResp, err := http.Get(ts.URL + "/api/v1/leaderboard?suite=2.0&task=r-rain-window")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lb struct {
+		Rows []server.LeaderboardRow `json:"rows"`
+	}
+	_ = json.NewDecoder(lbResp.Body).Decode(&lb)
+	_ = lbResp.Body.Close()
+	if len(lb.Rows) != 2 {
+		t.Fatalf("expected 2 competing recipe rows for same model, got %d: %+v", len(lb.Rows), lb.Rows)
+	}
+	if lb.Rows[0].Recipe == nil || lb.Rows[1].Recipe == nil || lb.Rows[0].Recipe.ID == lb.Rows[1].Recipe.ID {
+		t.Fatalf("expected distinct recipes on rows: %+v", lb.Rows)
+	}
+}

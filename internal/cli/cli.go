@@ -21,6 +21,7 @@ import (
 	"automagik.si/lmark/internal/config"
 	"automagik.si/lmark/internal/eval"
 	"automagik.si/lmark/internal/judge"
+	"automagik.si/lmark/internal/recipe"
 	"automagik.si/lmark/internal/runner"
 	"automagik.si/lmark/internal/runstore"
 	"automagik.si/lmark/internal/server"
@@ -196,6 +197,7 @@ func cmdRun(ctx context.Context, args []string) error {
 		kwhRate     = fs.Float64("kwh-rate", runner.DefaultKWhRateUSD, "electricity rate in USD/kWh for local energy cost estimate")
 		metricsURL  = fs.String("metrics-url", "", "optional Prometheus /metrics URL for local token tracking (vLLM, SGLang, llama.cpp)")
 		vllmMetrics = fs.String("vllm-metrics", "", "alias for --metrics-url")
+		recipeSpec  = fs.String("recipe", "", "optional inference recipe ID, JSON path, or URL (resolves against inference-recipes catalog)")
 	)
 	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
@@ -204,6 +206,14 @@ func cmdRun(ctx context.Context, args []string) error {
 	suiteVer, err := tasks.NormalizeSuiteVersion(*suiteFlag)
 	if err != nil {
 		return err
+	}
+	var resolvedRecipe *runstore.RecipeInfo
+	if strings.TrimSpace(*recipeSpec) != "" {
+		resolvedRecipe, err = recipe.Resolve(*recipeSpec)
+		if err != nil {
+			return fmt.Errorf("resolve --recipe: %w", err)
+		}
+		fmt.Printf("▶ Recipe attached: %s (%s)\n", resolvedRecipe.ID, resolvedRecipe.Badge)
 	}
 	effMetricsURL := strings.TrimSpace(*metricsURL)
 	if effMetricsURL == "" {
@@ -287,6 +297,7 @@ func cmdRun(ctx context.Context, args []string) error {
 				Watts:        *manualWatts,
 				KWhRate:      *kwhRate,
 				VLLMMetrics:  effMetricsURL,
+				Recipe:       strings.TrimSpace(*recipeSpec),
 			}
 			if *parallel || strings.EqualFold(strings.TrimSpace(*spawner), "headless") {
 				return RunHeadlessParallelSuite(ctx, sceneIDs, paneOpts)
@@ -351,6 +362,7 @@ func cmdRun(ctx context.Context, args []string) error {
 				SuiteConcurrency: *suiteConc,
 				SkipPower:        skipPower,
 				SkipMetrics:      skipMetrics,
+				Recipe:           resolvedRecipe,
 			})
 			writeAgentDoneIfActive(task.ID)
 			if err != nil {
@@ -604,6 +616,9 @@ func cmdSubmit(args []string) error {
 	fs := flag.NewFlagSet("submit", flag.ExitOnError)
 	cloudURL := fs.String("cloud", "", "cloud server URL (defaults to config cloud_url)")
 	token := fs.String("token", "", "bearer token (defaults to config cloud_token)")
+	recipeSpec := fs.String("recipe", "", "optional inference recipe ID, JSON path, or URL to attach before submitting")
+	patchOnly := fs.Bool("patch", false, "retroactively patch --recipe onto an already-submitted cloud run without re-uploading media")
+	cloudRunID := fs.String("cloud-run", "", "explicit cloud run ID when using --patch (defaults to meta.submitted_url or run ID)")
 	posArgs, flagArgs := splitPositionalAndFlags(fs, args)
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
@@ -622,6 +637,36 @@ func cmdSubmit(args []string) error {
 	if err != nil {
 		return err
 	}
+	var resolvedRecipe *runstore.RecipeInfo
+	if strings.TrimSpace(*recipeSpec) != "" {
+		resolvedRecipe, err = recipe.Resolve(*recipeSpec)
+		if err != nil {
+			return fmt.Errorf("resolve --recipe: %w", err)
+		}
+	}
+	url := strings.TrimSpace(*cloudURL)
+	if url == "" {
+		url = cfg.CloudURL
+	}
+	tok := strings.TrimSpace(*token)
+	if tok == "" {
+		tok = cfg.CloudToken
+	}
+
+	// Direct cloud-only patch mode when --patch --cloud-run <id> is specified without a local run
+	if *patchOnly && strings.TrimSpace(*cloudRunID) != "" && runID == "" {
+		if resolvedRecipe == nil {
+			return fmt.Errorf("--patch requires --recipe")
+		}
+		targetID := extractCloudRunID(*cloudRunID)
+		fmt.Printf("▶ Patching recipe %s onto cloud run %s at %s...\n", resolvedRecipe.ID, targetID, url)
+		if err := client.AttachRecipe(url, tok, targetID, resolvedRecipe); err != nil {
+			return err
+		}
+		fmt.Printf("✓ Recipe attached to cloud run: %s\n", targetID)
+		return nil
+	}
+
 	if runID == "" {
 		runs, err := store.List("")
 		if err != nil || len(runs) == 0 {
@@ -633,14 +678,38 @@ func cmdSubmit(args []string) error {
 	if err != nil {
 		return err
 	}
-	url := strings.TrimSpace(*cloudURL)
-	if url == "" {
-		url = cfg.CloudURL
+	if resolvedRecipe != nil {
+		bundle.Meta.Recipe = resolvedRecipe
+		if strings.TrimSpace(resolvedRecipe.HardwareGPUs) != "" {
+			bundle.Meta.Hardware.GPU = strings.TrimSpace(resolvedRecipe.HardwareGPUs)
+			if resolvedRecipe.HardwareVRAMGiB > 0 {
+				bundle.Meta.Hardware.GPUVRAM = fmt.Sprintf("%d GiB", resolvedRecipe.HardwareVRAMGiB)
+			}
+		}
+		if err := store.SaveMeta(bundle.Dir, bundle.Meta); err != nil {
+			return fmt.Errorf("save local meta with recipe: %w", err)
+		}
+		fmt.Printf("✓ Stamped recipe %s onto local run %s\n", resolvedRecipe.ID, bundle.Meta.ID)
 	}
-	tok := strings.TrimSpace(*token)
-	if tok == "" {
-		tok = cfg.CloudToken
+	if *patchOnly {
+		if bundle.Meta.Recipe == nil {
+			return fmt.Errorf("--patch requires --recipe (or a run that already has a recipe)")
+		}
+		targetID := strings.TrimSpace(*cloudRunID)
+		if targetID == "" {
+			targetID = extractCloudRunID(bundle.Meta.SubmittedURL)
+		}
+		if targetID == "" {
+			targetID = bundle.Meta.ID
+		}
+		fmt.Printf("▶ Patching recipe %s onto cloud run %s at %s...\n", bundle.Meta.Recipe.ID, targetID, url)
+		if err := client.AttachRecipe(url, tok, targetID, bundle.Meta.Recipe); err != nil {
+			return err
+		}
+		fmt.Printf("✓ Patched cloud run: %s\n", targetID)
+		return nil
 	}
+
 	fmt.Printf("▶ Submitting %s (%s / %s / %s) to %s...\n",
 		bundle.Meta.ID, bundle.Meta.User, bundle.Meta.Harness, bundle.Meta.Model, url)
 	res, err := client.Submit(url, tok, bundle)
@@ -651,6 +720,17 @@ func cmdSubmit(args []string) error {
 	_ = store.SaveMeta(bundle.Dir, bundle.Meta)
 	fmt.Printf("✓ Submitted! Cloud run ID: %s\n  %s\n", res.RunID, res.URL)
 	return nil
+}
+
+func extractCloudRunID(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if idx := strings.Index(s, "/runs/"); idx >= 0 {
+		s = s[idx+len("/runs/"):]
+	}
+	return strings.Trim(s, "/")
 }
 
 func cmdList(args []string) error {

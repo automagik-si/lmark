@@ -63,6 +63,36 @@ type OrchestrationInfo struct {
 	Source               string  `json:"source,omitempty"` // "omp" | "claude" | "codex" | "agy" | "workspace"
 }
 
+// RecipeInfo records the exact reproducible inference stack (engine, quant, KV cache,
+// hardware GPUs, harness config, and 1-click agent prompt) used to produce a run.
+type RecipeInfo struct {
+	ID              string   `json:"id"`
+	Badge           string   `json:"badge,omitempty"`
+	Status          string   `json:"status,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	WeightsRepo     string   `json:"weights_repo,omitempty"`
+	WeightsQuant    string   `json:"weights_quant,omitempty"`
+	PLETable        string   `json:"ple_table,omitempty"`
+	Engine          string   `json:"engine,omitempty"`
+	EngineVersion   string   `json:"engine_version,omitempty"`
+	EngineRepo      string   `json:"engine_repo,omitempty"`
+	EnginePatches   []string `json:"engine_patches,omitempty"`
+	KVQuant         string   `json:"kv_quant,omitempty"`
+	ContextWindow   int      `json:"context_window,omitempty"`
+	ParallelSlots   int      `json:"parallel_slots,omitempty"`
+	SpecDecode      string   `json:"spec_decode,omitempty"`
+	Vision          bool     `json:"vision,omitempty"`
+	HardwareGPUs    string   `json:"hardware_gpus,omitempty"`
+	HardwareArch    string   `json:"hardware_arch,omitempty"`
+	HardwareVRAMGiB int      `json:"hardware_vram_gib,omitempty"`
+	ClientHarness   string   `json:"client_harness,omitempty"`
+	RecipeCardURL   string   `json:"recipe_card_url,omitempty"`
+	ProfileURL      string   `json:"profile_url,omitempty"`
+	BenchmarksURL   string   `json:"benchmarks_url,omitempty"`
+	DeployCmd       string   `json:"deploy_cmd,omitempty"`
+	AgentPrompt     string   `json:"agent_prompt,omitempty"`
+}
+
 type RunMeta struct {
 	ID               string             `json:"id"`
 	Task             string             `json:"task"`
@@ -89,17 +119,23 @@ type RunMeta struct {
 	Usage            *UsageInfo         `json:"usage,omitempty"`
 	Energy           *EnergyInfo        `json:"energy,omitempty"`
 	Orchestration    *OrchestrationInfo `json:"orchestration,omitempty"`
+	Recipe           *RecipeInfo        `json:"recipe,omitempty"`
 	SubmittedURL     string             `json:"submitted_url,omitempty"`
 }
 
 // SystemKey uniquely identifies the evaluated configuration for leaderboard grouping.
 // If Model already embeds the trailing "-<effort>" suffix (e.g. "model-high" with effort="high"),
 // the redundant effort segment is omitted so identical configurations merge cleanly.
+// When a Recipe ID is attached, it is included so different inference stacks for the same model
+// compete side-by-side on the leaderboard.
 func (m RunMeta) SystemKey() string {
 	parts := []string{m.User, m.Harness, m.Model}
 	eff := strings.TrimSpace(m.Effort)
 	if eff != "" && !strings.HasSuffix(strings.ToLower(strings.TrimSpace(m.Model)), "-"+strings.ToLower(eff)) {
 		parts = append(parts, eff)
+	}
+	if m.Recipe != nil && strings.TrimSpace(m.Recipe.ID) != "" {
+		parts = append(parts, "recipe:"+strings.TrimSpace(m.Recipe.ID))
 	}
 	return strings.Join(parts, " / ")
 }

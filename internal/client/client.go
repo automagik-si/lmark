@@ -42,6 +42,39 @@ func Submit(cloudURL, token string, bundle runstore.RunBundle) (SubmitResult, er
 	return submitMonolithic(httpClient, cloudURL, token, bundle)
 }
 
+// AttachRecipe retroactively stamps or updates a run's RecipeInfo on an already-submitted
+// cloud run via PATCH /api/v1/submissions/<runID>/recipe without re-uploading media.
+func AttachRecipe(cloudURL, token, runID string, rec *runstore.RecipeInfo) error {
+	cloudURL = strings.TrimRight(strings.TrimSpace(cloudURL), "/")
+	runID = strings.Trim(strings.TrimSpace(runID), "/")
+	if cloudURL == "" || runID == "" || rec == nil {
+		return fmt.Errorf("cloud URL, run ID, and recipe are required")
+	}
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPatch, cloudURL+"/api/v1/submissions/"+runID+"/recipe", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("attach recipe failed (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
+
 func supportsChunkedUpload(httpClient *http.Client, cloudURL string) bool {
 	c := &http.Client{Timeout: 8 * time.Second}
 	resp, err := c.Get(cloudURL + "/api/v1/health")

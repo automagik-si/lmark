@@ -54,6 +54,34 @@ export interface OrchestrationInfo {
   source?: string;
 }
 
+export interface RecipeInfo {
+  id: string;
+  badge?: string;
+  status?: string;
+  model?: string;
+  weights_repo?: string;
+  weights_quant?: string;
+  ple_table?: string;
+  engine?: string;
+  engine_version?: string;
+  engine_repo?: string;
+  engine_patches?: string[];
+  kv_quant?: string;
+  context_window?: number;
+  parallel_slots?: number;
+  spec_decode?: string;
+  vision?: boolean;
+  hardware_gpus?: string;
+  hardware_arch?: string;
+  hardware_vram_gib?: number;
+  client_harness?: string;
+  recipe_card_url?: string;
+  profile_url?: string;
+  benchmarks_url?: string;
+  deploy_cmd?: string;
+  agent_prompt?: string;
+}
+
 export interface RunMeta {
   id: string;
   task: string;
@@ -78,6 +106,7 @@ export interface RunMeta {
   usage?: UsageInfo | null;
   energy?: EnergyInfo | null;
   orchestration?: OrchestrationInfo | null;
+  recipe?: RecipeInfo | null;
   submitted_url?: string;
 }
 
@@ -367,6 +396,7 @@ export interface LeaderboardRow {
   avg_judge_score?: number;
   latest_run_id: string;
   has_video: boolean;
+  recipe?: RecipeInfo | null;
 }
 
 export interface LeaderboardResponse {
@@ -541,4 +571,25 @@ export function realismTierLabel(tier?: number): string {
   if (!tier || tier < 1 || tier > 5) return "—";
   const idx = Math.min(5, Math.max(1, Math.round(tier))) - 1;
   return REALISM_TIERS[idx].short;
+}
+
+export function buildAgentCopyText(r: RecipeInfo): string {
+  const base = (r.agent_prompt || "").trim();
+  const card = (r.recipe_card_url || "").trim();
+  if (base) {
+    if (card && !base.includes(card)) {
+      return `${base}\n\nRecipe Card: ${card}`;
+    }
+    return base;
+  }
+  const parts = [`Reproduce inference recipe ${r.id || r.badge || r.engine || ""}`.trim()];
+  if (card) parts.push(`Recipe Card: ${card}`);
+  if (r.deploy_cmd) parts.push(`Deploy: ${r.deploy_cmd}`);
+  return parts.join("\n");
+}
+
+export function formatContextSlots(ctx?: number, slots?: number): string {
+  const ctxLabel = ctx && ctx > 0 ? `${Math.round(ctx / 1024)}K` : "";
+  if (ctxLabel && slots && slots > 0) return `${slots}×${ctxLabel}`;
+  return ctxLabel || (slots && slots > 0 ? `${slots} slots` : "—");
 }

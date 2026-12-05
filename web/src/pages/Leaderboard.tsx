@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AnalyticsCharts } from "../components/AnalyticsCharts";
 import type { LeaderboardResponse, TaskItem } from "../types";
 import {
+  buildAgentCopyText,
   formatMinutes,
   formatUSD,
   formatWh,
@@ -24,6 +25,17 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
   const [search, setSearch] = useState("");
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [copiedKey, setCopiedKey] = useState("");
+
+  function copyRecipeForAgent(key: string, text: string) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((cur) => (cur === key ? "" : cur));
+    }, 2000);
+  }
 
   useEffect(() => {
     fetch("/api/v1/tasks")
@@ -54,12 +66,16 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
     return (
       friendlyModelName(r.model, r.effort).toLowerCase().includes(q) ||
       r.model.toLowerCase().includes(q) ||
-      (r.provider || "").toLowerCase().includes(q)
+      (r.provider || "").toLowerCase().includes(q) ||
+      (r.recipe?.badge || "").toLowerCase().includes(q) ||
+      (r.recipe?.engine || "").toLowerCase().includes(q) ||
+      (r.recipe?.hardware_gpus || "").toLowerCase().includes(q)
     );
   });
 
   const isMultiScene = task === "";
   const scenesDenom = data?.scenes_total ?? 5;
+  const hasAnyRecipe = rows.some((r) => Boolean(r.recipe));
 
   return (
     <div>
@@ -142,6 +158,7 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
                 <tr>
                   <th>#</th>
                   <th>AI Model</th>
+                  {hasAnyRecipe && <th>Recipe</th>}
                   <th>Score</th>
                   {isMultiScene && <th>Scenes</th>}
                   <th>Human Rating</th>
@@ -190,6 +207,45 @@ export function Leaderboard({ onOpenRun, onOpenArena }: Props) {
                           {r.is_reality ? "Ground truth" : r.provider || "AI"}
                         </div>
                       </td>
+
+                      {hasAnyRecipe && (
+                        <td className="recipe-cell">
+                          {r.recipe ? (
+                            <div>
+                              <div className="recipe-badge-line" title={r.recipe.id}>
+                                {r.recipe.badge || r.recipe.engine || r.recipe.id}
+                              </div>
+                              {r.recipe.hardware_gpus && (
+                                <div className="muted" style={{ fontSize: 11.5 }}>
+                                  {r.recipe.hardware_gpus}
+                                </div>
+                              )}
+                              <div className="recipe-actions">
+                                <button
+                                  type="button"
+                                  className="recipe-mini-btn"
+                                  onClick={() => copyRecipeForAgent(r.system_key, buildAgentCopyText(r.recipe!))}
+                                  title="Copy reproducible setup prompt for your coding agent"
+                                >
+                                  {copiedKey === r.system_key ? "✓ Copied" : "Copy for Agent"}
+                                </button>
+                                {r.recipe.recipe_card_url && (
+                                  <a
+                                    className="recipe-mini-link"
+                                    href={r.recipe.recipe_card_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Card ↗
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                      )}
 
                       <td className="score-cell">
                         <div className="score-main">
