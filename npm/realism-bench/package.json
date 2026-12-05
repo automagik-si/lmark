@@ -1,7 +1,7 @@
 {
   "name": "realism-bench",
-  "version": "1.1.0",
-  "description": "Realism-Bench v1.0 — Zero-Asset Procedural Reality Benchmark CLI, Anti-Cheat Gate, and Blind Reality Test Arena.",
+  "version": "2.0.0",
+  "description": "Realism-Bench v2.0 — Zero-Asset Procedural Reality Benchmark CLI, Parallel Swarm Suite, Inference Recipes, and Blind Reality Test Arena.",
   "homepage": "https://realism.automagik.si",
   "repository": {
     "type": "git",
@@ -27,15 +27,16 @@
     "coding-agents",
     "eval",
     "arena",
-    "cli"
+    "cli",
+    "inference-recipes"
   ],
   "engines": {
     "node": ">=18"
   },
   "optionalDependencies": {
-    "realism-bench-linux-x64": "1.0.0",
-    "realism-bench-linux-arm64": "1.0.0",
-    "realism-bench-darwin-arm64": "1.0.0",
-    "realism-bench-darwin-x64": "1.0.0"
+    "realism-bench-linux-x64": "2.0.0",
+    "realism-bench-linux-arm64": "2.0.0",
+    "realism-bench-darwin-arm64": "2.0.0",
+    "realism-bench-darwin-x64": "2.0.0"
   }
 }
